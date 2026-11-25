@@ -1,20 +1,34 @@
 # M0 — Diseño de la app Android (.NET MAUI) y de su BFF móvil
 
-- Estado: **propuesta de diseño, a la espera de decisiones del humano** (§8). No hay código ni proyectos en esta entrega.
+- Estado: **decisiones del humano incorporadas (2026-11-24, tras el commit `6b321f0`)**; ADR en estado **Aceptado** con las condiciones de §8. La entrega sigue siendo **solo documentación**: no hay código ni proyectos.
 - Fecha: 2026-11-24 · Rama: `feat/movil-diseno` (desde `main`, `449e117`) · Bitácora: `docs/dev/progress/2026-11-24_dev_M0_1.md`
-- ADR propuestos (estado «Propuesto»): `ADR-M0-01` … `ADR-M0-06` en `docs/dev/adr/`.
-- Fuentes leídas: `contracts/openapi/vuelos-openapi-v2.yaml` (solo como contexto; no se toca), `docs/audit/context/PLAN.md` (§1.5, §4), `AGENTS.md`, `platform/web`, `platform/graphql`, `platform/api-gateway`, `packages/{graphql-schema,design-tokens,brand,format,shared,session}`, ADR F12c-02, F12c-03 y F12b1fix-05, `docs/dev/f12c0-diseno-front.md`, `docs/dev/f12c1-graphql-despliegue.md`, `BACKLOG.md`.
+- ADR (Aceptados con condiciones): `ADR-M0-01` … `ADR-M0-06` en `docs/dev/adr/`.
+- Fuentes leídas: `contracts/openapi/vuelos-openapi-v2.yaml` (solo como contexto; no se toca), `docs/audit/context/PLAN.md` (§1.5, §4), `AGENTS.md`, `platform/web`, `platform/graphql`, `platform/api-gateway`, `packages/{graphql-schema,design-tokens,brand,format,shared,session}`, ADR F12c-02, F12c-03 y F12b1fix-05, `docs/dev/f12c0-diseno-front.md`, `docs/dev/f12c1-graphql-despliegue.md`, `BACKLOG.md`, `scripts/local-platform/*` (puertos).
 
-**Arquitectura objetivo:** `App MAUI (Android)` → `BFF móvil` (REST `/mobile/v1`) → `API Gateway` (`/api/v2/vuelos`) → `ESB` → microservicios. Supabase (Auth) se habla directamente desde la app para las credenciales; el BFF nunca ve una contraseña.
+**Arquitectura objetivo:** `App MAUI (Android)` → `BFF móvil` (REST `/mobile/v1`) → `API Gateway` (`/api/v2/vuelos`) → `ESB` → microservicios. **La autenticación va directo de la app a Supabase y no pasa por el BFF**: el BFF solo recibe el JWT ya emitido, lo valida con la clave pública (JWKS) y lo reenvía; nunca ve una contraseña ni emite tokens.
+
+```
+                    ┌─────────────────── Supabase Auth ───────────────────┐
+                    │ registro · inicio de sesión · PKCE · renovación ·   │
+                    │ cierre de sesión   (solo la anon key en la app)     │
+                    └───────────────▲──────────────────────────┬──────────┘
+        autenticación directa       │ (sin pasar por el BFF)   │ JWKS (clave pública)
+                    ┌───────────────┴──┐   Bearer JWT   ┌──────▼─────┐  lista blanca  ┌──────────┐   ┌─────┐   ┌───────────────┐
+                    │  App MAUI        │ ─────────────► │ BFF móvil  │ ─────────────► │   API    │──►│ ESB │──►│ microservicios│
+                    │  (Android)       │  /mobile/v1    │ Cloud Run  │  /api/v2/...   │ Gateway  │   └─────┘   └───────────────┘
+                    └──────────────────┘ ◄───────────── └────────────┘ ◄───────────── │ (Render) │
+                                          JSON (DTO)                      JSON          └──────────┘
+```
 
 ## 0. Resumen ejecutivo
 
-1. **El BFF no inventa servidor nuevo.** Hace para la app lo que hoy hace `platform/graphql` para la web: valida el JWT de Supabase con su JWKS, reenvía el mismo token al Gateway con las mismas cabeceras y traduce errores. Cambia la forma (REST pequeño, por pantalla) y añade tres agregadores.
-2. **Cero cambios de servidor en M1–M4 si se usa el canal WEB** (opción A de D1). El canal `MOBILE` es posible pero exige una entrega de servidor propia, con su auditoría y su verificación de la regla A.
-3. **Una sola fuente por tema, con prueba que obliga a cumplirla:** tokens de diseño (`design-tokens/tokens.ts` → archivo XAML generado y comprobado), reglas de pasajeros (`shared/passenger-rules.ts` → vectores de conformidad JSON que la versión C# debe pasar) y contrato BFF↔app (un OpenAPI propio, con ejemplos que usan ambos lados).
+1. **El BFF no inventa servidor nuevo.** Hace para la app lo que hoy hace `platform/graphql` para la web: valida el JWT de Supabase con su JWKS, reenvía el mismo token al Gateway con las mismas cabeceras y traduce errores. Cambia la forma (REST pequeño, por pantalla) y añade cuatro agregadores y un endpoint de validación de pasajeros. Vive como **app propia del monorepo (`apps/mobile-bff`), fuera de los workspaces de npm y con su propio lock y Dockerfile**, para no tocar el `package-lock.json` de la raíz (§2.7).
+2. **Cero cambios de servidor en M1–M4:** la app usa el canal WEB actual (D1 = A).
+3. **Una sola fuente por tema:** tokens de diseño (`design-tokens/tokens.ts` → XAML generado y comprobado), reglas de pasajeros (**no se portan a C#**: las ejecuta el BFF con el paquete compartido; en la app solo validaciones de forma) y contrato BFF↔app (un OpenAPI propio con ejemplos que usan ambos lados).
 4. **La lógica de la app vive en una biblioteca .NET sin MAUI** (`FlightPlatform.Mobile.Core`), probada con xUnit en el escritorio, sin emulador. La interfaz es una capa fina.
-5. **Pensado para poca memoria:** el APK se compila en GitHub Actions (el repositorio es público), la app se prueba en un teléfono por USB con `adb reverse`, y el emulador no se usa.
-6. **Entregas M1–M5** (§6), cada una auditable con las pruebas de su criterio de aceptación.
+5. **Entorno verificado:** la compilación local con `-m:1` y la ejecución en el teléfono (Android 16, API 36) funcionaron con la plantilla MAUI; el APK entregable lo compila GitHub Actions **sin firmar** y lo firma el humano en local (§5). Sin emulador.
+6. **Los arranques en frío son una espera, no un error** (BFF en Cloud Run + Gateway en Render): plazos largos, reintento y pantalla de espera (§2.8).
+7. **Entregas M1–M5** (§6), cada una auditable con las pruebas de su criterio de aceptación.
 
 ---
 
@@ -133,7 +147,7 @@ El BFF consume **las mismas rutas de cliente que usa GraphQL hoy** (`/api/v2/vue
 
 **Autenticación.** Igual que `JoseTokenVerifier` de GraphQL: el BFF valida el JWT de Supabase con **JWKS** (`jose`), solo `RS256`/`ES256`, comprobando `iss`, `aud`, `exp` (tolerancia 30 s) y `sub`, con los **mismos emisores** (`JWT_ISSUERS`) que el Gateway. Reenvía el token tal cual; el Gateway lo vuelve a validar (defensa en profundidad). El BFF **no guarda sesión ni emite tokens**. El rol se lee de `app_role` y se ignora para decidir nada de administración: ninguna ruta del BFF depende de ser admin (un administrador que usa la app opera como cliente).
 
-**Plazos** (mismos que hoy): BFF→Gateway 8 s por llamada (`GATEWAY_TIMEOUT_MS`, como GraphQL); operación completa del BFF 10 s; cliente de la app 25 s (como `loading.timeoutMs` de la web, para absorber el arranque en frío del Gateway en Render y del BFF en Cloud Run). Mensajes de carga amable a 1,5 s y 8 s (valores de la web).
+**Plazos** (mismos que hoy con el Gateway tibio; con posible arranque en frío, ver §2.8): BFF→Gateway 8 s por llamada (`GATEWAY_TIMEOUT_MS`, como GraphQL); operación completa del BFF 10 s; cliente de la app 25 s (como `loading.timeoutMs` de la web, para absorber el arranque en frío del Gateway en Render y del BFF en Cloud Run). Mensajes de carga amable a 1,5 s y 8 s (valores de la web).
 
 ### 2.2 El CANAL: ¿WEB actual o un canal nuevo MOBILE? (decisión del humano — D1)
 
@@ -163,17 +177,17 @@ Reglas comunes: JSON; cuerpos con esquema Zod estricto (se rechazan claves desco
 
 | # | Ruta | Tipo | Auth | Llama a (Gateway, `GW`) | Notas |
 |---|---|---|---|---|---|
-| E01 | `GET /mobile/v1/health` | BFF | no | (con `?deep=1`: `GET GW/health`) | Vivo y calentamiento. `deep` tiene límite de ritmo propio. |
-| E02 | `GET /mobile/v1/config` | BFF | no | ninguna | `minAppVersion`, `rulesVersion` (§3.4), `checkIn{openHours,closeMinutes}` como ayuda, `envName`, `testPaymentScenarios` (solo no producción). `Cache-Control: public, max-age=300`. |
+| E01 | `GET /mobile/v1/health` | BFF | no | (con `?deep=1`: `GET GW/health`) | Vivo y calentamiento. `deep` despierta el Gateway (hasta `HEALTH_DEEP_TIMEOUT_MS`) y responde `{ bff, gateway: UP\|WARMING }`; límite de ritmo propio (§2.8). |
+| E02 | `GET /mobile/v1/config` | BFF | no | ninguna | `minAppVersion`, `checkIn{openHours,closeMinutes}` como ayuda, `envName`, `testPaymentScenarios` (solo no producción). `Cache-Control: public, max-age=300`. |
 | E03 | `POST /mobile/v1/flights/search` | BFF | no (con o sin token) | `POST GW/search` | Exige `X-Device-Fingerprint`. Respuesta adaptada: por oferta, tramos con hora local del aeropuerto y zona, precio «desde» por cabina, equipaje incluido y reglas de tarifa ya resumidos; `totalOffers`. Conserva `offerId`, `itineraryId`, `segmentId`, `fareBrand` necesarios para reservar. |
-| E04 | `GET /mobile/v1/offers/{offerId}/seatmaps?segmentIds=a,b` | **AGGREGATOR** | no | `GET GW/offers/{id}/seatmap` × N (N ≤ 6, en paralelo) | Ver §2.3.1. |
+| E04 | `GET /mobile/v1/offers/{offerId}/seatmaps?segmentIds=a,b` | **AGGREGATOR** | no | `GET GW/offers/{id}/seatmap` × N (N ≤ 6, en paralelo) | Ver §2.3.1. **El servidor valida que cada `segmentId` existe para esa oferta (404 si no) y calcula los precios; la app nunca envía precios.** |
 | E05 | `GET /mobile/v1/flights/{flightNumber}/status?date=` | PROXY | no | `GET GW/flights/{n}/status` | `Cache-Control: public, max-age=30`. |
 | E06 | `GET /mobile/v1/me` | BFF | sí | ninguna (del JWT) | `userId`, `emailVerified`, nombre. Nunca el rol de administración. |
 | E07 | `GET /mobile/v1/home` | **AGGREGATOR** | sí | `GET GW/bookings`, `GET GW/bookings/{id}` × ≤ 3, `GET GW/flights/{n}/status` × ≤ 3 | Ver §2.3.1. |
-| E08 | `POST /mobile/v1/holds` | PROXY | sí | `POST GW/offers/hold` | `Idempotency-Key` obligatoria. |
+| E08 | `POST /mobile/v1/holds` | PROXY | sí | `POST GW/offers/hold` | `Idempotency-Key` obligatoria. **La app nunca envía precios:** el cuerpo lleva `offerId`, selecciones, conteos de pasajeros y asientos; el precio lo calcula el servidor y vuelve en `lockedPrice`. |
 | E09 | `GET /mobile/v1/holds/{holdId}` | PROXY | sí | `GET GW/offers/hold/{id}` | Para reanudar tras matar el proceso. |
 | E10 | `DELETE /mobile/v1/holds/{holdId}` | PROXY | sí | `DELETE GW/offers/hold/{id}` | Liberar. |
-| E11 | `POST /mobile/v1/bookings` | BFF | sí | `POST GW/bookings` | `Idempotency-Key` obligatoria. La app manda `holdId` + `passengers` (+ opcional `paymentScenario` solo si `testPaymentScenarios`). **El BFF arma `payment.paymentReference`** derivándolo de la `Idempotency-Key` (mismo valor en reintentos). Respuesta `{ outcome: COMPLETED\|PENDING, booking }` según 201/202. No acepta `amount`, `paymentChannel`, `provider` ni `salesChannel`. |
+| E11 | `POST /mobile/v1/bookings` | BFF | sí | `POST GW/bookings` | `Idempotency-Key` obligatoria. La app manda `holdId` + `passengers` (+ opcional `paymentScenario` solo si `testPaymentScenarios`). **El BFF arma `payment.paymentReference`** derivándolo de la `Idempotency-Key` (mismo valor en reintentos). Respuesta `{ outcome: COMPLETED\|PENDING, booking }` según 201/202. No acepta `amount` (ni ningún importe), `paymentChannel`, `provider` ni `salesChannel`: el total lo fija el servidor desde el hold. |
 | E12 | `GET /mobile/v1/bookings?cursor&limit&scope&pnr` | BFF | sí | `GET GW/bookings` | `scope` = `upcoming`\|`past`\|`cancelled` (el BFF lo traduce a `status`/fechas de contrato); `limit` ≤ 20; `nextCursor` opaco sin tocar. |
 | E13 | `GET /mobile/v1/bookings/{bookingId}` | **AGGREGATOR** | sí | `GET GW/bookings/{id}`, `GET GW/bookings/{id}/boarding-passes`, `GET GW/flights/{n}/status` × ≤ 4 | Ver §2.3.1. |
 | E14 | `GET /mobile/v1/bookings/{id}/baggage-options` | PROXY | sí | `GET GW/bookings/{id}/baggage-options` | |
@@ -185,6 +199,7 @@ Reglas comunes: JSON; cuerpos con esquema Zod estricto (se rechazan claves desco
 | E20 | `POST /mobile/v1/bookings/{id}/cancel` | PROXY | sí | `POST GW/bookings/{id}/cancel` | `Idempotency-Key`; `quoteId`, `reasonCode` (`CUSTOMER_REQUEST`\|`OTHER`), `reason` ≤ el límite de GraphQL. |
 | E21 | `POST /mobile/v1/bookings/{id}/check-in` | **AGGREGATOR** | sí | `POST GW/bookings/{id}/check-in`, luego `GET GW/bookings/{id}/boarding-passes` | Ver §2.3.1. Sin clave (el check-in es idempotente por estado en el servidor, como hoy). |
 | E22 | `GET /mobile/v1/bookings/{id}/boarding-passes` | BFF | sí | `GET GW/bookings/{id}/boarding-passes` | Pases listos para dibujar: por pasajero y tramo (`seat`, `group`, `position`, `gate`, `barcode`, `barcodeType`, nombre enmascarado). |
+| E24 | `POST /mobile/v1/passengers/validate` | BFF | sí | ninguna (ejecuta las reglas compartidas en el BFF) | Validación de pasajeros (§3.4, D3). Sin efectos; no registra el cuerpo; 30/min. |
 | E23 | `POST /mobile/v1/bookings/{id}/tickets` | PROXY | sí | `POST GW/bookings/{id}/tickets` + `GET GW/bookings/{id}` | Reintento de emisión tras un 202 (como `issueTickets`). |
 
 **Nunca existirán en el BFF:** rutas de administrador, `/api/admin/v1/*`, `/operaciones/*`, `/promociones/*`, webhooks, `/events`, rutas v1, `X-User-Id`. Una prueba de contrato lo comprueba (§2.6).
@@ -264,37 +279,62 @@ El BFF aplica la política de GraphQL (`platform/graphql/src/domain/errors.ts`):
 
 ### 2.7 Tecnología, pruebas y despliegue
 
-**Recomendación: NestJS + TypeScript (adaptador Express) en `platform/mobile-bff`** (D2). Razones: coincide con el Gateway y con la arquitectura hexagonal del repositorio (D-12: `domain/` sin Nest; casos de uso y puertos en `application/`; adaptadores en `infrastructure/`); guards, pipes e interceptores encajan con límite de ritmo, validación Zod e idempotencia; se aprovechan `jose`, Zod y el estilo de pruebas Jest que ya existen. Como `platform/*` ya es *workspace* de npm, el servicio entra solo en `npm ci`, `npm run build` y el lint raíz.
+**Decidido (D2): NestJS + TypeScript (adaptador Express), como app propia del monorepo en `apps/mobile-bff`**, con su propio `package.json`, su propio `package-lock.json` y su propio Dockerfile, separada del Gateway. Coincide con el Gateway y con la arquitectura hexagonal del repositorio (D-12: `domain/` sin Nest; casos de uso y puertos en `application/`; adaptadores en `infrastructure/`); guards, pipes e interceptores encajan con límite de ritmo, validación Zod e idempotencia. Express sin Nest (como `platform/graphql`) queda como plan de reserva si el arranque en frío resultara un problema.
 
-| Alternativa | Ventaja | Por qué no es mi primera opción |
+| Alternativa | Ventaja | Por qué no |
 |---|---|---|
-| **Express + Zod sin Nest** (como `platform/graphql`) | Arranque en frío más corto; menos dependencias; reutiliza casi tal cual los módulos de GraphQL | Sin DI ni guards propios: hay que armarlos a mano; el repositorio ya usa Nest para su servicio «gateway-like». Es la **segunda mejor** y razonable si el arranque en frío preocupa (se puede medir en M1). |
-| **.NET minimal API** (mismo lenguaje que la app) | DTO y reglas en C# en ambos lados | La fuente de las reglas de pasajeros es TypeScript y la usa Reservation: pasarla a C# **no elimina** la duplicación, solo la mueve; añade otro runtime al CI y al despliegue. |
-| **Ampliar `platform/graphql` con rutas REST** | Sin servicio nuevo | Mezcla contratos; GraphQL ejecuta **solo operaciones conocidas** y su CORS/límites son de la web; y no demuestra los patrones Proxy + BFF + Aggregator que pide la entrega. |
-| **App hablando GraphQL directo** (cliente C#) | Cero servidor nuevo | No hay punto de entrada propio de la app, ni agregación, ni errores adaptados: no cumple el objetivo. |
+| **Express + Zod sin Nest** | Arranque en frío más corto; reutiliza casi tal cual los módulos de GraphQL | Sin DI ni guards propios; plan de reserva. |
+| **.NET minimal API** | Mismo lenguaje que la app | La fuente de las reglas es TypeScript y la usa Reservation; añade otro runtime al CI y al despliegue. |
+| **Ampliar `platform/graphql` con rutas REST** | Sin servicio nuevo | Mezcla contratos; GraphQL ejecuta solo operaciones conocidas; no demuestra Proxy + BFF + Aggregator. |
+| **App hablando GraphQL directo** | Cero servidor nuevo | Sin punto de entrada propio, sin agregación ni errores adaptados. |
+
+**Cómo evitar conflictos con `fix/contrato-booking` (Codex) en el lock de la raíz.** Los workspaces de la raíz son `packages/*`, `microservices/*` y `platform/*`; `apps/*` **no** está incluido. Verificado el 2026-11-24: el diff `main..fix/contrato-booking` no toca `package.json` ni `package-lock.json`. Reglas:
+1. `apps/mobile-bff` **no se agrega a `workspaces`** y no se edita el `package.json` ni el `package-lock.json` de la raíz. Sus dependencias (`@nestjs/*`, `jose`, `zod`, `helmet`, `rxjs`, `reflect-metadata`) van en su propio lock (`npm ci --prefix apps/mobile-bff`).
+2. **No depende de `@flight-platform/shared`** (arrastraría gRPC y pino): un script `sync-shared-rules` copia al BFF, en tiempo de compilación, los dos archivos **sin importaciones** que necesita (`packages/shared/src/passenger-rules.ts` y `countries.ts`) a `src/vendor/` (generado e ignorado por git). Una prueba falla si esos archivos ganan una importación o si la copia difiere. El Dockerfile usa el contexto de la raíz y copia solo esos archivos y `apps/mobile-bff`.
+3. Si más adelante resultara inevitable agregar algo en la raíz (por ejemplo volverlo workspace o tocar `jest.config.cjs`), se hace **después** de que se fusione la entrega de Codex, rebasando la rama sobre `main`, y el lock se regenera solo en ese commit.
+4. A verificar en M1: que `npm run lint` de la raíz (ESLint) y `scripts/verify-workspace-dist.cjs`/`check-deploy-env.cjs` aceptan la carpeta nueva sin cambios; si exigieran un cambio, se registra en la bitácora y se resuelve según el punto 3.
 
 **Estructura propuesta (sin crear aún):**
 ```
-platform/mobile-bff/
+apps/mobile-bff/
   src/
-    domain/            errores y categorías, política de agregación (obligatoria/opcional), mapeo de campos; sin Nest
-    application/       un caso de uso por endpoint (E01…E23); puertos: GatewayPort, TokenVerifier, Clock, Telemetry
+    domain/            errores y categorías, política de agregación, mapeo de campos; sin Nest
+    application/       un caso de uso por endpoint (E01…E24); puertos: GatewayPort, TokenVerifier, Clock, Telemetry
     infrastructure/    controladores Nest, HttpGateway (fetch), JoseTokenVerifier, RateLimiter, config, seguridad
+    vendor/            (generado) passenger-rules.ts, countries.ts copiados del paquete compartido
   test/                unitarias (puerto falso del Gateway), integración (Gateway local real), contrato
-  Dockerfile  package.json  tsconfig.json  .env.example
+  scripts/sync-shared-rules.cjs  Dockerfile  package.json  package-lock.json  tsconfig.json  .env.example
 ```
-Variables (todas con valor por omisión seguro; nada fijo en el código): `PORT` (8080), `NODE_ENV`, `GATEWAY_BASE_URL` (obligatoria), `JWT_ISSUERS` (obligatoria, **solo `jwksUri` en producción**), `GATEWAY_TIMEOUT_MS` (8000), `OPERATION_TIMEOUT_MS` (10000), `AGGREGATE_OPTIONAL_TIMEOUT_MS` (4000), `RATE_LIMIT_PUBLIC_PER_MIN` (60), `RATE_LIMIT_AUTH_PER_MIN` (90), `MAX_BODY_BYTES` (65536), `MIN_APP_VERSION`, `CHECKIN_OPEN_HOURS` (48), `CHECKIN_CLOSE_MINUTES` (60), `TEST_PAYMENT_SCENARIOS` (`false`; no puede ser `true` con `NODE_ENV=production`, el servicio no arranca). Se declaran en `.env.example` y en `scripts/ci/check-deploy-env.cjs`, como el resto.
+Variables (valor por omisión seguro; nada fijo en el código): `PORT` (8080; en local **4100**), `NODE_ENV`, `GATEWAY_BASE_URL` (obligatoria), `JWT_ISSUERS` (obligatoria, **solo `jwksUri` en producción**), `GATEWAY_TIMEOUT_MS` (8000), `GATEWAY_COLD_TIMEOUT_MS` (45000), `GATEWAY_COLD_AFTER_MS` (600000), `OPERATION_TIMEOUT_MS` (10000), `AGGREGATE_OPTIONAL_TIMEOUT_MS` (4000), `HEALTH_DEEP_TIMEOUT_MS` (60000), `RATE_LIMIT_PUBLIC_PER_MIN` (60), `RATE_LIMIT_AUTH_PER_MIN` (90), `RATE_LIMIT_VALIDATE_PER_MIN` (30), `MAX_BODY_BYTES` (65536), `MIN_APP_VERSION`, `CHECKIN_OPEN_HOURS` (48), `CHECKIN_CLOSE_MINUTES` (60), `TEST_PAYMENT_SCENARIOS` (`false`; con `NODE_ENV=production` el servicio no arranca si es `true`). Se declaran en `.env.example` y en `scripts/ci/check-deploy-env.cjs` (si éste acepta la carpeta; punto 4 de arriba).
 
-**Lint, pruebas y Dockerfile:** `npm run lint` (raíz, ESLint con `--max-warnings=0`); `npm run build -w @flight-platform/mobile-bff` (tsc; Jest no verifica tipos); `npx jest platform/mobile-bff --runInBand`. Dockerfile en dos etapas calcado de `platform/graphql/Dockerfile` (`node:20-slim`, usuario no root, `PORT=8080`, `CMD node platform/mobile-bff/dist/main.js`), con script de humo `scripts/ci/mobile-bff-image-smoke.sh` (arranca con `NODE_ENV=production` y comprueba `GET /mobile/v1/health`).
+**Lint, pruebas y Dockerfile:** `npm run lint` (raíz); `npm --prefix apps/mobile-bff run build` (tsc; Jest no verifica tipos); `npm --prefix apps/mobile-bff test -- --runInBand`. Dockerfile en dos etapas calcado de `platform/graphql/Dockerfile` (`node:20-slim`, usuario no root, `PORT=8080`, `CMD node dist/main.js`), con humo de contenedor `scripts/ci/mobile-bff-image-smoke.sh` (arranca con `NODE_ENV=production` y comprueba `GET /mobile/v1/health`). **No se escribe en la raíz más que ese script de CI y los workflows.**
 
-**Despliegue (D7):** Cloud Run, proyecto actual, `us-east1`, servicio `mobile-bff`, **mínimo 0 instancias**, máximo 2–3 (acota el gasto y la capa gratuita), 1 vCPU / 256–512 MiB, `--allow-unauthenticated` (la autenticación es de aplicación: el JWT), cuenta de servicio de ejecución propia sin roles adicionales. Workflow `.github/workflows/deploy-mobile-bff.yml` calcado de `deploy-graphql.yml`: en PR y en `main`, lint, build, `jest platform/mobile-bff --runInBand`, `npm audit --audit-level=high`, `npm run audit:policy`, humo del contenedor; **despliegue solo desde `main`** con WIF y `--update-env-vars` (no borra las variables que el humano configura una vez). Coherente con AGENTS: solo lint, build, audit y pruebas unitarias en CI; integración en local y en la auditoría. Alternativa: Render gratuito junto al Gateway, descartada como primera opción porque se duerme tras inactividad y su arranque en frío (decenas de segundos) **se sumaría al del propio Gateway**, que ya está en Render. El primer despliegue y las variables los hace el humano (`docs/dev/f12c1-graphql-despliegue.md` §2 es el modelo).
+**Despliegue (D7, decidido):** Cloud Run, `us-east1`, servicio `mobile-bff`, **mínimo 0 instancias**, máximo 2–3, `--cpu-boost`, tiempo de espera de solicitud 120 s, `--allow-unauthenticated` (la autenticación es de aplicación: el JWT), cuenta de servicio de ejecución propia sin roles adicionales. Workflow `.github/workflows/deploy-mobile-bff.yml` calcado de `deploy-graphql.yml` (rutas observadas: `apps/mobile-bff/**`, `packages/shared/src/passenger-rules.ts`, `packages/shared/src/countries.ts`): lint, build, pruebas unitarias, `npm audit --audit-level=high`, humo del contenedor; **despliegue solo desde `main`** con WIF y `--update-env-vars`. El primer despliegue y las variables los hace el humano (modelo: `docs/dev/f12c1-graphql-despliegue.md` §2).
 
 **Pruebas del BFF:**
-1. *Unitarias* (CI): cada caso de uso con un `GatewayPort` falso: mapeo de cabeceras, lista blanca de respuesta, **tabla de errores** (cada código y categoría, `invalidParams` de ejemplo reales con y sin `input.`), política de cada agregador (cada parte opcional caída, plazo, tope de llamadas), idempotencia (reenvío de la clave, referencia de pago derivada y estable), límite de ritmo, configuración insegura que impide arrancar.
-2. *Integración con el Gateway real local* (`npm run local:up`; **en el checkout principal y en la auditoría, no en CI**, regla de AGENTS): búsqueda → hold → compra → detalle → check-in → pases con un usuario de pruebas local (`docs/dev/f12c-pruebas-reales.md`, `scripts/local-platform/local-auth.cjs`); incluye aislamiento cliente/cliente, topes WEB, correo no verificado y que un token de administrador no abre nada.
+1. *Unitarias* (CI): cada caso de uso con un `GatewayPort` falso: cabeceras, lista blanca de respuesta, **tabla de errores** (cada código y categoría, `invalidParams` reales con y sin `input.`), política de cada agregador (cada parte opcional caída, plazo, tope de llamadas), idempotencia (clave reenviada; referencia de pago derivada y estable), límite de ritmo, configuración insegura que impide arrancar, **E24 contra el paquete compartido** (mismos casos de `passenger-rules`), estados frío/tibio con reloj falso (§2.8).
+2. *Integración con el Gateway real local* (`npm run local:up`; **en el checkout principal y en la auditoría, no en CI**): búsqueda → hold → compra → detalle → check-in → pases con un usuario de pruebas local; aislamiento cliente/cliente, topes WEB, correo no verificado, token de administrador sin efecto.
 3. *Contrato BFF↔app:* ver §4.
 
-**Telemetría (otra fase la implementa):** `X-Correlation-Id` de punta a punta (app → BFF → Gateway → ESB, y de vuelta en la cabecera y en el cuerpo de error). Se acepta y reenvía también `traceparent` (W3C) sin interpretarlo. En el BFF queda **un puerto `Telemetry`** (`startSpan(name, attrs)`, `recordError`) con implementación vacía registrada en `infrastructure/telemetry/`, y el interceptor global de peticiones ya lo llama; cuando exista la fase de OpenTelemetry basta con proveer el adaptador (Node SDK + exportador) sin tocar casos de uso. En la app queda `ActivitySource` con el mismo nombre de operaciones y el `X-Correlation-Id` en cada llamada. Los registros del BFF son JSON de una línea con `correlationId`.
+**Telemetría y F12d (otra fase la implementa):** el BFF **propaga `traceparent` (W3C) y el identificador de correlación**: valida el formato (`traceparent`: `^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$`; `X-Correlation-Id`: `^[A-Za-z0-9._-]{1,100}$`), los reenvía al Gateway (y `tracestate` si acompaña a un `traceparent` válido), los devuelve en la respuesta y los incluye en cada línea de registro y en el cuerpo de error; si falta `traceparent` no lo inventa. En `apps/mobile-bff` queda **un puerto `Telemetry`** (`startSpan(name, attrs)`, `recordError`) con implementación vacía en `infrastructure/telemetry/`, ya llamado por el interceptor global: F12d solo tendrá que proveer el adaptador OpenTelemetry. En la app queda un `ActivitySource` con los mismos nombres de operación. Los registros son JSON de una línea con `correlationId`.
+
+### 2.8 Cadena de arranques en frío (D7): una espera, no un error
+
+La cadena es app → BFF (Cloud Run, mínimo 0: arranque corto) → Gateway (Render gratuito: se duerme tras inactividad; despertar de decenas de segundos) → ESB y servicios (también pueden estar fríos). **Principio: un arranque en frío se muestra como una espera con explicación, nunca como un error.**
+
+| Tramo | Plazo normal (todo tibio) | Plazo con posible arranque en frío |
+|---|---|---|
+| App → BFF | 25 s (valor de la web) | **90 s** mientras la app esté en «primer contacto» (hasta que una llamada profunda responda bien) |
+| BFF → Gateway, parte obligatoria | 8 s | **45 s** (`GATEWAY_COLD_TIMEOUT_MS`) |
+| BFF → Gateway, partes opcionales de un agregador | 4 s | 4 s (una parte opcional no espera un despertar) |
+| Cloud Run (solicitud) | 120 s | 120 s |
+
+- **Cómo sabe el BFF que el Gateway puede estar frío.** Guarda en memoria de la instancia `lastGatewayOkAt`; si no hay éxito en los últimos `GATEWAY_COLD_AFTER_MS` (10 min; Render duerme hacia los ~15 min) o la instancia acaba de arrancar, trata al Gateway como «posiblemente frío».
+- **Lecturas:** esperan hasta 45 s. Si se agota, el BFF responde `503 GATEWAY_UNAVAILABLE` con `retryable: true`, `retryAfterSeconds: 5` y `warming: true`.
+- **Operaciones con efectos:** con el Gateway posiblemente frío, el BFF **primero lo despierta** (`GET GW/health`, hasta 45 s) y **solo entonces** envía la operación con el plazo normal. Si el despertar no termina, responde `503` con `warming: true` **sin haber enviado nada** (seguro de reintentar). Así una escritura no se corta a medias por un arranque lento. La `Idempotency-Key` sigue protegiendo el reintento.
+- **Calentamiento:** la app llama en segundo plano a `GET /mobile/v1/health?deep=1` al abrirse y al volver del segundo plano tras más de 10 min (el BFF responde cuando el Gateway contesta o a los `HEALTH_DEEP_TIMEOUT_MS`, con `{ bff: "UP", gateway: "UP"|"WARMING" }`). El precalentamiento programado existente (`docs/dev/f11c-scheduler-render.md`) se amplía al BFF.
+- **La app (pantalla de espera en lugar de error):** a 1,5 s esqueleto de carga; a 8 s mensaje «Estamos despertando el servicio. La primera vez puede tardar hasta un minuto.» con indicador, avance y botón «Cancelar»; si el BFF responde `warming: true` o se agota el plazo en modo «primer contacto», la app **reintenta sola** (solo lecturas y el calentamiento) cada 5 s con retroceso, hasta 90 s en total; recién entonces muestra un error con «Reintentar». Una operación con efectos no se reenvía sola: se muestra la misma pantalla de espera durante su única petición, y si el cliente se agota, el estado pasa a «Verificando…» y el reintento del usuario reutiliza la **misma** `Idempotency-Key`.
+- **Pruebas:** BFF con reloj falso (tibio/frío; escritura con despertar fallido que no envía nada; `warming` en el cuerpo); app con un ViewModel de espera que recorre los estados con reloj falso (esqueleto → mensaje → reintento automático → error). Se mide en M1 el arranque real de Cloud Run y de Render y se ajustan los valores por defecto.
 
 ---
 
@@ -302,28 +342,33 @@ Variables (todas con valor por omisión seguro; nada fijo en el código): `PORT`
 
 ### 3.1 Versiones, API mínima y estructura (D8, D5)
 
-- **.NET 10 (LTS) y .NET MAUI 10**, solo `net10.0-android`. Razón: .NET 8 sale de soporte a fin de 2026 y .NET 9 es de soporte corto; .NET 10 es LTS. **Verificar al empezar M1** la versión exacta de SDK y las notas de la versión (mi información sobre el contenido preciso de .NET 10/MAUI 10 puede estar desfasada); la decisión de fondo es «la última LTS».
-- **API mínima propuesta: 26 (Android 8.0 Oreo)**, `targetSdk` el que traiga la plantilla de MAUI 10 (a verificar; el que exija el destino de distribución). Razones: ≥ 97 % de los teléfonos activos aún en uso la cumplen (cifra aproximada, a verificar); canales de notificación, iconos adaptativos y *autofill* de serie; TLS y certificados de raíz actuales sin trabajo extra; emoji de bandera disponibles (Noto Color Emoji). Bajarla a 24 amplía el alcance a costa de pruebas en teléfonos viejos que no tenemos. **Lo que decide de verdad:** la versión de Android del teléfono de pruebas del humano — si es menor a 8, se baja el mínimo.
-- **Solo Android.** Sin proyectos iOS, Windows ni Mac Catalyst en el `.csproj` (menos código, menos memoria al compilar).
-- **Estructura** (carpeta nueva `apps/mobile`, **fuera de los workspaces de npm**; se agregará a `eslint` ignore y a `.dockerignore`/`.gitignore` los `bin/` y `obj/`):
+- **.NET 10 LTS y .NET MAUI 10, solo `net10.0-android`.** Entorno verificado por el humano: SDK 10.0.202 y 10.0.203 instalados, carga `maui-android` instalada. **`apps/mobile/global.json` fija `10.0.203` con `"rollForward": "latestPatch"`:**
+  ```json
+  { "sdk": { "version": "10.0.203", "rollForward": "latestPatch" } }
+  ```
+- **API mínima 26 (Android 8.0); API objetivo 36 (Android 16)**, que es la del teléfono de pruebas. `SupportedOSPlatformVersion=26`, `TargetFramework net10.0-android36`-equivalente de la plantilla (el valor exacto lo fija la plantilla compilada en la prueba de humo).
+- **JDK: solo el 17 (Microsoft).** En la máquina hay también JDK 25 y 26, **incompatibles** con la compilación de Android: el build **siempre** recibe `-p:JavaSdkDirectory=<Jdk17>` y `-p:AndroidSdkDirectory=<AndroidSdk>` explícitos. Las rutas reales (las que dejó `InstallAndroidDependencies`) **no se escriben en ningún archivo versionado**: viven en el README de la app como variables de entorno por defecto (`%LOCALAPPDATA%`) o en un archivo local ignorado por git (`apps/mobile/local.build.ps1`, listado en `.gitignore`) que define `$AndroidSdk` y `$Jdk17`. Ni el `.csproj`, ni `Directory.Build.props`, ni `global.json`, ni los workflows las contienen.
+- **Formato de paquete: APK** (`AndroidPackageFormat=apk`), porque se distribuye sin tienda (D9).
+- **Solo Android.** Sin proyectos iOS, Windows ni Mac Catalyst (menos código, menos memoria al compilar).
+- **Estructura** (carpeta nueva `apps/mobile`, **fuera de los workspaces de npm**; se agregan a `.gitignore` y `.dockerignore` los `bin/`, `obj/` y el archivo local de rutas):
 ```
 apps/mobile/
-  global.json  Directory.Build.props  Directory.Packages.props  nuget.config  .editorconfig
+  global.json  Directory.Build.props  Directory.Packages.props  nuget.config  .editorconfig  README.md
   src/
-    FlightPlatform.Mobile.Core/      net10.0  — SIN MAUI: modelos, reglas de pasajeros, formato, cliente BFF,
-                                      servicios (auth, sesión, intención/idempotencia), ViewModels, abstracciones
-                                      (INavigation, IDialog, ISecureStore, IClock, IClipboard)
-    FlightPlatform.Mobile/           net10.0-android — MAUI: App, Shell, Views XAML, Resources (estilos, fuentes,
-                                      imágenes), implementaciones de las abstracciones, MauiProgram (DI)
+    FlightPlatform.Mobile.Core/      net10.0  — SIN MAUI: modelos, validaciones de forma, formato, cliente BFF,
+                                      servicios (auth, sesión, intención/idempotencia, espera por arranque en frío),
+                                      ViewModels, abstracciones (INavigation, IDialog, ISecureStore, IClock)
+    FlightPlatform.Mobile/           net10.0-android — MAUI: App, Shell, Views XAML, Resources, implementaciones, MauiProgram (DI)
   tests/
-    FlightPlatform.Mobile.Core.Tests/  xUnit — ViewModels, reglas, formato, cliente, conformidad
-  contracts/ (ver §4)  generated/ (tokens XAML, JSON de datos; ver §3.4–3.5)
+    FlightPlatform.Mobile.Core.Tests/  xUnit
+  generated/ (Tokens.xaml, JSON de datos: países, zonas de aeropuertos y créditos, generados desde TS; ver §3.5 y §3.7)
+apps/mobile-bff/                      (§2.7; proyecto aparte, no es parte de esta solución .NET)
 ```
-- **MVVM con `CommunityToolkit.Mvvm`** (MIT; `[ObservableProperty]`, `[RelayCommand]`, `WeakReferenceMessenger`). Los ViewModels viven en `Core` y no conocen MAUI.
-- **Navegación con Shell:** `TabBar` con **Inicio · Buscar · Mis viajes · Cuenta**; rutas registradas para las pantallas internas (`//buscar/resultados`, `…/oferta`, `…/pasajeros/{n}`, `…/pago`, `viajes/{id}`, `viajes/{id}/gestionar`, `viajes/{id}/checkin`). Una `INavigationService` en `Core` envuelve a `Shell` para probar los ViewModels sin MAUI.
-- **Inyección de dependencias:** el contenedor de `MauiProgram`/`Microsoft.Extensions.DependencyInjection`; servicios en `Core` registrados por una extensión `AddMobileCore()`; vistas y ViewModels transitorios, servicios de sesión y configuración *singleton*.
-- **Cliente HTTP tipado hacia el BFF:** `HttpClient` con `AddHttpClient<IBffClient, BffClient>()`; `DelegatingHandler`s: (1) `AuthHandler` (agrega el token y renueva — §3.3), (2) `CorrelationHandler` (`X-Correlation-Id`, `X-Device-Fingerprint`, `X-App-Version`), (3) `RetryHandler` solo para lecturas (§2.5), (4) `ErrorHandler` que convierte el cuerpo de §2.4 en `BffException` con `fields`. DTOs y cliente **generados** desde el OpenAPI del BFF (§4).
-- **Configuración de entorno:** URL del BFF, URL de Supabase y llave pública en un `appsettings.{entorno}.json` incrustado, escrito al compilar a partir de propiedades de MSBuild. **Todo valor del APK es público.**
+- **MVVM con `CommunityToolkit.Mvvm`** (MIT). Los ViewModels viven en `Core` y no conocen MAUI.
+- **Navegación con Shell:** `TabBar` con **Inicio · Buscar · Mis viajes · Cuenta**; rutas para las pantallas internas. Una `INavigationService` en `Core` envuelve a `Shell` para probar los ViewModels sin MAUI.
+- **Inyección de dependencias:** `Microsoft.Extensions.DependencyInjection` (el de `MauiProgram`); servicios de `Core` registrados con `AddMobileCore()`.
+- **Cliente HTTP tipado hacia el BFF:** `AddHttpClient<IBffClient, BffClient>()` con `DelegatingHandler`s: (1) `AuthHandler` (token y renovación, §3.3), (2) `CorrelationHandler` (`X-Correlation-Id`, `traceparent` si hay `ActivitySource`, `X-Device-Fingerprint`, `X-App-Version`), (3) `RetryHandler` solo para lecturas y con la política de espera de §2.8, (4) `ErrorHandler` que convierte el cuerpo de §2.4 en `BffException` con `fields`. DTOs y cliente **generados** del OpenAPI del BFF (§4).
+- **Configuración de entorno:** URL del BFF, URL de Supabase y la **anon key** en un `appsettings.{entorno}.json` incrustado, escrito al compilar desde propiedades de MSBuild. **Todo valor del APK es público.**
 
 ### 3.2 Pantallas (resumen)
 Inicio (próximo viaje + reservas activas, E07) · Buscar (formulario; rutas destacadas) · Resultados · Oferta (tarifas por cabina + asientos, E04) · Pasajeros (una pantalla por pasajero) · Pago simulado · Confirmación · Mis viajes (E12) · Detalle (E13) · Gestionar (equipaje, asientos, cambio de fecha, cancelación) · Check-in y pases (E21/E22) · Estado de vuelo (E05) · Cuenta (acceso, registro, verificar correo, recuperar, cerrar sesión) · Acerca de (créditos de fotos y licencias, versión).
@@ -342,25 +387,38 @@ Inicio (próximo viaje + reservas activas, E07) · Buscar (formulario; rutas des
 | Correo no verificado | El claim `email_verified` lo agrega el hook de Supabase; tras confirmar el correo hay que **renovar** el token para que lo traiga. El Gateway responde 403 `email-not-verified` → la app muestra «Confirma tu correo» con reenvío (`POST /auth/v1/resend`). |
 
 - **Dónde se guardan los tokens:** `SecureStorage` (en Android, preferencias cifradas con clave en el Android Keystore). Solo `access_token`, `refresh_token`, `expires_at` y el *verifier* en tránsito. `android:allowBackup="false"` (si no, la copia de seguridad restauraría datos cifrados con una clave que no existe en el teléfono nuevo y rompe el acceso). Si el Keystore falla (cambió el bloqueo de pantalla), se trata como sesión cerrada, no como error fatal.
-- **Qué hay que configurar en Supabase (lo hace el humano):** en *Authentication → URL Configuration → Redirect URLs*, agregar `gabatair://auth/callback` (y el de desarrollo si es distinto). En *Auth → Providers* sigue habilitado correo/contraseña; el hook de claims (`docs/dev/f11a-supabase-auth-hook.sql`) ya existe. **Verificar al empezar M1** que el GoTrue del proyecto acepta `code_challenge` en `signup`/`recover` y el canje `grant_type=pkce` con el esquema personalizado.
-- **Llave pública:** solo la **publicable** (la `anon` heredada también es pública); **jamás** la `service_role` ni una secreta. Cualquier valor dentro del APK se puede extraer.
+- **Qué hay que configurar en Supabase (paso manual del humano en M1):** agregar `gabatair://auth/callback` en *Authentication → URL Configuration → Redirect URLs* (y el de desarrollo si es distinto). En *Auth → Providers* sigue habilitado correo/contraseña; el hook de claims (`docs/dev/f11a-supabase-auth-hook.sql`) ya existe. **Verificar al empezar M1** que el GoTrue del proyecto acepta `code_challenge` en `signup`/`recover` y el canje `grant_type=pkce` con el esquema personalizado.
+- **Llave pública:** solo la **anon key** (publicable); **jamás** la `service_role` ni una secreta. Cualquier valor dentro del APK se puede extraer.
 - **Esquema propio vs. App Links:** un esquema propio puede ser reclamado por otra app instalada; PKCE lo neutraliza (quien intercepte el `code` no tiene el *verifier*). Los App Links verificados (`https://…` + `assetlinks.json`) son más fuertes pero exigen un dominio propio y un alojamiento del archivo: **fuera de alcance** (sin costo); queda como mejora.
 - **Cliente de Supabase (D15):** recomiendo un **cliente fino propio** sobre `HttpClient` (6 llamadas REST) en vez de `supabase-csharp` (MIT, pero arrastra Realtime, Storage y Postgrest que no se usan, con APK más grande, más superficie y más actualizaciones). Se prueba con un manejador HTTP falso en xUnit. El costo: mantener 6 llamadas.
 - **Modo local:** en local hay un acceso de pruebas (`scripts/local-platform/local-auth.cjs`, ADR F12c2a-02) que firma tokens con llaves de desarrollo; el BFF local acepta ese emisor con `publicKeyFile` (solo fuera de producción). El teléfono llega al PC con `adb reverse tcp:<puerto> tcp:<puerto>` por el cable USB.
 
-### 3.4 LAS REGLAS DE PASAJEROS: una sola fuente (ADR-M0-04, D3)
+### 3.4 LAS REGLAS DE PASAJEROS: una sola fuente, sin portarlas (ADR-M0-04, D3)
 
-**Situación:** las reglas viven en `packages/shared/src/passenger-rules.ts` (sin importaciones ni DOM; la usa Reservation) más `libphonenumber-js` (teléfono), `countries.ts`, y las reglas **solo de interfaz** de `platform/web/src/purchase/passenger-rules.ts` (cédula de 10 dígitos, rangos de fecha). El servidor es la **autoridad** (ADR F12b1fix-05): la app adelanta, no inventa.
+**Decidido (D3): no se portan a C#.** Las reglas siguen viviendo **solo** en `packages/shared/src/passenger-rules.ts`. El BFF expone un endpoint de validación que **ejecuta ese mismo código**, y el servidor (Reservation) sigue validando siempre al final. La app, en C#, hace únicamente validaciones de **forma**.
 
-| Opción | Cómo funciona | A favor | En contra |
-|---|---|---|---|
-| **A. Portar a C# + vectores de conformidad generados desde TS** | Un script (`tsx`) ejecuta `passenger-rules.ts` sobre un conjunto de casos (válidos, inválidos, bordes de fecha, Unicode, teléfonos de varios países) y escribe `packages/shared/test-vectors/passenger-rules.v1.json` (entrada → incidencias esperadas). Una prueba Jest comprueba que el archivo está al día (falla si alguien cambia las reglas sin regenerar). Una prueba xUnit carga el mismo JSON y exige que `Core` dé idéntico resultado. | Una sola fuente real (TS); la validación al teclear no necesita red; el drift **se detecta en CI** de ambos lados | Hay un port en C# que mantener; las expresiones regulares con `\p{L}` se comportan igual en .NET pero hay que probar bordes; el teléfono necesita una biblioteca C# equivalente |
-| **B. Reglas como datos desde el BFF** | `GET /mobile/v1/config` entrega constantes (largos, patrones como cadenas, rangos de edad, mensajes) y la lista de países; la app ejecuta un intérprete genérico | Cambiar una constante no exige publicar la app | La lógica (`ageAt`, infante-con-adulto, conteos) **sigue siendo código**; un intérprete de reglas es más complejo que el port; parcial |
-| **C. Validación en el servidor** (`POST /mobile/v1/passengers/check`, ejecuta la función TS real) | Cero duplicación de lógica | Un viaje de red por validación (mala latencia y arranque en frío), no sirve para el filtrado al teclear, sin conexión no valida | Necesita endpoint extra; la compra ya valida en el servidor de todos modos |
+**E24 — `POST /mobile/v1/passengers/validate`** (tipo BFF; autenticado; **no llama al Gateway**; sin efectos; no guarda ni registra el cuerpo):
+- Entrada: `passengers[]` con los campos del formulario y `expected` (conteo por tipo de la búsqueda). Salida: `{ "valid": bool, "fields": [ … ] }`, con la **misma forma de `fields` de §2.4** (`path`, `passengerIndex`, `passengerId`, `field`, `uiField`, `reason`, y el texto en español de las reglas compartidas), de modo que la app use un único camino para errores locales, de E24 y de la compra.
+- Ejecuta `checkPassengerFields` y `checkPassengerSet` del paquete compartido (copia sincronizada, §2.7) con la hora del servidor (UTC), y traduce las incidencias a motivos igual que Reservation (formato → `INVALID_FORMAT`, fecha futura → `OUT_OF_RANGE`, edad por tipo → `AGE_NOT_ALLOWED_FOR_TYPE`, id repetido → `DUPLICATED`, infante/adulto y conteos → `INCONSISTENT`; a verificar en M2 qué parte de `invalidParamsFromRuleIssues` es reutilizable).
+- Límite propio (`RATE_LIMIT_VALIDATE_PER_MIN`=30/min por `sub`); cuerpo ≤ 64 KB; los datos personales no salen en registros (`SENSITIVE_FIELDS`).
+- La app lo llama al pulsar «Continuar» de cada pasajero y al completar el conjunto (no por tecla). **Si no responde** (sin red, arranque en frío, 429), la app **no bloquea**: sigue con la validación de forma y avisa; la compra decide.
 
-**Recomendación: A, más datos generados.** (1) Vectores de conformidad como arriba, con `rulesVersion` dentro del archivo. (2) Datos **generados desde TS** a JSON incrustado en la app: lista de países (`countries.ts`), zonas de aeropuertos (`airport-zones.ts`/`airports.ts`), constantes. (3) `GET /mobile/v1/config` devuelve `rulesVersion` y `minAppVersion`: si la app es más vieja que las reglas del servidor, muestra «Actualiza la app» en vez de validar con reglas viejas. (4) La **red de seguridad** es la propia compra: lo que la app no prevea lo rechaza Reservation con `fields` (§2.4) y se muestra en el campo. (5) Teléfono: biblioteca C# de libphonenumber (`libphonenumber-csharp`, Apache-2.0, **verificar** licencia y tamaño) con vectores del TS para ~40 países; si difiere en algún borde, se anota en el vector como «aceptado» y gana el servidor. (6) Formato de dinero: se porta `formatAmount` (cadena decimal → `1.254,70`, **sin `double`**) y se prueba con los mismos vectores.
+**Qué valida la app en C# (solo forma):** campos obligatorios no vacíos; longitudes (nombre y apellido 1–50 tras recortar; documento 5–20); documento alfanumérico sin espacios ni guiones (normalizado a mayúsculas); email con forma básica; teléfono = código de país + número nacional compuesto en E.164 (`^\+[1-9]\d{1,14}$`; **sin** metadatos por país); fecha de calendario válida; género ∈ {M, F, X}; tipo de pasajero y asociación infante–adulto presentes. **Principio: la app nunca es más estricta que el servidor**, salvo las reglas `scope: ui` de abajo. Una prueba xUnit con ejemplos válidos escritos a mano (nombres con tilde, apóstrofo y guion; documentos de 5 y 20 caracteres; teléfonos E.164 de varios países) exige que la forma local los acepte.
 
-**Reglas solo de interfaz (D11):** la cédula de 10 dígitos de Ecuador y los rangos de fecha son de la web, **no del servidor** (B-007, B-009). Recomiendo incluirlos en la app por coherencia de experiencia, **marcados `scope: "ui"` en los vectores** para que nunca se confundan con reglas de negocio; si el humano prefiere que la app acepte exactamente lo que acepta el servidor, se omiten. Edad por tipo: la actual (`YOUTH 12–17`, `ADULT ≥ 18` al día de hoy en UTC); la diferencia con PLAN Q-010 sigue registrada en BACKLOG (B-002) y la app **no** la resuelve.
+**Qué NO está en C#:** edad por tipo, reglas del conjunto (ids únicos, infante con adulto distinto y sin asiento, conteos), el patrón Unicode de nombres, la validación de teléfono por país con `libphonenumber`, pasaporte en vuelos internacionales y vigencia del documento (esas dos son del Gateway). Todo eso lo dicen E24 y, al final, el servidor.
+
+**Reglas solo de interfaz (D11 = sí, `scope: ui`):** la cédula ecuatoriana de 10 dígitos y los rangos de fecha (nacimiento de hoy−125 años a hoy; vencimiento de hoy a hoy+15 años). Viven hoy solo en `platform/web/src/purchase/passenger-rules.ts` (B-007, B-009), **no** en el paquete compartido; la app las repite como constantes marcadas `scope: ui` en una sola clase de `Core`, con una prueba que las fija. **Hallazgo aparte (sin acción en este frente): ver H-1 en §7.**
+
+**Comparación con la opción descartada (A: port a C# + vectores de conformidad):**
+
+| | **Elegida: E24 + forma en C#** | **Descartada: port a C# + vectores de conformidad** |
+|---|---|---|
+| Fuente de las reglas | Una sola, ejecutada (no copiada) | Una fuente TS y un port C# que hay que mantener en paso |
+| Riesgo de deriva | Ninguno en las reglas; solo la forma local, que es mínima y nunca más estricta | Existe aunque haya vectores: los vectores prueban lo que se previó, no lo que se olvidó |
+| Teléfono | Sin biblioteca C#; el servidor solo exige E.164 | Otra biblioteca (`libphonenumber-csharp`) con metadatos y versión distintos a `libphonenumber-js`: diferencias en bordes |
+| Coste de mantenimiento | Casi nulo (un endpoint que llama a funciones existentes) | Port de edad, conjunto, Unicode y formato de dinero, generador y archivo de vectores en CI de dos lenguajes |
+| Experiencia | Una consulta de red al continuar (sin conexión no valida; arranque en frío del BFF posible) | Validación instantánea y sin red |
+| Por qué se decidió así | La compra exige red de todos modos; el error de deriva es peor que unos cientos de ms; el servidor manda | Se descartó: duplicar la lógica contradice «una sola fuente» y el beneficio (validar sin red algo que luego exige red) es pequeño |
 
 ### 3.5 LA ESTÉTICA: la de la web, desde una sola fuente (ADR-M0-05, D4)
 
@@ -371,16 +429,16 @@ Inicio (próximo viaje + reservas activas, E07) · Buscar (formulario; rutas des
 - **Fuentes y licencia:** *Inter* (SIL OFL 1.1; `packages/brand/assets/fonts/OFL.txt`). La web usa un único archivo variable `.woff2`; Android/MAUI necesita **TTF/OTF** y las instancias estáticas de los pesos usados (Regular, Medium, SemiBold, Bold) porque MAUI no expone los ejes de una fuente variable. Se añaden a `packages/brand/assets/fonts/` (con su OFL.txt) y se copian al proyecto en la compilación; respaldo: la fuente del sistema. Verificar que incluyen á é í ó ú ñ ¿ ¡.
 - **Iconos:** la web usa **Lucide** (`lucide-react`, licencia ISC). En la app, el mismo conjunto: los SVG del subconjunto usado, como `MauiImage` con color por `IconTintColorBehavior` (CommunityToolkit.Maui, MIT) tomando el token de texto/primario. Lista de iconos única en `brand.config.ts` (`experience` ya nombra `luggage`, `map-pin`, `plane`).
 - **Modo oscuro:** **la web no lo tiene** (los tokens son un solo juego claro; `logo-dark.svg` es para fondos oscuros como la cabecera). Recomiendo **solo claro** en M1–M5 (`UserAppTheme=Light`), por coherencia con la web y porque un tema oscuro necesitaría paleta nueva y su comprobación de contraste AA (D10). Queda anotado como mejora.
-- **Fotos:** `packages/brand/assets/photos` (≈ 1,2 MB en total) y sus créditos en `brand.config.ts`/`CREDITS.md`. Se empaquetan como `MauiImage` (MAUI las redimensiona). **Aviso importante:** la mayoría **no es «CC BY» a secas**: son **CC BY-SA 3.0/4.0** (Cayambe, Bernard Gagnon, Padaguan, Ymblanter, Rillke, Javier Benítez) y una **CC BY 2.0** (magicmonkey). La «SA» exige atribución **y** que las adaptaciones (recortes, redimensionado) se compartan bajo la misma licencia, con aviso de que hubo cambios; la foto no «contagia» el resto de la app, pero la imagen adaptada sí debe indicarse como tal. La app tiene una pantalla **«Créditos»** (autor, licencia con enlace, fuente, «redimensionada») generada desde `brand.config.ts` (otra salida del generador) y, junto a cada foto, el crédito corto como en la web.
+- **Fotos:** `packages/brand/assets/photos` (≈ 1,2 MB en total) y sus créditos en `brand.config.ts`/`CREDITS.md`. Se empaquetan como `MauiImage` (MAUI las redimensiona). **Licencia: CC BY-SA** (3.0/4.0) en seis de las siete (Cayambe, Bernard Gagnon, Padaguan, Ymblanter, Rillke, Javier Benítez) y **CC BY 2.0** en una (magicmonkey). La «SA» exige atribución, **indicar que se modificaron** y compartir la adaptación con la misma licencia; la licencia de la foto no se extiende al resto de la app. La app tiene una pantalla **«Créditos»** (autor, licencia con enlace, fuente y la indicación **«Imagen modificada: redimensionada»**) generada desde `brand.config.ts`, y el crédito corto junto a cada foto. **Hallazgo aparte H-2 (§7):** la web muestra los créditos pero no indica la modificación.
 
 ### 3.6 QR, pase sin conexión y accesibilidad
 
 - **QR (D13):** la web genera el QR en el dispositivo (`qrcode-generator`, nivel M, UTF-8, ≤ 1000 caracteres, el valor exacto del `barcode`, sin prefijos). Para C#: **`QRCoder` (MIT)** en modo de **matriz de módulos** (`QRCodeData.ModuleMatrix`), dibujada con `GraphicsView` de `Microsoft.Maui.Graphics` (sin SkiaSharp ni dependencias nativas, y la misma idea que `boardingPassQr` → matriz → vista). Nivel M, codificación UTF-8, zona de silencio de 4 módulos, fondo blanco y módulos oscuros (contraste máximo; el QR no sigue el tema). Prueba: se decodifica la matriz con un decodificador de pruebas (por ejemplo `ZXing.Net`, Apache-2.0, **solo en el proyecto de pruebas**) y debe devolver exactamente el `barcode`; no se compara bit a bit con la matriz de la web (dos implementaciones válidas pueden elegir otra máscara). Valores vacíos o mayores a 1000 caracteres: solo texto, como la web. Brillo: al mostrar el pase se sube el brillo de la ventana y se restaura al salir.
-- **Pase sin conexión (recomendado, M4):** al obtener los pases se guardan **cifrados** (`SecureStorage` para la clave y el contenido, que es pequeño) solo los de reservas con salida futura; se borran al cerrar sesión, al pasar la salida (+ margen) y si el servidor los invalida. La pantalla indica «Guardado en este teléfono · actualizado hace X». No se guardan documentos ni datos de contacto; el `barcode` es lo mínimo para volar (D13). Si el humano prefiere no persistir nada sensible, la alternativa es solo en línea.
+- **Pase sin conexión (D13 = sí, M4):** al obtener los pases se guardan **cifrados** (clave y contenido en `SecureStorage`, respaldado por el Android Keystore) solo los de reservas con salida futura. **Se borran del teléfono después del vuelo:** al abrir la app y al abrir la pantalla de pases se eliminan los de cualquier reserva cuyo último tramo ya llegó (hora de llegada + 1 h de margen), además de al cerrar sesión, al invalidarlos el servidor y al borrar los datos de la app. Limitación: si no se abre la app después del vuelo, quedan cifrados hasta la próxima apertura. La pantalla indica «Guardado en este teléfono · actualizado hace X». No se guardan documentos ni datos de contacto; el `barcode` es lo mínimo para abordar. Prueba xUnit con reloj falso: el pase se borra pasado el margen y no antes.
 - **Accesibilidad (WCAG 2.1 AA como objetivo):** TalkBack: `SemanticProperties.Description/Hint/HeadingLevel` en cada control propio; cada asiento anuncia «Fila 12, asiento A, ventana, libre»; los estados no dependen solo del color (icono + texto, como los tokens `seat*`); orden de foco lógico; `AutomationId` para pruebas. **Tamaños de texto:** nada por debajo de 12 sp (`MIN_FONT_SIZE`), se respeta la escala del sistema hasta 200 % (los diseños se envuelven, sin truncar el precio ni el estado), probado manualmente con la escala máxima. **Contraste AA:** los tokens ya pasan la prueba de contraste del paquete; la prueba se reutiliza sobre los pares usados por los estilos de la app. **Áreas táctiles ≥ 48 × 48 dp** (`size.control` = 48): una prueba xUnit sobre el diccionario de estilos comprueba `MinimumHeightRequest/WidthRequest ≥ 48` en los estilos interactivos; revisión manual con el *Accessibility Scanner* de Google en el teléfono.
 
 ### 3.7 Idioma, fechas y moneda
-Español (único idioma; textos en `Resources/Strings.resx` en español para no dispersarlos; el tono y los textos de marca salen de `brand.config.ts`). Fechas y horas **en la hora local del aeropuerto** con su zona («jue 10 dic 2026 · 08:35 · hora de Quito», `packages/format/src/datetime.ts`, `airport-zones.ts`): `TimeZoneInfo` con identificadores IANA, y las zonas de los aeropuertos se generan a JSON desde TS (§3.4). La fecha de búsqueda y de cambio es la **fecha local del origen del tramo**. Moneda: importes como **cadena decimal** del contrato, formato es-EC `1.254,70` con prefijo de moneda («USD 254,78»), nunca `double`.
+Español (único idioma; textos en `Resources/Strings.resx` en español para no dispersarlos; el tono y los textos de marca salen de `brand.config.ts`). Fechas y horas **en la hora local del aeropuerto** con su zona («jue 10 dic 2026 · 08:35 · hora de Quito», `packages/format/src/datetime.ts`, `airport-zones.ts`): `TimeZoneInfo` con identificadores IANA, y las zonas de los aeropuertos se generan a JSON desde TS junto con los tokens (§3.5); la lista de países de la nacionalidad sale igual de `countries.ts`. La fecha de búsqueda y de cambio es la **fecha local del origen del tramo**. Moneda: importes como **cadena decimal** del contrato, formato es-EC `1.254,70` con prefijo de moneda («USD 254,78»), nunca `double`.
 
 ---
 
@@ -393,32 +451,69 @@ Español (único idioma; textos en `Resources/Strings.resx` en español para no 
 **BFF:** unitarias y de integración como en §2.7; además *pruebas de seguridad* (`*-SEC`): sin token → 401, token inválido/expirado/algoritmo `none`/HS256 → 401, token de otro `aud`/`iss` → 401, cuerpo con claves extra → 400, lista blanca de respuesta (ni `documentNumber` completo ni `paymentReference` en ninguna respuesta), el `type`/`detail` del Gateway no sale, ninguna ruta de admin, límite de ritmo, CORS ausente, y que no se registra PII (se captura la salida del registro con datos de prueba).
 
 **App:**
-- *xUnit sobre `Core`* (sin emulador, en el escritorio con `dotnet test`, ~cientos de MB): ViewModels con servicios falsos (navegación, almacenamiento seguro, cliente BFF), reglas de pasajeros (vectores), formato, política de reintentos e idempotencia (la clave se conserva entre reintentos y se renueva al cambiar los datos), renovación de sesión de un solo vuelo, traducción de `fields` a campos del formulario, tokens y estilos.
+- *xUnit sobre `Core`* (sin emulador, en el escritorio con `dotnet test`, ~cientos de MB): ViewModels con servicios falsos (navegación, almacenamiento seguro, cliente BFF), validaciones de forma (con la regla «nunca más estricta que el servidor»), formato, política de reintentos e idempotencia (la clave se conserva entre reintentos y se renueva al cambiar los datos), renovación de sesión de un solo vuelo, traducción de `fields` a campos del formulario, tokens y estilos.
 - *Interfaz razonable sin emulador pesado:* (a) **enlaces compilados** (`x:DataType` con `MauiEnableXamlCBindingWithSourceCompilation`): un enlace a una propiedad inexistente rompe la compilación; (b) el *linter* de XAML de tokens (§3.5); (c) prueba de estilos de áreas táctiles (§3.6); (d) **lista de verificación manual** en el teléfono físico por entrega (`docs/dev/movil-pruebas-manuales.md`, la crea M1): flujos, TalkBack, texto al 200 %, giro de pantalla, sin conexión; (e) opcional en M5: 2–3 recorridos con **Appium (UiAutomator2)** contra el teléfono por USB; no se recomienda antes porque exige Node, Java y el servidor de Appium además de la memoria del resto.
 
-**Encaje en el flujo de auditoría (`docs/audit/context/flujo-cierre.md`):** auditoría de código en la rama, antes del merge, con el criterio de PLAN §4.4 (solo se rechaza por prueba de tarea o de seguridad fallida, ítem del checklist incumplido, incumplimiento de contrato o tarea no implementada). El auditor verifica en **clon limpio** los pasos del workflow de CI: `npm ci`, `npm run lint`, `npm run build -w @flight-platform/mobile-bff`, `npx jest platform/mobile-bff --runInBand`, `npm audit --audit-level=high`, imagen Docker del BFF con `PORT=8080`; y, para la app, `dotnet restore`, `dotnet test` de `Core.Tests` y la **compilación del APK en el workflow de GitHub Actions** (`mobile-ci.yml`, sobre `ubuntu-latest`, con la carga `maui-android`). La integración contra Gateway local la ejecuta el humano o el auditor en el checkout principal (regla de AGENTS). Cada entrega M1–M5 cierra con checklist, bitácora, ADR y SHA, y una **verificación de la regla A** (diff de `contracts/openapi/` vacío; ningún cambio en la forma de eventos, respuestas v2 ni webhooks). El despliegue del BFF (Cloud Run) se hace solo desde `main` tras la auditoría; la auditoría de despliegue es corta.
+**Encaje en el flujo de auditoría (`docs/audit/context/flujo-cierre.md`):** auditoría de código en la rama, antes del merge, con el criterio de PLAN §4.4 (solo se rechaza por prueba de tarea o de seguridad fallida, ítem del checklist incumplido, incumplimiento de contrato o tarea no implementada). El auditor verifica en **clon limpio** los pasos del workflow de CI: `npm ci`, `npm run lint`, `npm run build -w @flight-apps/mobile-bff`, `npx jest apps/mobile-bff --runInBand`, `npm audit --audit-level=high`, imagen Docker del BFF con `PORT=8080`; y, para la app, `dotnet restore`, `dotnet test` de `Core.Tests` y la **compilación del APK en el workflow de GitHub Actions** (`mobile-ci.yml`, sobre `ubuntu-latest`, con la carga `maui-android`). La integración contra Gateway local la ejecuta el humano o el auditor en el checkout principal (regla de AGENTS). Cada entrega M1–M5 cierra con checklist, bitácora, ADR y SHA, y una **verificación de la regla A** (diff de `contracts/openapi/` vacío; ningún cambio en la forma de eventos, respuestas v2 ni webhooks). El despliegue del BFF (Cloud Run) se hace solo desde `main` tras la auditoría; la auditoría de despliegue es corta.
 
 ---
 
-## 5. Entorno y memoria (1–3 GB libres)
+## 5. Entorno, pruebas en el teléfono, compilación y firma
 
-**Requisitos de desarrollo de la app:** SDK de **.NET 10** (el que fije `global.json`); la carga **`maui-android`** (`dotnet workload install maui-android`; instala el paquete de Android de .NET); **JDK 17** (OpenJDK de Microsoft); **Android SDK** (plataforma del `targetSdk`, `build-tools`, `platform-tools` con `adb`; se instala con `dotnet build -t:InstallAndroidDependencies`, ~5–10 GB de disco en total); controlador USB del fabricante (o *Google USB Driver*) en Windows. Editor: **Visual Studio Code** con *C# Dev Kit* y la extensión de .NET MAUI (mucho más ligero que Visual Studio, que por sí solo ronda 1–2 GB). Para el BFF: Node 20 (`.nvmrc`), ya presente.
+### 5.1 Entorno verificado por el humano
+| Pieza | Estado |
+|---|---|
+| Teléfono físico | Android 16 (API 36), detectado por `adb` |
+| SDK de .NET | 10.0.202 y 10.0.203; `global.json` de la app fija 10.0.203 (`rollForward: latestPatch`) |
+| Carga de trabajo | `maui-android` instalada |
+| Android SDK | en `%LOCALAPPDATA%\Android\Sdk` (por omisión de `InstallAndroidDependencies`) |
+| JDK | 17 (Microsoft), instalado por `InstallAndroidDependencies`. Hay también JDK 25 y 26, **incompatibles**: el build siempre lleva `JavaSdkDirectory` explícito |
+| Prueba de humo | Plantilla MAUI compilada en local con `-m:1` y ejecutada en el teléfono: **funciona** |
 
-**Cómo probar sin el emulador:** teléfono Android por **USB** con «Depuración USB» activa: `dotnet build -t:Run -f net10.0-android` o `adb install -r app.apk`. **`adb reverse tcp:<puerto> tcp:<puerto>`** hace que `localhost:<puerto>` del teléfono llegue al PC, de modo que la app (en depuración, con HTTP en claro permitido solo a `localhost`) habla con el BFF y el Gateway locales sin Wi-Fi ni cambiar el *firewall*. Alternativa sin cable: depuración inalámbrica de Android 11+. **El emulador no se recomienda:** necesita hipervisor (Hyper-V/WHPX) y 2–4 GB para el AVD más el IDE, justo lo que no hay; si fuera inevitable, un AVD mínimo (API 30, x86_64, 1,5 GB, sin instantáneas) con **todo lo demás cerrado**.
+**Las cifras de memoria estimadas en la primera versión de este documento quedan reemplazadas por esa medición real:** la compilación local con `-m:1` funcionó en esta máquina. Las reglas prácticas se mantienen sin cifras: una sola compilación a la vez, con `-m:1` y servidores de compilación apagados al terminar (`dotnet build-server shutdown`); no compilar la app a la vez que `local:up` con todos sus servicios; no usar el emulador; correr solo las pruebas del servicio tocado (AGENTS: nunca `npm test` de toda la raíz). Si en M1 aparece algún problema de memoria, se registra la medición en la bitácora.
 
-**Dónde compilar:** el APK se compila en **GitHub Actions** (D14): el repositorio es público, así que `ubuntu-latest` es gratuito y ya trae el SDK de Android; el humano descarga el APK del *artifact* e instala por `adb`. En local se compila solo cuando hace falta, con `dotnet build -m:1 -p:UseSharedCompilation=false` y apagando después los procesos residentes (`dotnet build-server shutdown`). La mayor parte del trabajo diario (reglas, ViewModels, cliente) corre en `dotnet test` de `Core`, sin MAUI.
+### 5.2 Ciclo diario de desarrollo (D14): local, teléfono por USB
+```powershell
+# Rutas definidas en el archivo local ignorado por git (apps/mobile/local.build.ps1) o en el README: $AndroidSdk, $Jdk17
+dotnet build apps/mobile/src/FlightPlatform.Mobile -t:Run -f net10.0-android -m:1 `
+  -p:AndroidSdkDirectory=$AndroidSdk -p:JavaSdkDirectory=$Jdk17
+```
+La lógica del día a día (validaciones de forma, ViewModels, cliente, sesión) se prueba con `dotnet test apps/mobile/tests/FlightPlatform.Mobile.Core.Tests` (sin MAUI, sin teléfono).
 
-**Qué no correr a la vez** (estimaciones de orden de magnitud; **medir al empezar M1**):
+### 5.3 Puerto local del BFF y `adb reverse` (D6)
+**Puerto local del BFF: `4100`.** Comprobado el 2026-11-24 contra `scripts/local-platform/{up.ps1,common.ps1}`, `infra/docker-compose.yml`, `docs/dev/*.md` y el código de `platform/` (las dos únicas coincidencias de «4100» son milisegundos en pruebas, no puertos):
 
-| Proceso | Memoria aprox. | Regla |
-|---|---|---|
-| Docker Desktop + `local:up` (Postgres + servicios + Gateway + ESB + GraphQL + web) | varios GB | Es lo más pesado: **no** junto con una compilación de la app. Para el BFF contra Gateway real, levantar solo lo necesario o hacer la integración antes de abrir el IDE de .NET. |
-| Compilación MAUI Android local (MSBuild + `javac` + `aapt2` + R8) | 2–4 GB, picos | Sola, con el IDE cerrado si se puede. |
-| Visual Studio 2022 | 1–2 GB solo abierto | Preferir VS Code. |
-| Emulador Android | 2–4 GB | No usar. |
-| `jest` de toda la raíz (`npm test`) | alto | AGENTS: nunca `npm test` de toda la raíz; correr solo el servicio. |
-| `dotnet test` de `Core` | cientos de MB | Compatible con lo anterior si no hay Docker pesado. |
-| Servidores de compilación residentes (`dotnet`, `VBCSCompiler`, `MSBuild node reuse`) | cientos de MB cada uno | `dotnet build-server shutdown` al terminar; `-nodeReuse:false`. |
+| Puerto | Quién |
+|---|---|
+| 3000 | API Gateway |
+| 3100 | ESB |
+| 4000 | Servicio GraphQL |
+| **4100** | **BFF móvil (nuevo; libre)** |
+| 5173 | Web (Vite) |
+| 54329 | Acceso local de pruebas de la web (`local-auth.cjs`, hace de Supabase) |
+| 50051–50057 (y 50058/50059 que citan las guías) | Microservicios gRPC |
+| 15432 / 5432 | Postgres (Docker local / puerto interno) |
+| 5672 / 15672 | RabbitMQ |
+
+Con el teléfono por USB:
+```powershell
+adb reverse tcp:4100  tcp:4100    # el BFF local
+adb reverse tcp:54329 tcp:54329   # el acceso local de pruebas (hace de Supabase en local)
+```
+En depuración la app usa `http://localhost:4100` y `http://localhost:54329`; el tráfico en claro está permitido **solo a `localhost` y solo en depuración** (`network_security_config` de la configuración Debug); en Release no hay tráfico en claro. Antes de levantar el BFF, `Test-NetConnection 127.0.0.1 -Port 4100` debe fallar (puerto libre). `scripts/local-platform/up.ps1` no levanta el BFF: en M1 se levanta con `npm --prefix apps/mobile-bff run dev` (no se modifica `up.ps1` salvo que el humano lo pida).
+
+### 5.4 Distribución: APK sin tienda, firma solo local (D9, D14)
+- **GitHub Actions (`mobile-ci.yml`, `ubuntu-latest`)** compila el APK de Release **sin firmar** y lo publica como *artifact*. **No hay ninguna clave de firma en el repositorio, en GitHub Secrets ni en el workflow**: CI no puede firmar aunque quisiera. Verificación obligatoria en M1: comprobar que el artefacto **no** va firmado con la clave de depuración que .NET puede aplicar por omisión en Release; si lo estuviera, el workflow publica el APK sin firma (`*-unsigned`) y el procedimiento de abajo lo firma de todos modos (`apksigner sign` reemplaza cualquier firma anterior).
+- **Procedimiento de firma local (lo ejecuta el humano):**
+  1. *Una sola vez*, crear la clave **fuera del repositorio** (y con copia de respaldo propia; si se pierde no se puede actualizar la app instalada):
+     `keytool -genkeypair -v -keystore <carpeta-fuera-del-repo>\gabatair-release.jks -alias gabatair -keyalg RSA -keysize 4096 -validity 10000` (la contraseña la elige el humano; no se escribe en archivos ni en la línea de comandos).
+  2. Descargar el APK sin firmar del *artifact* del workflow.
+  3. Alinear **antes** de firmar (requisito de las firmas v2+): `zipalign -p -f 4 GabatAIR-unsigned.apk GabatAIR-aligned.apk` (de `build-tools` del Android SDK).
+  4. Firmar: `apksigner sign --ks <ruta>\gabatair-release.jks --ks-key-alias gabatair --out GabatAIR-<versión>.apk GabatAIR-aligned.apk` (la contraseña se pide por consola).
+  5. Verificar: `apksigner verify --verbose --print-certs GabatAIR-<versión>.apk` (debe listar la clave `gabatair`, no la de depuración).
+  6. Instalar: `adb install -r GabatAIR-<versión>.apk`.
+  - El archivo `.jks` y su contraseña **nunca** van a git ni a GitHub Secrets; `*.jks`, `*.keystore` y `local.build.ps1` van en `.gitignore`. El README de la app repite este procedimiento.
+- Cuando el humano **suba de versión** (`ApplicationVersion` de la app), la firma debe ser con la misma clave, o Android rechaza la actualización.
 
 ---
 
@@ -428,123 +523,71 @@ Cada entrega: rama `feat/movil-<M>-…`, un solo developer activo, ADR, bitácor
 
 | Entrega | Alcance | NO incluye | Criterio de aceptación |
 |---|---|---|---|
-| **M1 — Esqueletos, autenticación, proxy y búsqueda** | **BFF:** `platform/mobile-bff` (config, JWT/JWKS, límite de ritmo, cliente del Gateway con lista blanca, errores §2.4, correlación), E01, E02, E03, E05, E06; OpenAPI y ejemplos; CI y Dockerfile; despliegue en Cloud Run (lo hace el humano). **App:** `apps/mobile` (Core + MAUI + pruebas), tokens generados (`Tokens.xaml`), fuentes, iconos, Shell con pestañas, **inicio de sesión/registro/verificación/recuperación/cierre**, búsqueda y resultados, estado de vuelo, «Acerca de» y créditos. Pruebas manuales en teléfono por USB. | Compra, reservas, postventa, check-in, agregadores, pase sin conexión | BFF: lint/build/jest/audit/imagen con `/health` SERVING; pruebas de seguridad (token inválido, sin rutas admin, sin PII); integración con Gateway local. App: `dotnet test` verde (vectores de tokens, cliente, sesión de un solo vuelo); APK compilado en CI; el humano inicia sesión en su teléfono y busca un vuelo real; sin hex literales (linter) |
-| **M2 — La compra** | BFF: E04 (agregador de mapas), E08–E11 (+ derivación de `paymentReference`); App: oferta con tarifas y mapa de asientos, pasajeros (una pantalla por pasajero) con **reglas de conformidad** (vectores TS→C# y datos generados), pago simulado con cuenta regresiva del hold, confirmación; idempotencia persistente; errores por campo. | Mis reservas, postventa, check-in; (si D1=B: el canal MOBILE es la entrega de servidor S1 previa) | Vectores de reglas pasan en TS y en C#; compra completa end-to-end contra Gateway local (hold → reserva → confirmación) con el canal elegido; reintento con la misma clave no duplica; `invalidParams` de Reservation aparecen en el campo y el pasajero correctos; el humano compra en el teléfono |
+| **M1 — Esqueletos, autenticación, proxy y búsqueda** | **BFF:** `apps/mobile-bff` (config, JWT/JWKS, límite de ritmo, cliente del Gateway con lista blanca, errores §2.4, correlación), E01, E02, E03, E05, E06; OpenAPI y ejemplos; CI y Dockerfile; despliegue en Cloud Run (lo hace el humano). **App:** `apps/mobile` (Core + MAUI + pruebas), tokens generados (`Tokens.xaml`), fuentes, iconos, Shell con pestañas, **inicio de sesión/registro/verificación/recuperación/cierre**, búsqueda y resultados, estado de vuelo, «Acerca de» y créditos. Pruebas manuales en teléfono por USB; espera por arranque en frío (§2.8); APK sin firmar desde CI y procedimiento de firma local (§5.4). **Paso manual del humano:** agregar `gabatair://auth/callback` a las URL de redirección de Supabase. | Compra, reservas, postventa, check-in, agregadores, pase sin conexión | BFF: lint/build/jest/audit/imagen con `/health` SERVING; pruebas de seguridad (token inválido, sin rutas admin, sin PII); integración con Gateway local. App: `dotnet test` verde (vectores de tokens, cliente, sesión de un solo vuelo); APK compilado en CI; el humano inicia sesión en su teléfono y busca un vuelo real; sin hex literales (linter) |
+| **M2 — La compra** | BFF: E04 (agregador de mapas), E08–E11 y **E24** (+ derivación de `paymentReference`); App: oferta con tarifas y mapa de asientos, pasajeros (una pantalla por pasajero) con **validación de forma local + E24** (reglas compartidas ejecutadas en el servidor), pago simulado con cuenta regresiva del hold, confirmación; idempotencia persistente; errores por campo. | Mis reservas, postventa, check-in; (si D1=B: el canal MOBILE es la entrega de servidor S1 previa) | E24 devuelve las mismas incidencias que `passenger-rules` (prueba con sus casos); la forma local nunca es más estricta que el servidor (salvo `scope: ui`); la app no envía importes; compra completa end-to-end contra Gateway local (hold → reserva → confirmación) con el canal elegido; reintento con la misma clave no duplica; `invalidParams` de Reservation aparecen en el campo y el pasajero correctos; el humano compra en el teléfono |
 | **M3 — Mis reservas y postventa** | BFF: E07 (inicio, agregador), E12, E13 (agregador), E14–E20, E23; App: Inicio, Mis viajes (paginación), Detalle, Gestionar (equipaje, asientos, cambio de fecha con cotización, cancelación con cotización). | Check-in y pases, pase sin conexión | Pruebas de cada agregador con cada parte opcional caída; cotizaciones vencidas manejadas (`QUOTE_EXPIRED`, `CHANGE_OFFER_EXPIRED`); acciones solo las de `availableActions`; aislamiento entre dos usuarios (404) |
-| **M4 — Check-in y pases** | BFF: E21 (agregador), E22; App: check-in, carrusel de pases con QR (QRCoder), brillo, **pase sin conexión cifrado** (si D13=sí), compartir/guardar. | OpenTelemetry, notificaciones | El QR decodificado = `barcode` exacto; check-in con pases caídos no repite el check-in; pase visible sin red y borrado al cerrar sesión; fuera de ventana → mensaje del servidor |
+| **M4 — Check-in y pases** | BFF: E21 (agregador), E22; App: check-in, carrusel de pases con QR (QRCoder), brillo, **pase sin conexión cifrado** (D13) y borrado tras el vuelo, compartir/guardar. | OpenTelemetry, notificaciones | El QR decodificado = `barcode` exacto; check-in con pases caídos no repite el check-in; pase visible sin red y borrado al cerrar sesión; fuera de ventana → mensaje del servidor |
 | **M5 — Endurecimiento y entrega** | Accesibilidad (TalkBack, 200 % de texto, 48 dp, contraste) con revisión manual; modo avión y errores de red; firma del APK (clave fuera del repositorio) y flujo de descarga; guía `docs/dev/movil-guia.md`; (opcional) Appium en 2–3 flujos; ganchos de OpenTelemetry. | Tiendas de aplicaciones, notificaciones push, App Links, modo oscuro | Lista de verificación de accesibilidad firmada por el humano; APK firmado instalable; guía reproducible desde un clon limpio |
 
-Si D1 = B, entre M1 y M2 se inserta **S1 (servidor): canal MOBILE** (ADR propio que enmienda ADR-F12c-02, cambios de §2.2, pruebas de aislamiento y de que Booking no recibe nada distinto), con su auditoría y su despliegue.
+Con D1 = A no hay entrega de servidor previa a M2. Si algún día se reabre D1 con el canal MOBILE, se inserta una entrega S1 (ADR propio, auditoría y verificación de la regla A).
 
 ---
 
-## 7. Riesgos y preguntas abiertas
+## 7. Riesgos, hallazgos aparte y preguntas abiertas
 
-| # | Riesgo / pregunta | Mitigación o decisión pendiente |
+### 7.1 Hallazgos aparte (sin acción en este frente)
+
+| # | Hallazgo | Detalle |
 |---|---|---|
-| R1 | **Arranque en frío acumulado:** app → BFF (Cloud Run, mínimo 0) → Gateway (Render gratuito, se duerme) → ESB → servicios | Estados de carga amables a 1,5 s y 8 s; plazo de cliente 25 s; llamada de calentamiento al abrir la app (`/health?deep=1`) y el *cron* de precalentamiento existente (`f11c-scheduler-render.md`) ampliado al BFF |
-| R2 | **Cupo compartido por `sub`** en el Gateway: los agregadores gastan varias llamadas | Tope de 8 llamadas por llamada de la app; límite del BFF más bajo que el del Gateway; medir en M3 |
-| R3 | **El BFF es público y la app no se puede atestar** (sin Play Integrity, cualquiera puede imitar el cliente) | Es igual que la web; la barrera real es el JWT, los topes por usuario y el límite por `sub`. Play Integrity/App Check exigen Play Store: fuera de alcance |
-| R4 | **Esquema propio de redirección interceptable** | PKCE; verificar en M1 que Supabase lo admite; App Links como mejora |
-| R5 | **Deriva de reglas TS↔C#** | Vectores de conformidad en CI de ambos lados + `rulesVersion` y `minAppVersion`; el servidor siempre decide |
-| R6 | **Teléfono: libphonenumber en C# ≠ libphonenumber-js** (distinta versión de metadatos, «min») | Vectores por país; diferencias anotadas; gana el servidor (solo exige E.164) |
-| R7 | **Fotos CC BY-SA:** la adaptación debe indicarse y compartirse igual | Pantalla de créditos generada; la licencia no se extiende al resto de la app, pero se anota la modificación («redimensionada») |
-| R8 | **Pase sin conexión guarda un dato sensible** (`barcode`) | Cifrado en Keystore, solo reservas futuras, borrado al cerrar sesión; es decisión D13 |
-| R9 | **Topes compartidos con la web (D1=A)** | Documentarlo; el mensaje `WEB_*_LIMIT` ya existe; reabrir D1 si molesta |
-| R10 | **Versiones de .NET/MAUI y de Android** (mi información sobre .NET 10/MAUI 10 puede estar desfasada) | Verificar al empezar M1; los ADR fijan la decisión de fondo («última LTS», «solo Android», «API 26 salvo que el teléfono pida menos») y la versión exacta se registra en `global.json` |
-| R11 | **Memoria del equipo** | §5; APK en CI; `Core` sin MAUI; medir y ajustar |
-| R12 | **Reglas solo de la web** (cédula 10 dígitos, rangos de fecha) | D11 |
-| R13 | **`email_verified` solo llega tras renovar el token** | La app renueva tras confirmar el correo; probar en M1 |
-| R14 | **El BFF duplica el catálogo de errores de GraphQL** | Prueba de deriva; extraer a paquete común queda en BACKLOG |
-| R15 | **Diferencia de edad (Q-010) con Booking** | Sigue en BACKLOG (B-002); la app copia la regla vigente de Reservation |
-| R16 | **Sin distribución por tienda** | APK por GitHub/USB; la clave de firma la custodia el humano (D9) |
-| Q1 | ¿Qué teléfono y qué versión de Android tiene el humano? | Decide D5 y D6 |
-| Q2 | ¿Se usa una cuenta de Supabase de pruebas (nube) o el acceso local para probar en el teléfono? | Recomiendo local para desarrollo (`adb reverse`) y la nube para la demostración |
+| **H-1** | **Las reglas solo de interfaz no las valida el servidor** (cédula ecuatoriana de 10 dígitos; rango de fecha de nacimiento y de vencimiento). | Ya registrado en B-007 y B-009 para la web: el mismo hueco existe allí y existirá en la app. Moverlas al servidor (`packages/shared/src/passenger-rules.ts`) **exigiría revisarlo antes contra la REGLA A**: Reservation podría empezar a **rechazar peticiones de Booking** (que envía pasajeros por el contrato v2 con documentos de 5–20 letras o números) que hoy acepta. No se hace nada en M0; la app las aplica solo como `scope: ui`. |
+| **H-2** | **Créditos de fotos en la web.** | La web **sí muestra los créditos** (autor y licencia con enlaces, en un desplegable del pie de `AppLayout.tsx`, y el crédito de la foto del encabezado en `HomePage.tsx`), pero **no indica que las fotos fueron modificadas** (redimensionadas a 960 px de ancho; solo `packages/brand/assets/photos/CREDITS.md` lo dice). Seis de las siete son **CC BY-SA** (3.0/4.0), que exige indicar los cambios y compartir la adaptación con la misma licencia; la restante es CC BY 2.0. Queda como hallazgo de la web; la app sí lo indicará (§3.5). |
+| **H-3** | **El teléfono en la app es menos estricto que en la web.** | La web valida por país con `libphonenumber-js/min`; la app (forma E.164) y E24 (solo `PHONE_PATTERN`) no. Es coherente con «el servidor solo exige E.164», pero un número con largo imposible para su país pasa en la app y la web no lo dejaría. Si molesta, se evalúa más adelante exponer esa validación en el BFF. |
+
+### 7.2 Riesgos y preguntas
+
+| # | Riesgo / pregunta | Mitigación o estado |
+|---|---|---|
+| R1 | **Arranque en frío acumulado:** app → BFF (Cloud Run, mínimo 0) → Gateway (Render gratuito) → ESB → servicios | Diseñado en §2.8: plazos largos, despertar previo de las escrituras, reintento automático de lecturas y pantalla de espera. Se miden los arranques reales en M1 |
+| R2 | **Cupo compartido por `sub`** en el Gateway: los agregadores gastan varias llamadas, y comparte cupo con la web | Tope de 8 llamadas por llamada de la app; límite del BFF más bajo; medir en M3 |
+| R3 | **El BFF es público y la app no se puede atestar** | Igual que la web; la barrera real es el JWT, los topes por usuario y el límite por `sub` |
+| R4 | **Esquema propio `gabatair://` interceptable** | PKCE; **paso manual del humano en M1:** agregarlo a las URL de redirección de Supabase; App Links como mejora |
+| R5 | **Dependencia de E24 para validar reglas** | La app no bloquea si E24 falla; la compra valida siempre; E24 se prueba contra el paquete compartido |
+| R6 | **Las reglas `scope: ui` se repiten en tres sitios** (web, app y ningún servidor) | H-1; constantes marcadas en una sola clase de la app |
+| R7 | **Fotos CC BY-SA:** la adaptación debe indicarse y compartirse igual | Pantalla de créditos generada; «redimensionada» visible (H-2) |
+| R8 | **Pase sin conexión guarda un dato sensible** (`barcode`) | Cifrado con Keystore, solo reservas futuras, borrado tras el vuelo y al cerrar sesión (D13) |
+| R9 | **Topes compartidos con la web** (D1 = A) | Documentado; si molesta, reabrir D1 con la entrega de servidor S1 |
+| R10 | **`email_verified` solo llega tras renovar el token** | La app renueva tras confirmar el correo; probar en M1 |
+| R11 | **El BFF duplica el catálogo de errores de GraphQL** | Prueba de deriva; extraerlo a un paquete común queda en BACKLOG |
+| R12 | **Diferencia de edad (Q-010) con Booking** | Sigue en BACKLOG (B-002); la app y E24 usan la regla vigente de Reservation |
+| R13 | **Firma del APK:** perder la clave impide actualizar la app instalada | Respaldo propio del humano; procedimiento en §5.4 |
+| R14 | **CI puede firmar el APK Release con la clave de depuración por omisión de .NET** | Verificar en M1 (§5.4); la firma final siempre es local |
+| R15 | **`apps/mobile-bff` fuera de los workspaces:** el lint/CI de la raíz podrían no cubrirlo o exigir cambios | Verificar en M1 (§2.7 punto 4); su CI propio cubre lint, build y pruebas |
+| R16 | **PKCE con esquema propio en el GoTrue del proyecto** | Verificar en M1 que `signup`/`recover` aceptan `code_challenge` y el canje `grant_type=pkce` |
 
 ---
 
-## 8. LISTA DE DECISIONES PARA EL HUMANO
+## 8. DECISIONES DEL HUMANO (2026-11-24)
 
-Cada decisión indica las opciones, lo que implica y mi **recomendación** (no vinculante). Hasta que decidas no se escribe código.
+Todas decididas. Se conservan las opciones descartadas con su motivo. Las condiciones de cada una están incorporadas arriba y en los ADR (Aceptados).
 
-**D1 — Canal de venta de la app**
-- *A. Canal WEB actual.* Sin cambios de servidor; topes (5 reservas activas, 10 pasajeros/24 h) y un único interruptor compartidos con la web; reservas indistinguibles de las de la web; sin riesgo con Booking.
-- *B. Canal nuevo MOBILE.* Topes e interruptor propios y métricas por origen; **exige una entrega de servidor S1** (Gateway, Reservation, API interna de admin, pruebas, auditoría), una credencial de servicio BFF↔Gateway y enmendar el ADR F12c-02; hay que demostrar que Booking no recibe nada distinto.
-- **Recomiendo A** para M1–M4 y reabrir solo si estorba. El diseño de la app y del BFF no cambia entre A y B.
+| # | Decisión | Opciones consideradas | Resultado y condiciones |
+|---|---|---|---|
+| **D1** | Canal de venta | A. WEB actual · B. MOBILE nuevo | **A (WEB) para M1–M4. Sin cambios de servidor.** La app y el BFF no envían el canal; reabrir solo si los topes compartidos (5 reservas activas, 10 pasajeros/24 h) estorban (R9). |
+| **D2** | Tecnología del BFF | A. NestJS · B. Express + Zod · C. .NET minimal API | **NestJS, como app propia del monorepo (`apps/mobile-bff`) con su Dockerfile, separada del Gateway.** Sin tocar el lock de la raíz; dependencias propias; reglas copiadas por script; si hiciera falta algo en la raíz, rebasar sobre `main` tras la entrega de Codex (§2.7). |
+| **D3** | Fuente única de las reglas de pasajeros | A. Port a C# + vectores · B. Reglas como datos · C. Validación en el servidor | **C: endpoint de validación (E24) con el paquete compartido; el servidor valida siempre al final; en C# solo validaciones de forma.** A se descartó (duplica la lógica; ver tabla comparativa en §3.4). |
+| **D4** | Fuente única de tokens | A. Segunda salida del generador a XAML · B. A mano · C. En ejecución desde el BFF | **A,** con pruebas de actualidad y linter de XAML sin literales. |
+| **D5** | API de Android | 24 · 26 · 29+ | **Mínima 26; objetivo 36.** |
+| **D6** | Dónde probar | USB con `adb reverse` · emulador · solo CI | **Teléfono por USB con `adb reverse`.** Puerto local del BFF fijado en **4100**, sin conflicto con 3000, 3100, 4000, 5173, 54329, 50051–50059, 15432, 5432, 5672 ni 15672 (§5.3). |
+| **D7** | Despliegue del BFF | A. Cloud Run · B. Render | **Cloud Run `us-east1`, mínimo 0 instancias.** Cadena de arranques en frío diseñada en §2.8 (plazos largos, reintento y pantalla de espera). |
+| **D8** | Versión de .NET/MAUI | .NET 10 LTS · .NET 9 | **.NET 10 LTS;** `apps/mobile/global.json` fija `10.0.203` con `rollForward: latestPatch`. JDK 17 explícito. |
+| **D9** | Distribución | APK sin tienda · Google Play | **APK sin tienda.** La clave de firma **nunca** va a git ni a GitHub Secrets: CI entrega el APK sin firmar y el humano lo firma en local con `apksigner` (§5.4). |
+| **D10** | Modo oscuro | Solo claro · claro y oscuro | **Solo claro.** |
+| **D11** | Reglas solo de interfaz de la web | Incluirlas (`scope: ui`) · no | **Sí, con `scope: ui`.** Hallazgo aparte H-1 (el servidor no las valida; moverlas exige revisión contra la regla A). |
+| **D12** | Ubicación del contrato BFF↔app | `contracts/mobile/` · `contracts/openapi/interno/` | **`contracts/mobile/`.** **No es el contrato con el socio (Booking)**: es una API interna entre la app y su BFF; `contracts/openapi/` queda intacta y su diff sigue vacío. |
+| **D13** | Pase sin conexión | Sí · no | **Sí, cifrado** (`SecureStorage`/Android Keystore) y **borrado del teléfono después del vuelo** (§3.6). |
+| **D14** | Dónde se compila | GitHub Actions · local | **GitHub Actions para las versiones que se entregan (APK sin firmar). El ciclo diario es local** (§5.2), con rutas explícitas y fuera del repositorio. |
+| **D15** | Cliente de Supabase | Cliente fino propio · `supabase-csharp` | **Cliente fino propio sobre `HttpClient`, incluida la renovación del token** (un solo vuelo, §3.3). |
 
-**D2 — Tecnología del BFF**
-- *A. NestJS + TypeScript* (`platform/mobile-bff`): coherente con el Gateway y la arquitectura hexagonal; guards/pipes; algo más pesado al arrancar.
-- *B. Express + Zod* (como `platform/graphql`): más ligero y reutiliza módulos casi sin cambios; menos estructura.
-- *C. .NET minimal API:* mismo lenguaje que la app, pero no elimina la duplicación de reglas y añade un runtime.
-- **Recomiendo A**; B es el plan de reserva si el arranque en frío resulta un problema (se mide en M1).
+**Pasos manuales del humano:** (M1) agregar `gabatair://auth/callback` a *Authentication → URL Configuration → Redirect URLs* de Supabase; solo la **anon key** va en la app, **nunca la `service_role`**; (M1) crear el servicio de Cloud Run y sus variables la primera vez; (M5 y cada entrega) firmar el APK en local.
 
-**D3 — Fuente única de las reglas de pasajeros**
-- *A. Port a C# + vectores de conformidad generados desde TS* (+ datos generados).
-- *B. Reglas como datos desde el BFF* (parcial).
-- *C. Validación solo en el servidor* (endpoint de comprobación).
-- **Recomiendo A** (con `rulesVersion`/`minAppVersion` y la compra como red de seguridad).
-
-**D4 — Fuente única de tokens de diseño**
-- *A. Segunda salida del generador existente (`tokens.ts` → `Tokens.xaml`)* con prueba de actualidad y *linter* de XAML sin valores literales.
-- *B. Copiar a mano los valores a `Colors.xaml`/`Styles.xaml`.* Rápido, pero diverge.
-- *C. Leerlos en ejecución desde el BFF.* Cambia la marca sin publicar, pero la app sin red queda sin estilo y complica el arranque.
-- **Recomiendo A.**
-
-**D5 — API mínima de Android**
-- *26 (Android 8.0)* — recomendada.
-- *24 (Android 7.0)* — más alcance, más pruebas en equipos antiguos que no tenemos.
-- *29+ (Android 10)* — menos código de compatibilidad, menos alcance.
-- **Recomiendo 26 salvo que tu teléfono de pruebas tenga menos** (dime su versión de Android).
-
-**D6 — Dónde probar la app**
-- *A. Teléfono físico por USB con `adb reverse`.* Poca memoria, es lo que usará el usuario real.
-- *B. Emulador.* Necesita hipervisor y 2–4 GB.
-- *C. Solo CI + pruebas de `Core`, y probar a mano solo al cierre.* Mínima memoria, más riesgo de sorpresas.
-- **Recomiendo A**, con las pruebas unitarias de `Core` como base diaria.
-
-**D7 — Despliegue del BFF**
-- *A. Cloud Run (`us-east1`, mínimo 0, máximo 2–3)* con workflow propio y despliegue solo desde `main`.
-- *B. Render gratuito.* Junto al Gateway, pero se duerme y suma arranque en frío.
-- **Recomiendo A.**
-
-**D8 — Versión de .NET/MAUI**
-- *A. .NET 10 LTS + MAUI 10* — recomendada (a verificar al empezar M1).
-- *B. .NET 9.* Más probado a mi conocimiento, pero de soporte corto.
-- **Recomiendo A.**
-
-**D9 — Distribución del APK**
-- *A. APK firmado por GitHub Releases/USB* (sin costo; sin tienda).
-- *B. Google Play (pago único de alta, revisión, políticas).* Contradice «sin costo».
-- **Recomiendo A.** La clave de firma la genera y custodia el humano **fuera del repositorio**.
-
-**D10 — Modo oscuro**
-- *A. Solo claro* (como la web) — recomendada.
-- *B. Claro y oscuro*: paleta nueva con su comprobación de contraste.
-- **Recomiendo A.**
-
-**D11 — ¿La app incluye las reglas solo de interfaz de la web (cédula ecuatoriana de 10 dígitos, rangos de fecha)?**
-- *A. Sí, marcadas como `scope: ui`* — misma experiencia que la web; el servidor no las exige.
-- *B. No:* la app acepta lo que acepta el servidor.
-- **Recomiendo A.**
-
-**D12 — Ubicación del contrato BFF↔app**
-- *A. `contracts/mobile/mobile-bff-v1.openapi.yaml`* (carpeta nueva; `contracts/openapi/` queda intacta y su *diff* sigue vacío) — recomendada.
-- *B. `contracts/openapi/interno/`* (como `admin-v1.yaml`): requiere tu autorización explícita porque AGENTS prohíbe tocar esa carpeta.
-- **Recomiendo A.**
-
-**D13 — Pase de abordar sin conexión**
-- *A. Sí:* se guarda cifrado solo el pase de reservas futuras y se borra al cerrar sesión o tras la salida.
-- *B. No:* solo en línea (más simple, nada sensible en el teléfono; sin cobertura en el aeropuerto no hay pase).
-- **Recomiendo A.**
-
-**D14 — Dónde se compila el APK**
-- *A. GitHub Actions* (gratuito en repositorio público; descargas el APK) — recomendada por la memoria.
-- *B. Local siempre.*
-- **Recomiendo A**, con compilación local ocasional solo con el equipo despejado.
-
-**D15 — Cliente de Supabase en la app**
-- *A. Cliente fino propio* sobre `HttpClient` (6 llamadas REST) — recomendada.
-- *B. `supabase-csharp`:* menos código propio, más peso y superficie.
-- **Recomiendo A.**
-
-**Siguiente paso tras tus respuestas:** crear la rama de M1 y ejecutar su plan (§6). Si D1 = B, primero S1 (servidor).
+**Siguiente paso:** el humano marca la bitácora; después se crea la rama de M1 (`feat/movil-M1-…`) y se ejecuta su plan (§6).

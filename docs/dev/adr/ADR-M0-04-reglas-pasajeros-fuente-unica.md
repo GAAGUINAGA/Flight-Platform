@@ -1,10 +1,11 @@
-# ADR-M0-04 — Reglas de pasajeros en la app: una sola fuente
-- Estado: **Propuesto** (a la espera de D3 y D11) · Fecha: 2026-11-24 · Fase/Tarea: M0 / diseño
+# ADR-M0-04 — Reglas de pasajeros: se ejecutan en el BFF, no se portan a C#
+- Estado: **Aceptado** (decisiones D3 y D11 del humano, 2026-11-24) · Fecha: 2026-11-24 · Fase/Tarea: M0 / diseño
 ## Contexto
-Las reglas viven en `packages/shared/src/passenger-rules.ts` (TypeScript, usada por Reservation) más `libphonenumber-js`, `countries.ts` y reglas solo de interfaz de la web (B-007, B-009). La app es C#. El servidor es la autoridad (ADR-F12b1fix-05).
-## Decisión (propuesta)
-Opción A: portar a C# y obligar su cumplimiento con **vectores de conformidad** generados desde TS (`packages/shared/test-vectors/passenger-rules.v1.json`, con `rulesVersion`); una prueba Jest falla si el archivo no está al día y una prueba xUnit exige el mismo resultado en C#. Los **datos** (países, zonas de aeropuertos, constantes) se generan desde TS a JSON. `GET /mobile/v1/config` expone `rulesVersion` y `minAppVersion`. La compra es la red de seguridad: lo que la app no prevea lo rechaza Reservation con `fields` por campo y pasajero. Las reglas solo de interfaz van marcadas `scope: "ui"` (D11).
-## Alternativas
-B (reglas como datos del BFF, parcial) y C (endpoint de validación, sin duplicar lógica pero con red por validación).
+Las reglas viven en `packages/shared/src/passenger-rules.ts` (TypeScript; la usa Reservation) más `libphonenumber-js` y `countries.ts`. La app es C#. El servidor es la autoridad (ADR-F12b1fix-05).
+## Decisión
+**No se portan.** El BFF expone `POST /mobile/v1/passengers/validate` (E24), que ejecuta `checkPassengerFields` y `checkPassengerSet` del paquete compartido (copia sincronizada por script; sin dependencia de `@flight-platform/shared`) y devuelve `fields` con la forma común de errores. El servidor valida **siempre al final**. En C# solo validaciones de **forma** (obligatorios, formatos, longitudes; teléfono solo E.164) y el principio «la app nunca es más estricta que el servidor». Si E24 no responde, la app no bloquea. Las reglas solo de interfaz de la web (cédula ecuatoriana de 10 dígitos, rangos de fecha) se incluyen en la app como `scope: ui` (D11).
+## Opción descartada: port a C# + vectores de conformidad
+Se descartó porque duplica la lógica (edad, conjunto, Unicode, formato de dinero) y exige una segunda biblioteca de teléfonos con metadatos distintos; los vectores prueban lo previsto, no lo olvidado; y el beneficio (validar sin red algo que luego exige red para comprar) es pequeño. Costo de la elegida: una consulta de red al continuar y no validar sin conexión.
 ## Consecuencias
-Un port en C# que mantener; diferencias de teléfono entre bibliotecas se anotan en los vectores y gana el servidor. No se modifica `passenger-rules.ts` en M0. Detalle: `docs/dev/movil-diseno.md` §3.4.
+- **Hallazgo aparte (sin acción aquí):** las reglas `scope: ui` no las valida el servidor (mismo hueco que la web; B-007, B-009). Moverlas exigiría revisarlo antes contra la REGLA A: Reservation podría rechazar peticiones de Booking.
+- El teléfono es menos estricto que en la web (H-3). No se modifica `passenger-rules.ts`. Detalle: `docs/dev/movil-diseno.md` §3.4 y §7.
