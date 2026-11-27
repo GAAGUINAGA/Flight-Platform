@@ -1,4 +1,5 @@
 /* global __dirname */
+import '@flight-platform/shared/dist/src/telemetry/start';
 import 'reflect-metadata';
 import { join } from 'node:path';
 import process from 'node:process';

@@ -7,6 +7,7 @@ COPY packages ./packages
 COPY microservices ./microservices
 COPY platform ./platform
 RUN npm ci
+RUN npm run build -w @flight-platform/shared
 RUN npm run build -w @flight-platform/graphql
 
 FROM node:20-slim AS runtime

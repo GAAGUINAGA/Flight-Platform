@@ -1,3 +1,4 @@
+import '@flight-platform/shared/dist/src/telemetry/start';
 import process from 'node:process';
 import { setTimeout } from 'node:timers';
 import { knownOperations } from '@flight-platform/graphql-schema';

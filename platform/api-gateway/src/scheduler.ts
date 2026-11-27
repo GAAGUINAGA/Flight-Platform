@@ -1,4 +1,5 @@
 import { Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { runSchedulerTask } from '@flight-platform/shared';
 import type { GatewayConfig } from './config';
 import type { AuthContext } from './auth';
 import { callEsbOperation, deadlineFor } from './esb-client';
@@ -25,6 +26,8 @@ export class GatewayScheduler implements OnModuleInit, OnModuleDestroy {
   async run(task: Task): Promise<void> {
     const now = this.clock(); if (!await this.store.acquire(task, now, new Date(now.getTime() + this.config.schedulerLockLeaseMs))) return;
     try {
+      // F12d-1 (T9): cada ejecución de tarea es una traza raíz `scheduler.<tarea>` sujeta a FP_TRACE_SCHEDULER_RATIO.
+      await runSchedulerTask(task, async () => {
       if (task === 'purge-idempotency') { await this.store.purgeIdempotency(now); return; }
       if (task === 'stock-sync') { await this.stock?.flush(); return; }
       const auth = { ownerId: 'gateway-scheduler', role: 'system', scopes: new Set<string>() };
@@ -36,6 +39,7 @@ export class GatewayScheduler implements OnModuleInit, OnModuleDestroy {
         await grpc.callGatewayGrpc(this.config, 'webhooks', 'dispatchPending', {}, 'gateway-scheduler', auth);
       }
       if (task === 'recover-check-ins') await grpc.callGatewayGrpc(this.config, 'operations', 'recoverCheckIns', { limit: this.config.schedulerBatchSize }, 'gateway-scheduler', auth);
+      });
     } catch (error) { const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'UNKNOWN'; this.logger.warn(JSON.stringify({ task, dependency: task === 'purge-idempotency' ? 'gateway-db' : 'grpc', code })); }
     finally { await this.store.release(task); }
   }

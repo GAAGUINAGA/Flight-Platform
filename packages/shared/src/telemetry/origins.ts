@@ -1,3 +1,4 @@
+import { URL } from 'node:url';
 // Coincidencia de orígenes propios (lista blanca de propagación y de server.address). Sin dependencias.
 interface OriginRule { host: string; port?: number }
 

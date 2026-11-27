@@ -1,3 +1,4 @@
+import '@flight-platform/shared/dist/src/telemetry/start';
 import process from 'node:process';
 import { createGatewayApp } from './app';
 import { loadConfig } from './config';

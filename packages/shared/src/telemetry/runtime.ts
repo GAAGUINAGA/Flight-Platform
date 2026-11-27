@@ -1,12 +1,15 @@
+/* global require */
+import process from 'node:process';
+import { setTimeout } from 'node:timers';
 // Ciclo de vida de la telemetría (F12d-1, T1). No importa el índice de `shared`, `@grpc/grpc-js`, Nest ni Prisma.
 // Sin TELEMETRY_TARGET (o con none, o con OTEL_SDK_DISABLED=true) no se carga el SDK y todo se comporta como antes.
-import { readTelemetryConfig, type TelemetryConfig } from './config';
+import { readTelemetryConfig, type TelemetryConfig, type TelemetryEnv } from './config';
 
 interface Running { config: TelemetryConfig; shutdown(): Promise<void>; forceFlush(): Promise<void> }
 let running: Running | undefined;
 let stopping: Promise<void> | undefined;
 
-export function startTelemetry(env: NodeJS.ProcessEnv = process.env): Running | undefined {
+export function startTelemetry(env: TelemetryEnv = process.env): Running | undefined {
   if (running) return running;
   // Un TELEMETRY_TARGET no admitido (p. ej. google en F12d1) aborta el arranque con un mensaje claro.
   const config = readTelemetryConfig(env);

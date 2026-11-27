@@ -1,10 +1,12 @@
+import { type TelemetryEnv } from './config';
+import process from 'node:process';
 // Campos de traza y del contrato v2 §6 regla 4 para los registros (F12d-1, T7; diseño §5). Solo agrega: nunca quita campos actuales.
 import { trace } from '@opentelemetry/api';
 
 export type LogFields = Record<string, string | number | boolean>;
 
 /** `trace_id`, `span_id` y `trace_flags` del span activo; sin span activo no hay campos (nunca vacíos). */
-export function traceLogFields(env: NodeJS.ProcessEnv = process.env): LogFields {
+export function traceLogFields(env: TelemetryEnv = process.env): LogFields {
   const span = trace.getActiveSpan();
   const context = span?.spanContext();
   if (!context || !trace.isSpanContextValid(context)) return {};

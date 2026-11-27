@@ -1,13 +1,16 @@
+/* global beforeAll, afterAll */
 import { context, propagation, ROOT_CONTEXT, SpanKind, trace, type Context } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { BasicTracerProvider, InMemorySpanExporter, SamplingDecision, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import pino from 'pino';
 import { loggerOptions, REDACTED_LOG_PATHS } from '../src/logger';
+import { type TelemetryEnv } from '../src/telemetry/config';
 import { createOriginMatcher } from '../src/telemetry/origins';
 import { contractLogFields, traceLogFields } from '../src/telemetry/log-fields';
 import { AllowlistSpanProcessor, EdgeSpanProcessor } from '../src/telemetry/processors';
 import { EXTERNAL_LINK_KEY, FP_TRACEPARENT, FpPropagator } from '../src/telemetry/propagator';
 import { createFpSampler } from '../src/telemetry/sampler';
+import { runSchedulerTask } from '../src/telemetry/scheduler';
 
 const TRACE_ID = '0af7651916cd43dd8448eb211c80319c';
 const OWN = createOriginMatcher(['127.0.0.1:3100', '127.0.0.1:50051']);
@@ -78,6 +81,36 @@ describe('TEL-U2 sampler', () => {
     const unsampledByBooking = propagator.extract(ROOT_CONTEXT, { traceparent: `00-${TRACE_ID}-b7ad6b7169203331-00` }, getter);
     expect(shouldSample(createFpSampler(0, 0), sampledByBooking, 'POST /api/v2')).toBe(SamplingDecision.NOT_RECORD);
     expect(shouldSample(createFpSampler(1, 1), unsampledByBooking, 'POST /api/v2')).toBe(SamplingDecision.RECORD_AND_SAMPLED);
+  });
+});
+
+describe('TEL-U2 (T9) raíz scheduler.<tarea>', () => {
+  const run = async (schedulerRatio: number, fail = false) => {
+    const exporter = new InMemorySpanExporter();
+    const provider = new BasicTracerProvider({ sampler: createFpSampler(1, schedulerRatio), spanProcessors: [new SimpleSpanProcessor(exporter)] });
+    trace.setGlobalTracerProvider(provider);
+    try {
+      await runSchedulerTask('expire-holds', async () => {
+        const child = trace.getTracer('c').startSpan('GET', { kind: SpanKind.CLIENT });
+        child.end();
+        if (fail) throw new Error('detalle interno con persona@example.com');
+      }).catch(() => undefined);
+    } finally { trace.disable(); }
+    return exporter.getFinishedSpans();
+  };
+  it('es una traza raíz con fp.task y sus hijos cuelgan de ella', async () => {
+    const spans = await run(1);
+    const root = spans.find((span) => span.name === 'scheduler.expire-holds')!;
+    expect(root.parentSpanContext).toBeUndefined();
+    expect(root.attributes['fp.task']).toBe('expire-holds');
+    expect(spans.find((span) => span.name === 'GET')!.parentSpanContext?.spanId).toBe(root.spanContext().spanId);
+  });
+  it('con tasa 0 no se exporta nada, ni la raíz ni sus hijos (ParentBased)', async () => { expect(await run(0)).toHaveLength(0); });
+  it('un fallo marca el error con el tipo y se relanza; el mensaje no se registra como atributo', async () => {
+    const root = (await run(1, true)).find((span) => span.name === 'scheduler.expire-holds')!;
+    expect(root.status.code).toBe(2);
+    expect(root.attributes['error.type']).toBe('Error');
+    expect(JSON.stringify(root.attributes)).not.toMatch(/persona@/);
   });
 });
 
@@ -154,7 +187,7 @@ describe('TEL-U4 registros con traza', () => {
   });
   it('los campos logging.googleapis.com/* solo con TELEMETRY_TARGET=google', () => {
     const span = tracer.startSpan('s');
-    const fields = (env: NodeJS.ProcessEnv) => context.with(trace.setSpan(context.active(), span), () => traceLogFields(env));
+    const fields = (env: TelemetryEnv) => context.with(trace.setSpan(context.active(), span), () => traceLogFields(env));
     expect(fields({})).not.toHaveProperty('logging.googleapis.com/trace');
     expect(fields({ TELEMETRY_TARGET: 'lab', GOOGLE_CLOUD_PROJECT: 'p' })).not.toHaveProperty('logging.googleapis.com/trace');
     expect(fields({ TELEMETRY_TARGET: 'google', GOOGLE_CLOUD_PROJECT: 'mi-proyecto' })).toMatchObject({

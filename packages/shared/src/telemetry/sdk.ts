@@ -1,3 +1,4 @@
+import process from 'node:process';
 // SDK de trazas de OpenTelemetry (F12d-1, T1/T2). Solo se carga (require perezoso desde start.ts) cuando la telemetría está encendida.
 // Instrumentaciones seleccionadas (§4.2); nunca getNodeAutoInstrumentations(). `amqplib` no se auto-instrumenta.
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -25,6 +26,8 @@ const PRISMA_IGNORED = [/^prisma:(?!client:operation$|engine:db_query$)/];
 export interface SdkHandle { provider: NodeTracerProvider; shutdown(): Promise<void>; forceFlush(): Promise<void> }
 
 export function startSdk(config: TelemetryConfig): SdkHandle {
+  // Convenciones semánticas estables de HTTP (http.request.method, http.route, http.response.status_code), las de la lista blanca (§4.6).
+  process.env.OTEL_SEMCONV_STABILITY_OPT_IN ??= 'http';
   const isOwnOrigin = createOriginMatcher(config.propagateTo);
   const resource = resourceFromAttributes({
     'service.name': config.serviceName,
@@ -47,7 +50,7 @@ export function startSdk(config: TelemetryConfig): SdkHandle {
         ignoreIncomingRequestHook: (request) => HEALTH.test(request.url ?? ''),
         requireParentforOutgoingSpans: true,
         // fp.correlation_id: el X-Correlation-Id efectivo (el que la respuesta ya lleva); no se cambia.
-        responseHook: (span, response) => {
+        applyCustomAttributesOnSpan: (span, _request, response) => {
           const value = 'getHeader' in response ? (response as { getHeader(name: string): unknown }).getHeader('x-correlation-id') : undefined;
           if (typeof value === 'string' && value) span.setAttribute('fp.correlation_id', value);
         }

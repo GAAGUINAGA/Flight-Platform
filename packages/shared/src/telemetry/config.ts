@@ -1,4 +1,6 @@
+import process from 'node:process';
 // Lector de configuración de la telemetría (F12d-1, T1). Sin dependencias: lo importa el arranque antes que cualquier otro módulo.
+export type TelemetryEnv = Record<string, string | undefined>;
 export type TelemetryTarget = 'none' | 'lab';
 
 export interface TelemetryConfig {
@@ -35,12 +37,22 @@ function list(value: string | undefined, fallback: string[]): string[] {
   return value.split(',').map((item) => item.trim()).filter(Boolean);
 }
 
-export function readTelemetryConfig(env: NodeJS.ProcessEnv = process.env): TelemetryConfig {
+/** `service.name` por omisión a partir del archivo de arranque (`.../inventory-service/dist/main.js` → `fp-inventory`). */
+export function serviceNameFromEntry(entry: string | undefined): string {
+  const path = (entry ?? '').replace(/\\/g, '/');
+  const service = /\/([a-z]+)-service\//.exec(path)?.[1];
+  if (service) return `fp-${service}`;
+  if (/\/api-gateway\//.test(path)) return 'fp-gateway';
+  if (/\/platform\/graphql\//.test(path)) return 'fp-graphql';
+  return 'fp-unknown';
+}
+
+export function readTelemetryConfig(env: TelemetryEnv = process.env, entry: string | undefined = process.argv[1]): TelemetryConfig {
   const rawTarget = (env.TELEMETRY_TARGET ?? 'none').trim().toLowerCase() || 'none';
   if (rawTarget === 'google') throw new Error('TELEMETRY_TARGET=google corresponde a F12d4 y aún no está disponible: usa none o lab');
   if (rawTarget !== 'none' && rawTarget !== 'lab') throw new Error(`TELEMETRY_TARGET inválido: usa none o lab`);
   const disabled = (env.OTEL_SDK_DISABLED ?? '').trim().toLowerCase() === 'true';
-  const serviceName = env.OTEL_SERVICE_NAME?.trim() || 'fp-unknown';
+  const serviceName = env.OTEL_SERVICE_NAME?.trim() || serviceNameFromEntry(entry);
   return {
     enabled: rawTarget === 'lab' && !disabled,
     target: rawTarget,

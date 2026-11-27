@@ -32,6 +32,8 @@ function sanitizeName(span: ReadableSpan, attributes: Attributes): string {
 
 export function sanitizeSpan(span: ReadableSpan, isOwnOrigin: (host: unknown, port: unknown) => boolean): ReadableSpan {
   const attributes = sanitizeAttributes(span.attributes, isOwnOrigin);
+  // Prisma: solo la operación (findMany, queryRaw...), nunca el modelo ni la consulta ni sus parámetros.
+  if (span.name === 'prisma:client:operation' && typeof span.attributes.method === 'string') { attributes['db.system.name'] = 'postgresql'; attributes['db.operation.name'] = span.attributes.method; }
   const events = span.events.map((event) => ({
     name: event.name, time: event.time, droppedAttributesCount: 0,
     // De las excepciones solo el tipo: el mensaje y la pila pueden llevar el valor recibido.
