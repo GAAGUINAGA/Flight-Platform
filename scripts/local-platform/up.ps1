@@ -13,6 +13,9 @@
 .PARAMETER GatewayPort Puerto del Gateway (por defecto 3000).
 .PARAMETER Web         Levanta también la web (F12c-2a): la construye apuntando al GraphQL local, arranca el servicio de acceso LOCAL DE PRUEBAS
                        (scripts/local-platform/local-auth.cjs, usuarios en memoria) y sirve el sitio en http://localhost:5173. Sin variables manuales.
+.PARAMETER Telemetry   F12d-1: exporta trazas al Collector del laboratorio (perfil `trazas`, ver observability/README.md): pasa a cada proceso, solo por su entorno,
+                       TELEMETRY_TARGET=lab, OTEL_EXPORTER_OTLP_ENDPOINT y OTEL_SERVICE_NAME. Si el Collector no responde, avisa y sigue sin telemetría. No arranca Docker.
+.PARAMETER TelemetryEndpoint Endpoint OTLP/HTTP local (por defecto http://127.0.0.1:4318).
 .PARAMETER ProfileFile Perfil de integración local (por defecto .local/integracion.env; plantilla en docs/dev/integracion-local.env.example).
 #>
 param(
@@ -25,7 +28,9 @@ param(
   [ValidateSet('esb', 'grpc')][string]$Transport = 'esb',
   [switch]$Web,
   [int]$WebPort = 5173,
-  [int]$WebAuthPort = 54329
+  [int]$WebAuthPort = 54329,
+  [switch]$Telemetry,
+  [string]$TelemetryEndpoint = 'http://127.0.0.1:4318'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -110,6 +115,20 @@ if (-not (Test-Path -LiteralPath 'platform/api-gateway/dist/src/main.js')) { thr
 if (-not (Test-Path -LiteralPath 'platform/graphql/dist/main.js')) { throw 'Falta platform/graphql/dist/main.js: ejecuta sin -SkipBuild.' }
 if ($Web -and -not (Test-Path -LiteralPath 'platform/web/dist/index.html')) { throw 'Falta platform/web/dist/index.html: ejecuta sin -SkipBuild.' }
 
+# 5b. Telemetría (F12d-1, solo con -Telemetry): el laboratorio (perfil `trazas`, observability/README.md) lo enciende el humano; este script NO arranca Docker.
+# A cada proceso se le pasa SOLO por su entorno TELEMETRY_TARGET=lab, OTEL_EXPORTER_OTLP_ENDPOINT y su OTEL_SERVICE_NAME. Sin -Telemetry nada cambia.
+$telemetryOn = $false
+if ($Telemetry) {
+  $telemetryUri = [Uri]$TelemetryEndpoint
+  if (@('127.0.0.1', 'localhost') -notcontains $telemetryUri.Host) { throw 'TelemetryEndpoint debe ser local (127.0.0.1 o localhost).' }
+  if (Test-PortOpen $telemetryUri.Port) { $telemetryOn = $true; Write-Host "Telemetría: los procesos exportarán trazas a $TelemetryEndpoint (Collector del laboratorio)." }
+  else { Write-Warning "El Collector no responde en $TelemetryEndpoint (¿perfil trazas apagado? ver observability/README.md): la plataforma sigue SIN telemetría." }
+}
+function Add-TelemetryVars([hashtable]$Vars, [string]$ServiceName) {
+  if (-not $telemetryOn) { return }
+  $Vars['TELEMETRY_TARGET'] = 'lab'; $Vars['OTEL_EXPORTER_OTLP_ENDPOINT'] = $TelemetryEndpoint; $Vars['OTEL_SERVICE_NAME'] = $ServiceName
+}
+
 # 6. Procesos. Los servicios se llaman entre sí por 127.0.0.1 (en Windows `localhost` puede resolver a ::1 y ellos escuchan en IPv4).
 $grpcUrls = @{}
 foreach ($svc in $script:Services) { $grpcUrls["$($svc.Name.ToUpperInvariant())_GRPC_URL"] = "127.0.0.1:$($svc.Port)" }
@@ -137,6 +156,7 @@ try {
     if ($svc.Name -eq 'reservation') { $vars['WEB_PAYMENT_MODE'] = $webPaymentMode }
     foreach ($key in $grpcUrls.Keys) { $vars[$key] = $grpcUrls[$key] }
     $vars['INTEGRATION_LOCAL'] = 'true'; $vars['NODE_ENV'] = 'development'; $vars['PORT'] = [string]$svc.Port
+    Add-TelemetryVars $vars "fp-$($svc.Name)"
     # F12b-2: los emisores publican sus eventos por el ESB (outbox → bus). Webhooks los retira con su RABBITMQ_URL (de su .env).
     if (@('inventory', 'reservation', 'operations') -contains $svc.Name) { $vars['ESB_URL'] = "http://127.0.0.1:$($script:Esb.Port)" }
     $process = Start-LocalProcess $svc.Name (Join-Path $script:Repo $svc.Dir) @('dist/main.js') $vars
@@ -145,6 +165,7 @@ try {
   $esbVars = @{}
   foreach ($key in $grpcUrls.Keys) { $esbVars[$key] = $grpcUrls[$key] }
   $esbVars['INTEGRATION_LOCAL'] = 'true'; $esbVars['NODE_ENV'] = 'development'; $esbVars['PORT'] = [string]$script:Esb.Port
+  Add-TelemetryVars $esbVars 'fp-esb'
   # OJO: PowerShell no distingue mayúsculas; el proceso no puede llamarse $esb (pisaría a $script:Esb).
   $esbProcess = Start-LocalProcess $script:Esb.Name (Join-Path $script:Repo $script:Esb.Dir) @('dist/main.js') $esbVars
   $started += $script:Esb.Name; Write-Host ("  {0,-12} 127.0.0.1:{1} (pid {2})" -f 'esb', $script:Esb.Port, $esbProcess.Id)
@@ -152,6 +173,7 @@ try {
   foreach ($key in $grpcUrls.Keys) { $gatewayVars[$key] = $grpcUrls[$key] }
   $gatewayVars['GATEWAY_TRANSPORT'] = $Transport; $gatewayVars['ESB_URL'] = "http://127.0.0.1:$($script:Esb.Port)"
   $gatewayVars['INTEGRATION_LOCAL'] = 'true'; $gatewayVars['NODE_ENV'] = 'development'; $gatewayVars['PORT'] = [string]$GatewayPort
+  Add-TelemetryVars $gatewayVars 'fp-gateway'
   $gatewayVars['DEV_AUTH_PRIVATE_KEY_FILE'] = $keyFile
   # Lo que necesitan los recorridos locales (solo local: NODE_ENV=development e INTEGRATION_LOCAL=true; el Gateway lo rechaza en producción):
   # el emisor de desarrollo SUMADO a los del perfil/.env (JWT_ISSUERS_EXTRA), canal WEB con pago simulado y sin exigir correo verificado.
@@ -171,6 +193,7 @@ try {
   if ($baseIssuers.Count -eq 0 -and $extraIssuers.Count -eq 0) { throw 'GraphQL: sin emisores JWT (ni en el perfil ni en el entorno) y sin infra/dev-keys (npm run dev:token -- --init-keys).' }
   if (-not $gqlVars.ContainsKey('CORS_ORIGINS')) { $gqlVars['CORS_ORIGINS'] = $(if ($Web) { "http://localhost:$WebPort,http://127.0.0.1:$WebPort" } else { 'http://localhost:5173' }) }
   $gqlVars['NODE_ENV'] = 'development'; $gqlVars['PORT'] = [string]$GraphqlPort; $gqlVars['GATEWAY_BASE_URL'] = "http://127.0.0.1:$GatewayPort"
+  Add-TelemetryVars $gqlVars 'fp-graphql'
   $graphql = Start-LocalProcess 'graphql' (Join-Path $script:Repo 'platform/graphql') @('dist/main.js') $gqlVars
   $started += 'graphql'; Write-Host ("  {0,-12} 127.0.0.1:{1} (pid {2})" -f 'graphql', $GraphqlPort, $graphql.Id)
   if ($Web) {
@@ -193,7 +216,9 @@ try {
 }
 
 # 7. Health de todos al final
-& node (Join-Path $PSScriptRoot 'health.cjs') --url "http://127.0.0.1:$GatewayPort" --esb "http://127.0.0.1:$($script:Esb.Port)" --broker '127.0.0.1:5672' --graphql "http://127.0.0.1:$GraphqlPort" --wait $HealthTimeoutSec
+$healthArgs = @('--url', "http://127.0.0.1:$GatewayPort", '--esb', "http://127.0.0.1:$($script:Esb.Port)", '--broker', '127.0.0.1:5672', '--graphql', "http://127.0.0.1:$GraphqlPort", '--wait', $HealthTimeoutSec)
+if ($telemetryOn) { $healthArgs += @('--telemetry', "127.0.0.1:$($telemetryUri.Port)") }
+& node (Join-Path $PSScriptRoot 'health.cjs') @healthArgs
 if ($LASTEXITCODE -ne 0) { Write-Host 'La plataforma no quedó sana. Revisa .local/logs/. Para detener: scripts/local-platform/down.ps1'; exit 1 }
 if ($Web) {
   $deadline = (Get-Date).AddSeconds(30)

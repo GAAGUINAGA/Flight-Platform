@@ -1,0 +1,12 @@
+# ADR-F12d1-04 — Propagación segura por destino y privacidad de los spans
+- Estado: Aceptado · Fecha: 2026-11-27 · Fase/Tarea: F12d1 / T3, T5, T7
+## Contexto
+`undici` y `grpc` inyectan contexto con `propagation.inject` sin decir a qué destino van; la REGLA A exige que a Booking u otros externos nunca salga `traceparent`, `tracestate`, `baggage` ni `x-fp-*`.
+## Decisión
+- El propagador (`FpPropagator`) decide por destino: lee `server.address`/`server.port` (o `net.peer.*`) del span CLIENT activo —que las instrumentaciones fijan antes de inyectar— y solo inyecta si el origen figura en `FP_TRACE_PROPAGATE_TO` (por defecto `127.0.0.1` y `localhost` en los puertos de la plataforma: 3000, 3100, 4000 y 50051-50057). **Seguro por omisión:** si el destino se desconoce, no se inyecta. Se inyectan `traceparent` y `x-fp-traceparent` (y `tracestate` si existe); nunca `baggage`.
+- Extracción: `x-fp-traceparent` primero; en nodos de borde (`fp-gateway`, `fp-graphql`) un `traceparent` sin la cabecera interna no es padre: se guarda en el contexto y `EdgeSpanProcessor` lo añade como enlace al span SERVER (la bandera de muestreo entrante se ignora). Fuera del borde se acepta `traceparent`.
+- Sampler: `ParentBased` con raíz por tasa; las raíces `scheduler.*` usan `FP_TRACE_SCHEDULER_RATIO`.
+- Lista blanca (`AllowlistSpanProcessor`, antes del `BatchSpanProcessor`): copia del span con solo los atributos del diseño §4.6; nombre HTTP = `MÉTODO ruta-plantilla`; de las excepciones solo `exception.type`; el mensaje de estado se descarta; `server.address/port` solo de orígenes propios; los spans de Prisma conservan `db.system.name` y `db.operation.name` (el método, p. ej. `queryRaw`), nunca el modelo ni la consulta. `@prisma/instrumentation` ignora todo salvo `prisma:client:operation` y `prisma:engine:db_query`.
+- Registros: `loggerOptions` agrega `mixin` (trace_id, span_id, trace_flags) y `formatters.log` que AÑADE `service`, `correlation_id`, `request_id`, `operation`, `status` y `latency_ms` derivados de los campos que cada servicio ya usa; no quita ninguno ni cambia `REDACTED_LOG_PATHS`. Los campos `logging.googleapis.com/*` quedan listos y solo se activan con `TELEMETRY_TARGET=google`.
+## Consecuencias
+Un destino propio nuevo (p. ej. Cloud Run en F12d4) se declara en `FP_TRACE_PROPAGATE_TO`. Una instrumentación nueva que añada atributos no los exporta hasta que se agreguen a la lista blanca.
