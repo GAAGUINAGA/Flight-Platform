@@ -1,4 +1,5 @@
 import { LoggerModule } from 'nestjs-pino';
+import { contractLogFields, traceLogFields } from './telemetry/log-fields';
 
 export const REDACTED_LOG_PATHS = [
   'documentNumber', 'email', 'phone', 'firstName', 'lastName', 'authorization', 'secret', 'paymentReference', 'ownerId', 'internalApiKey',
@@ -8,7 +9,12 @@ export const REDACTED_LOG_PATHS = [
   '*.headers["x-webhook-signature"]', '*.headers["x-api-key"]', '*.headers["x-user-id"]', '*.headers["x-device-fingerprint"]'
 ];
 
-export const loggerOptions = { redact: { paths: REDACTED_LOG_PATHS, censor: '[REDACTED]' } };
+// F12d-1 (T7): se agregan campos de traza y del contrato v2 §6 regla 4; no se quita ninguno de los actuales ni cambia la redacción.
+export const loggerOptions = {
+  redact: { paths: REDACTED_LOG_PATHS, censor: '[REDACTED]' },
+  mixin: () => traceLogFields(),
+  formatters: { log: (entry: Record<string, unknown>) => ({ ...entry, ...contractLogFields(entry) }) }
+};
 
 export function createLoggerModule() {
   return LoggerModule.forRoot({ pinoHttp: loggerOptions });
