@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process, console */
+/* global process, console, __dirname, setTimeout */
 // Regresión con telemetría (F12d-1, checklist de cierre 3): corre suites de jest SIN cambiar aserciones, con el SDK precargado
 // (TELEMETRY_TARGET=lab hacia el receptor OTLP falso de esta misma ejecución) o sin telemetría (--off).
 //   node scripts/local-platform/telemetry-regression.cjs [--off] <argumentos de jest>

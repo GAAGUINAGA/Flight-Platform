@@ -1,4 +1,4 @@
-/* global beforeAll, afterAll */
+/* global beforeAll, afterAll, process */
 import { context, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { BasicTracerProvider } from '@opentelemetry/sdk-trace-base';
@@ -7,8 +7,9 @@ import { JsonOperationLogger } from '../src/infrastructure/logging/operation-log
 const entry = { operation: 'reservas.crear', domain: 'reservas', outcome: 'ok' as const, grpcCode: 0, catalogCode: null, latencyMs: 12, correlationId: 'corr-1' };
 
 describe('TEL-U4 (ESB) JsonOperationLogger', () => {
-  beforeAll(() => { context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable()); });
-  afterAll(() => { context.disable(); });
+  const previousName = process.env.OTEL_SERVICE_NAME;
+  beforeAll(() => { delete process.env.OTEL_SERVICE_NAME; context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable()); });
+  afterAll(() => { context.disable(); if (previousName !== undefined) process.env.OTEL_SERVICE_NAME = previousName; });
 
   it('conserva los campos actuales y agrega los del contrato; sin span activo no hay campos de traza', () => {
     const lines: string[] = [];
