@@ -9,7 +9,7 @@ import { harness } from './helpers';
  * Prueba de contrato (diseño §2.6): cada ruta registrada en el BFF está en contracts/mobile/mobile-bff-openapi.yaml y viceversa,
  * ninguna coincide con rutas de administración, y el contrato móvil NO es el del socio (contracts/openapi/ no se toca).
  */
-const spec = readFileSync(join(__dirname, '..', '..', '..', 'contracts', 'mobile', 'mobile-bff-openapi.yaml'), 'utf8');
+const spec = readFileSync(join(__dirname, '..', '..', '..', 'contracts', 'mobile', 'mobile-bff-openapi.yaml'), 'utf8').replace(/\r\n/g, '\n'); // un clon en Windows trae CRLF
 const specRoutes = [...spec.matchAll(/^ {2}(\/mobile\/v1\/[^\s:]+):\s*\n((?: {4}.*\n|\n)+?)(?=^ {2}\/|^components:)/gm)].flatMap((match) =>
   [...match[2].matchAll(/^ {4}(get|post|put|delete):/gm)].map((method) => `${method[1].toUpperCase()} ${match[1]}`));
 
