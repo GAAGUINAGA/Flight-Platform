@@ -10,8 +10,8 @@ import { harness } from './helpers';
  * ninguna coincide con rutas de administración, y el contrato móvil NO es el del socio (contracts/openapi/ no se toca).
  */
 const spec = readFileSync(join(__dirname, '..', '..', '..', 'contracts', 'mobile', 'mobile-bff-openapi.yaml'), 'utf8');
-const specRoutes = [...spec.matchAll(/^  (\/mobile\/v1\/[^\s:]+):\s*\n((?:    .*\n|\n)+?)(?=^  \/|^components:)/gm)].flatMap((match) =>
-  [...match[2].matchAll(/^    (get|post|put|delete):/gm)].map((method) => `${method[1].toUpperCase()} ${match[1]}`));
+const specRoutes = [...spec.matchAll(/^ {2}(\/mobile\/v1\/[^\s:]+):\s*\n((?: {4}.*\n|\n)+?)(?=^ {2}\/|^components:)/gm)].flatMap((match) =>
+  [...match[2].matchAll(/^ {4}(get|post|put|delete):/gm)].map((method) => `${method[1].toUpperCase()} ${match[1]}`));
 
 const registeredRoutes = (app: INestApplication): string[] => {
   const router = (app.getHttpAdapter().getInstance() as { router?: { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }; _router?: { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> } });
