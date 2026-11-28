@@ -1,4 +1,4 @@
-/* global require, process, console */
+/* global __dirname, process, console */
 // Proceso de prueba "servicio gRPC": servidor gRPC + Prisma real contra el Postgres local (cliente de pricing-service).
 // Carga el .env del propio servicio sin imprimir valores (como su main.ts). Falla rápido si falta DATABASE_URL.
 require('../../../dist/src/telemetry/start');

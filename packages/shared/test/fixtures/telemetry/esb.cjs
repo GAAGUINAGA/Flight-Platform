@@ -1,4 +1,4 @@
-/* global require, process, console */
+/* global process, console */
 // Proceso de prueba "ESB": Express + cliente gRPC hacia el servicio. Una operación `fail` lanza una excepción con datos personales en el mensaje.
 require('../../../dist/src/telemetry/start');
 const { trace } = require('@opentelemetry/api');

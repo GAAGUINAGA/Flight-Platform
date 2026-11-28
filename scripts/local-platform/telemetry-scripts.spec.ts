@@ -1,4 +1,4 @@
-/* global __dirname */
+/* global __dirname, Buffer */
 // F12d-1 · T11. Prueba de scripts (patrón de postman.spec.ts y local-auth.spec.ts): estática sobre up.ps1 y de comportamiento sobre health.cjs.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';

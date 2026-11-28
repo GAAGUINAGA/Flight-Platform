@@ -1,4 +1,4 @@
-/* global require, process, console, fetch */
+/* global fetch, process, console */
 // Proceso de prueba "Gateway" (borde): Express + fetch hacia el ESB. El arranque de telemetría es la primera sentencia.
 require('../../../dist/src/telemetry/start');
 const { randomUUID } = require('node:crypto');

@@ -1,4 +1,4 @@
-/* global require, module, Buffer */
+/* global Buffer */
 // Definición gRPC mínima (JSON sobre el cable) para las pruebas de telemetría: sin .proto.
 const serialize = (value) => Buffer.from(JSON.stringify(value));
 const deserialize = (buffer) => JSON.parse(buffer.toString('utf8'));

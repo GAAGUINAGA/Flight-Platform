@@ -1,4 +1,4 @@
-/* global require, __dirname, fetch, beforeAll, afterAll, Buffer, setTimeout */
+/* global require, __dirname, fetch, beforeAll, afterAll, Buffer, setTimeout, clearTimeout */
 // F12d-1 · T12. Procesos reales (Express, undici, gRPC y Prisma contra el Postgres local) con el arranque de telemetría de `shared`,
 // un receptor OTLP/HTTP JSON falso dentro de la prueba y sin Docker. Cubre TEL-I1, I3, I4, I5, I6 e I7.
 // Falla rápido si falta DATABASE_URL (microservices/pricing-service/.env) y cierra todos los procesos en afterAll aunque beforeAll falle.
@@ -9,6 +9,7 @@ import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { loadSync } from '@grpc/proto-loader';
 import { Server, ServerCredentials, loadPackageDefinition, type ServerUnaryCall, type sendUnaryData } from '@grpc/grpc-js';
+import { type TelemetryEnv } from '../../src/telemetry/config';
 import { ALLOWED_ATTRIBUTES } from '../../src/telemetry/processors';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -23,13 +24,13 @@ const children: ChildProcess[] = [];
 const SEED = { email: 'ana.perez@example.com', firstName: 'Ana', lastName: 'Pérez', documentNumber: 'DOC99887766', phone: '+5491155550101', pnr: 'PNRQ7Z9X', ownerId: 'owner-8d41c7', paymentReference: 'PAY-REF-5521', token: 'secret-token-xyz', agent: 'AgenteSecreto/9.9' };
 const EXTERNAL_TRACE = '4bf92f3577b34da6a3ce929d0e0e4736';
 
-const cleanEnv = (): NodeJS.ProcessEnv => {
+const cleanEnv = (): TelemetryEnv => {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(OTEL_|TELEMETRY_|FP_TRACE_)/.test(key)) delete env[key];
   return env;
 };
 
-function launch(name: string, env: NodeJS.ProcessEnv): Promise<Fixture> {
+function launch(name: string, env: TelemetryEnv): Promise<Fixture> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [join(FIXTURES, `${name}.cjs`)], { env: { ...cleanEnv(), ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     children.push(child);
@@ -42,7 +43,7 @@ function launch(name: string, env: NodeJS.ProcessEnv): Promise<Fixture> {
 }
 
 interface Stack { gateway: Fixture; esb: Fixture; service: Fixture }
-async function startStack(telemetry: NodeJS.ProcessEnv): Promise<Stack> {
+async function startStack(telemetry: TelemetryEnv): Promise<Stack> {
   const shared = { ...telemetry, FP_TRACE_PROPAGATE_TO: '127.0.0.1' };
   const service = await launch('service', { ...shared, OTEL_SERVICE_NAME: 'fp-inventory' });
   const esb = await launch('esb', { ...shared, OTEL_SERVICE_NAME: 'fp-esb', SERVICE_ADDR: `127.0.0.1:${service.port}` });
@@ -81,7 +82,7 @@ const ancestors = (span: FlatSpan, all: FlatSpan[]): FlatSpan[] => {
 };
 
 let receiver: Receiver;
-const lab = (): NodeJS.ProcessEnv => ({ TELEMETRY_TARGET: 'lab', OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${receiver.port}`, OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json' });
+const lab = (): TelemetryEnv => ({ TELEMETRY_TARGET: 'lab', OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${receiver.port}`, OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json' });
 const observed: { on?: Awaited<ReturnType<typeof purchase>>; failOn?: Awaited<ReturnType<typeof purchase>> } = {};
 
 beforeAll(async () => { receiver = await startReceiver(); });
@@ -165,7 +166,7 @@ describe('TEL-I1 una compra es una sola traza (Gateway → ESB → servicio gRPC
 describe('TEL-I6 OTEL_SDK_DISABLED y sin TELEMETRY_TARGET; TEL-I4 mismas respuestas con telemetría apagada y encendida', () => {
   it.each([['sin TELEMETRY_TARGET', {}], ['OTEL_SDK_DISABLED=true', { ...lab_(), OTEL_SDK_DISABLED: 'true' }]])('%s: sin spans y respuestas idénticas a las de la telemetría encendida', async (_name, env) => {
     const before = receiver.requests();
-    const stack = await startStack(env as NodeJS.ProcessEnv);
+    const stack = await startStack(env as TelemetryEnv);
     try {
       const ok = await purchase(stack.gateway);
       const failed = await purchase(stack.gateway, 'fail', 'corr-i1-fail', false);
@@ -195,7 +196,7 @@ describe('TEL-I7 exportador caído', () => {
   });
 });
 
-function lab_(): NodeJS.ProcessEnv { return { TELEMETRY_TARGET: 'lab', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1', OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json' }; }
+function lab_(): TelemetryEnv { return { TELEMETRY_TARGET: 'lab', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1', OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json' }; }
 
 describe('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
   const FORBIDDEN = /^(traceparent|tracestate|baggage|x-fp-.*)$/;
@@ -220,7 +221,7 @@ describe('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
   });
   afterAll(async () => { subscriber?.closeAllConnections(); await new Promise<void>((resolve) => { if (!subscriber) return resolve(); subscriber.close(() => resolve()); }); stock?.forceShutdown(); });
 
-  const callOut = async (env: NodeJS.ProcessEnv): Promise<void> => {
+  const callOut = async (env: TelemetryEnv): Promise<void> => {
     const child = spawn(process.execPath, [join(FIXTURES, 'caller.cjs')], { env: { ...cleanEnv(), ...env, SUBSCRIBER_URL: `http://127.0.0.1:${subscriberPort}/webhook`, STOCK_URL: `127.0.0.1:${stockPort}`, WEBHOOK_BODY: BODY, WEBHOOK_SIGNATURE: SIGNATURE }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     children.push(child);
     let output = ''; let stderr = '';

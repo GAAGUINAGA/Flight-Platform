@@ -1,4 +1,4 @@
-/* global require, console */
+/* global console */
 // TEL-I7: con el exportador caído, el cierre ordenado no supera su tope. Crea spans, mide shutdownTelemetry() e imprime los ms.
 require('../../../dist/src/telemetry/start');
 const { trace } = require('@opentelemetry/api');

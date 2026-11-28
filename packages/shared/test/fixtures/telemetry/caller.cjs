@@ -1,4 +1,4 @@
-/* global require, process, console */
+/* global __dirname, process, console */
 // Proceso de prueba (TEL-I3): usa el CÓDIGO REAL de salida hacia Booking, dentro de un span SERVER activo:
 // la entrega de webhooks (FetchHttpPoster de webhooks-service) y el stock gRPC (GrpcStockPusher del Gateway).
 require('../../../dist/src/telemetry/start');

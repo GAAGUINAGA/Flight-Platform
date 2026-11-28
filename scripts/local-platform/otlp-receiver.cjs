@@ -1,4 +1,4 @@
-/* global require, module, process, console */
+/* global Buffer, process, console */
 // Receptor OTLP/HTTP JSON FALSO (F12d-1, ADR-F12d1-03). Sin Docker: recibe POST /v1/traces con OTEL_EXPORTER_OTLP_PROTOCOL=http/json,
 // aplana los spans y, con --out, los agrega a un archivo JSON-lines para buscar datos personales después de un recorrido.
 //   node scripts/local-platform/otlp-receiver.cjs --port 4318 --out .local/telemetry-spans.jsonl
