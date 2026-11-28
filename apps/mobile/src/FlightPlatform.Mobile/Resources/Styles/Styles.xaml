@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Estilos escritos a mano SOLO con StaticResource de Tokens.xaml (una prueba rechaza colores y tamaños de letra literales). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+    <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+    </Style>
+
+    <Style TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightNormal}" />
+    </Style>
+    <Style x:Key="Heading" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXl}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightTight}" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
+    </Style>
+    <Style x:Key="Muted" TargetType="Label">
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightNormal}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorTextMuted}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+    </Style>
+    <Style x:Key="ErrorText" TargetType="Label">
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightNormal}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorError}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+    </Style>
+    <Style x:Key="InfoText" TargetType="Label">
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightNormal}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorInfo}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+    </Style>
+    <Style x:Key="Price" TargetType="Label">
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightNormal}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorAccent}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeLg}" />
+    </Style>
+
+    <Style TargetType="Entry">
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="PlaceholderColor" Value="{StaticResource ColorTextMuted}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+    </Style>
+    <Style TargetType="DatePicker">
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+    </Style>
+
+    <Style TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorOnPrimary}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+    </Style>
+    <Style x:Key="Secondary" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="BorderColor" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="BorderWidth" Value="1" />
+    </Style>
+    <Style x:Key="LinkButton" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorLink}" />
+    </Style>
+
+    <Style x:Key="Card" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLine}" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusLg}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Skeleton" TargetType="BoxView">
+        <Setter Property="Color" Value="{StaticResource ColorSurfaceSoft}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+        <Setter Property="HeightRequest" Value="{StaticResource SizeControl}" />
+    </Style>
+    <Style x:Key="WaitPanel" TargetType="Border">
+        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusLg}" /></Setter.Value>
+        </Setter>
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorInfoSoft}" />
+        <Setter Property="Stroke" Value="{StaticResource ColorInfo}" />
+    </Style>
+
+    <Style TargetType="ActivityIndicator">
+        <Setter Property="Color" Value="{StaticResource ColorPrimary}" />
+    </Style>
+</ResourceDictionary>

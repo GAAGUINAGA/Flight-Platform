@@ -1,0 +1,93 @@
+name: Mobile CI
+
+# Frente móvil (docs/dev/movil-diseno.md). SOLO verifica y construye: no despliega nada (el BFF lo despliega el humano) y NO firma.
+# La clave de firma del APK nunca está en git ni en GitHub Secrets: este workflow entrega el APK SIN FIRMAR y el humano lo firma en local
+# con zipalign + apksigner (docs/dev/movil-diseno.md §5.4).
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/mobile-ci.yml'
+      - 'apps/**'
+      - 'contracts/mobile/**'
+      - 'packages/shared/src/passenger-rules.ts'
+      - 'packages/shared/src/countries.ts'
+      - 'packages/design-tokens/src/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mobile-ci.yml'
+      - 'apps/**'
+      - 'contracts/mobile/**'
+      - 'packages/shared/src/passenger-rules.ts'
+      - 'packages/shared/src/countries.ts'
+      - 'packages/design-tokens/src/**'
+
+permissions:
+  contents: read
+
+jobs:
+  bff:
+    name: BFF móvil (lint, build, pruebas, auditoría, imagen)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: '.nvmrc' }
+      # Raíz: solo para el lint (eslint, verify-workspace-dist, check-raw-sql, check-deploy-env). Sin scripts: no hace falta generar Prisma.
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      # Tokens de diseño → Tokens.xaml (D4): el archivo versionado debe coincidir con la salida del generador.
+      - run: npx jest -c apps/mobile/tools/jest.config.cjs
+      # BFF: lock propio, fuera de los workspaces de la raíz. `pretest`/`prebuild` generan la copia de las reglas desde packages/shared.
+      - run: npm ci --prefix apps/mobile-bff
+      - run: npm run build --prefix apps/mobile-bff
+      - run: npm test --prefix apps/mobile-bff
+      - run: npm audit --audit-level=high --prefix apps/mobile-bff
+      # La imagen debe construir la copia de las reglas dentro de la imagen, arrancar con NODE_ENV=production y PORT=8080 y no correr como root.
+      - name: Humo del contenedor
+        run: sh apps/mobile-bff/scripts/image-smoke.sh mobile-bff-smoke
+
+  app-tests:
+    name: App (pruebas del núcleo, sin MAUI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: apps/mobile/global.json }
+      - run: dotnet test apps/mobile/tests/FlightPlatform.Mobile.Core.Tests -c Release
+
+  apk:
+    name: APK de Release SIN FIRMAR
+    runs-on: ubuntu-latest
+    needs: [app-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: apps/mobile/global.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: dotnet workload install maui-android
+      - name: Compilar el APK de Release
+        # URLs públicas y anon key (pública por diseño) desde VARIABLES del repositorio, nunca secretos ni la service_role.
+        run: >
+          dotnet build apps/mobile/src/FlightPlatform.Mobile -c Release -f net10.0-android -m:1
+          -t:Build -p:AcceptAndroidSDKLicenses=True -p:AndroidSdkDirectory="$ANDROID_HOME"
+          -p:BffBaseUrl="${{ vars.MOBILE_BFF_URL }}" -p:SupabaseUrl="${{ vars.MOBILE_SUPABASE_URL }}" -p:SupabaseAnonKey="${{ vars.MOBILE_SUPABASE_ANON_KEY }}"
+      - name: El artefacto NO está firmado (criterio de aceptación de M1)
+        run: |
+          set -eu
+          out=apps/mobile/src/FlightPlatform.Mobile/bin/Release/net10.0-android
+          # .NET también deja un `*-Signed.apk` firmado con la clave de DEPURACIÓN: nunca se publica.
+          rm -f "$out"/*-Signed.apk
+          apk="$out/app.gabatair.mobile.apk"
+          test -f "$apk"
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          if "$apksigner" verify "$apk" >/tmp/verify.txt 2>&1; then echo "ERROR: el APK sale firmado"; cat /tmp/verify.txt; exit 1; fi
+          grep -q "DOES NOT VERIFY" /tmp/verify.txt
+          cat /tmp/verify.txt
+          mkdir -p dist && cp "$apk" dist/GabatAIR-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GabatAIR-unsigned-apk
+          path: dist/GabatAIR-unsigned.apk
+          if-no-files-found: error

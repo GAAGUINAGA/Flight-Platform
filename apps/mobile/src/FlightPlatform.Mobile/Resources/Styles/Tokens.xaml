@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- GENERADO por apps/mobile/tools/generate-tokens-xaml.ts desde packages/design-tokens/src/tokens.ts. NO EDITAR A MANO. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+  <!-- Colores -->
+  <Color x:Key="ColorPrimary">#FF0B2A5B</Color>
+  <SolidColorBrush x:Key="BrushPrimary" Color="{StaticResource ColorPrimary}" />
+  <Color x:Key="ColorPrimaryHover">#FF123B7A</Color>
+  <SolidColorBrush x:Key="BrushPrimaryHover" Color="{StaticResource ColorPrimaryHover}" />
+  <Color x:Key="ColorPrimarySoft">#FF1B3F7A</Color>
+  <SolidColorBrush x:Key="BrushPrimarySoft" Color="{StaticResource ColorPrimarySoft}" />
+  <Color x:Key="ColorOnPrimary">#FFFFFFFF</Color>
+  <SolidColorBrush x:Key="BrushOnPrimary" Color="{StaticResource ColorOnPrimary}" />
+  <Color x:Key="ColorOnPrimaryMuted">#FFD5DEEE</Color>
+  <SolidColorBrush x:Key="BrushOnPrimaryMuted" Color="{StaticResource ColorOnPrimaryMuted}" />
+  <Color x:Key="ColorAccent">#FFC2410C</Color>
+  <SolidColorBrush x:Key="BrushAccent" Color="{StaticResource ColorAccent}" />
+  <Color x:Key="ColorAccentHover">#FF9A3412</Color>
+  <SolidColorBrush x:Key="BrushAccentHover" Color="{StaticResource ColorAccentHover}" />
+  <Color x:Key="ColorOnAccent">#FFFFFFFF</Color>
+  <SolidColorBrush x:Key="BrushOnAccent" Color="{StaticResource ColorOnAccent}" />
+  <Color x:Key="ColorBackground">#FFFFFFFF</Color>
+  <SolidColorBrush x:Key="BrushBackground" Color="{StaticResource ColorBackground}" />
+  <Color x:Key="ColorSurfaceSoft">#FFEEF3FB</Color>
+  <SolidColorBrush x:Key="BrushSurfaceSoft" Color="{StaticResource ColorSurfaceSoft}" />
+  <Color x:Key="ColorNeutral">#FFF6F7F9</Color>
+  <SolidColorBrush x:Key="BrushNeutral" Color="{StaticResource ColorNeutral}" />
+  <Color x:Key="ColorLine">#FFD9DEE7</Color>
+  <SolidColorBrush x:Key="BrushLine" Color="{StaticResource ColorLine}" />
+  <Color x:Key="ColorLineStrong">#FF768196</Color>
+  <SolidColorBrush x:Key="BrushLineStrong" Color="{StaticResource ColorLineStrong}" />
+  <Color x:Key="ColorText">#FF14213D</Color>
+  <SolidColorBrush x:Key="BrushText" Color="{StaticResource ColorText}" />
+  <Color x:Key="ColorTextMuted">#FF5B6678</Color>
+  <SolidColorBrush x:Key="BrushTextMuted" Color="{StaticResource ColorTextMuted}" />
+  <Color x:Key="ColorLink">#FF0B4FB3</Color>
+  <SolidColorBrush x:Key="BrushLink" Color="{StaticResource ColorLink}" />
+  <Color x:Key="ColorFocus">#FF175CD3</Color>
+  <SolidColorBrush x:Key="BrushFocus" Color="{StaticResource ColorFocus}" />
+  <Color x:Key="ColorSuccess">#FF067647</Color>
+  <SolidColorBrush x:Key="BrushSuccess" Color="{StaticResource ColorSuccess}" />
+  <Color x:Key="ColorSuccessSoft">#FFECFDF3</Color>
+  <SolidColorBrush x:Key="BrushSuccessSoft" Color="{StaticResource ColorSuccessSoft}" />
+  <Color x:Key="ColorWarning">#FFB54708</Color>
+  <SolidColorBrush x:Key="BrushWarning" Color="{StaticResource ColorWarning}" />
+  <Color x:Key="ColorWarningSoft">#FFFEF0C7</Color>
+  <SolidColorBrush x:Key="BrushWarningSoft" Color="{StaticResource ColorWarningSoft}" />
+  <Color x:Key="ColorError">#FFB42318</Color>
+  <SolidColorBrush x:Key="BrushError" Color="{StaticResource ColorError}" />
+  <Color x:Key="ColorErrorSoft">#FFFEF3F2</Color>
+  <SolidColorBrush x:Key="BrushErrorSoft" Color="{StaticResource ColorErrorSoft}" />
+  <Color x:Key="ColorInfo">#FF175CD3</Color>
+  <SolidColorBrush x:Key="BrushInfo" Color="{StaticResource ColorInfo}" />
+  <Color x:Key="ColorInfoSoft">#FFEFF8FF</Color>
+  <SolidColorBrush x:Key="BrushInfoSoft" Color="{StaticResource ColorInfoSoft}" />
+  <Color x:Key="ColorSeatFree">#FFEEF3FB</Color>
+  <SolidColorBrush x:Key="BrushSeatFree" Color="{StaticResource ColorSeatFree}" />
+  <Color x:Key="ColorSeatFreeBorder">#FF768196</Color>
+  <SolidColorBrush x:Key="BrushSeatFreeBorder" Color="{StaticResource ColorSeatFreeBorder}" />
+  <Color x:Key="ColorSeatHeld">#FFFEF0C7</Color>
+  <SolidColorBrush x:Key="BrushSeatHeld" Color="{StaticResource ColorSeatHeld}" />
+  <Color x:Key="ColorSeatHeldBorder">#FFB54708</Color>
+  <SolidColorBrush x:Key="BrushSeatHeldBorder" Color="{StaticResource ColorSeatHeldBorder}" />
+  <Color x:Key="ColorSeatOccupied">#FFE4E7EC</Color>
+  <SolidColorBrush x:Key="BrushSeatOccupied" Color="{StaticResource ColorSeatOccupied}" />
+  <Color x:Key="ColorSeatOccupiedBorder">#FF768196</Color>
+  <SolidColorBrush x:Key="BrushSeatOccupiedBorder" Color="{StaticResource ColorSeatOccupiedBorder}" />
+  <Color x:Key="ColorSeatChosen">#FF0B2A5B</Color>
+  <SolidColorBrush x:Key="BrushSeatChosen" Color="{StaticResource ColorSeatChosen}" />
+  <Color x:Key="ColorOverlay">#8C0B2A5B</Color>
+  <SolidColorBrush x:Key="BrushOverlay" Color="{StaticResource ColorOverlay}" />
+  <Color x:Key="ColorHeroScrimTop">#990B2A5B</Color>
+  <SolidColorBrush x:Key="BrushHeroScrimTop" Color="{StaticResource ColorHeroScrimTop}" />
+  <Color x:Key="ColorHeroScrimBottom">#330B2A5B</Color>
+  <SolidColorBrush x:Key="BrushHeroScrimBottom" Color="{StaticResource ColorHeroScrimBottom}" />
+
+  <!-- Tipografía: familias (una por peso), tamaños en sp e interlineado -->
+  <x:String x:Key="FontRegular">InterRegular</x:String>
+  <x:String x:Key="FontMedium">InterMedium</x:String>
+  <x:String x:Key="FontSemibold">InterSemiBold</x:String>
+  <x:String x:Key="FontBold">InterBold</x:String>
+  <x:Double x:Key="FontSizeXs">12</x:Double>
+  <x:Double x:Key="FontSizeSm">14</x:Double>
+  <x:Double x:Key="FontSizeMd">16</x:Double>
+  <x:Double x:Key="FontSizeLg">20</x:Double>
+  <x:Double x:Key="FontSizeXl">24</x:Double>
+  <x:Double x:Key="FontSizeXxl">28</x:Double>
+  <x:Double x:Key="FontSizeDisplay">32</x:Double>
+  <x:Double x:Key="LineHeightTight">1.25</x:Double>
+  <x:Double x:Key="LineHeightNormal">1.5</x:Double>
+
+  <!-- Espaciado (x:Double y Thickness uniforme) -->
+  <x:Double x:Key="SpaceS1">4</x:Double>
+  <Thickness x:Key="PadS1">4</Thickness>
+  <x:Double x:Key="SpaceS2">8</x:Double>
+  <Thickness x:Key="PadS2">8</Thickness>
+  <x:Double x:Key="SpaceS3">12</x:Double>
+  <Thickness x:Key="PadS3">12</Thickness>
+  <x:Double x:Key="SpaceS4">16</x:Double>
+  <Thickness x:Key="PadS4">16</Thickness>
+  <x:Double x:Key="SpaceS6">24</x:Double>
+  <Thickness x:Key="PadS6">24</Thickness>
+  <x:Double x:Key="SpaceS8">32</x:Double>
+  <Thickness x:Key="PadS8">32</Thickness>
+  <x:Double x:Key="SpaceS12">48</x:Double>
+  <Thickness x:Key="PadS12">48</Thickness>
+
+  <!-- Radios -->
+  <x:Double x:Key="RadiusSm">4</x:Double>
+  <CornerRadius x:Key="CornerSm">4</CornerRadius>
+  <x:Double x:Key="RadiusMd">8</x:Double>
+  <CornerRadius x:Key="CornerMd">8</CornerRadius>
+  <x:Double x:Key="RadiusLg">12</x:Double>
+  <CornerRadius x:Key="CornerLg">12</CornerRadius>
+  <x:Double x:Key="RadiusPill">999</x:Double>
+  <CornerRadius x:Key="CornerPill">999</CornerRadius>
+
+  <!-- Tamaños de control -->
+  <x:Double x:Key="SizeControl">48</x:Double>
+  <x:Double x:Key="SizeControlSmall">40</x:Double>
+</ResourceDictionary>

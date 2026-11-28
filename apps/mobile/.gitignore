@@ -1,0 +1,15 @@
+# Compilación
+bin/
+obj/
+*.binlog
+# Valores locales (URL del BFF, URL de Supabase, anon key, rutas del SDK/JDK): NUNCA al repositorio
+local.build.props
+local.build.ps1
+# Clave de firma del APK: NUNCA al repositorio ni a GitHub Secrets (se firma en local con apksigner)
+*.jks
+*.keystore
+*.pfx
+# APK
+*.apk
+*.aab
+node_modules/

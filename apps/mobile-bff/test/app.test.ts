@@ -187,7 +187,7 @@ describe('transporte y seguridad', () => {
     h = await harness(); const res = await http().get('/mobile/v1/health').set('Origin', 'https://otra.pagina');
     expect(res.headers['x-powered-by']).toBeUndefined(); expect(res.headers['access-control-allow-origin']).toBeUndefined();
     expect(res.headers['x-content-type-options']).toBe('nosniff'); expect(res.headers['referrer-policy']).toBe('no-referrer');
-    expect(res.headers['content-security-policy']).toContain("default-src 'none'"); expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(res.headers['content-security-policy']).toBe("default-src 'none';frame-ancestors 'none'"); expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
     expect(res.headers['strict-transport-security']).toBeDefined(); expect(res.headers['cache-control']).toBe('no-store');
   });
   it('POST sin application/json → 415; cuerpo demasiado grande → 413; JSON roto → 400', async () => {

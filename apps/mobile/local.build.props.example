@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    Copia este archivo como local.build.props (está en .gitignore) y completa los valores.
+    Solo URLs públicas y la anon key (pública por diseño). NUNCA la service_role.
+    En el teléfono por USB con `adb reverse tcp:4100 tcp:4100`, el BFF local es http://localhost:4100.
+  -->
+  <PropertyGroup>
+    <BffBaseUrl>http://localhost:4100</BffBaseUrl>
+    <SupabaseUrl>https://TU-PROYECTO.supabase.co</SupabaseUrl>
+    <SupabaseAnonKey>ANON-KEY-PUBLICA</SupabaseAnonKey>
+  </PropertyGroup>
+</Project>

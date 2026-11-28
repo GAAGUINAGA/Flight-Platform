@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             x:Class="FlightPlatform.Mobile.SearchPage"
+             x:DataType="vm:SearchViewModel"
+             Title="Buscar vuelos">
+    <ScrollView>
+        <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS3}">
+            <Label Text="¿A dónde viajas?" Style="{StaticResource Heading}" />
+
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource SpaceS3}">
+                <VerticalStackLayout Grid.Column="0">
+                    <Label Text="Origen" Style="{StaticResource Muted}" />
+                    <Entry Text="{Binding Origin}" MaxLength="3" Keyboard="Plain" Placeholder="UIO" AutomationId="origin" SemanticProperties.Description="Código del aeropuerto de origen, 3 letras" />
+                </VerticalStackLayout>
+                <VerticalStackLayout Grid.Column="1">
+                    <Label Text="Destino" Style="{StaticResource Muted}" />
+                    <Entry Text="{Binding Destination}" MaxLength="3" Keyboard="Plain" Placeholder="GYE" AutomationId="destination" SemanticProperties.Description="Código del aeropuerto de destino, 3 letras" />
+                </VerticalStackLayout>
+            </Grid>
+
+            <Label Text="Fecha de salida" Style="{StaticResource Muted}" />
+            <DatePicker Date="{Binding DepartureDate}" Format="dd/MM/yyyy" AutomationId="date" />
+
+            <Label Text="Adultos" Style="{StaticResource Muted}" />
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SpaceS3}">
+                <Stepper Grid.Column="0" Minimum="1" Maximum="9" Increment="1" Value="{Binding Adults}" SemanticProperties.Description="Cantidad de adultos" />
+                <Label Grid.Column="1" Text="{Binding Adults}" VerticalOptions="Center" />
+            </Grid>
+
+            <Label Text="{Binding ValidationMessage}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasValidationMessage}" />
+
+            <Button Text="Buscar vuelos" Command="{Binding SearchCommand}" AutomationId="search" />
+
+            <!-- Espera por arranque en frío (§2.8): esqueleto a 1,5 s; mensaje a 8 s; nunca un error mientras el servicio despierta. -->
+            <VerticalStackLayout IsVisible="{Binding ShowSkeleton}" Spacing="{StaticResource SpaceS2}">
+                <BoxView Style="{StaticResource Skeleton}" />
+                <BoxView Style="{StaticResource Skeleton}" />
+            </VerticalStackLayout>
+            <Border IsVisible="{Binding ShowWakingMessage}" Style="{StaticResource WaitPanel}" AutomationId="waking">
+                <VerticalStackLayout Spacing="{StaticResource SpaceS2}">
+                    <ActivityIndicator IsRunning="{Binding ShowWakingMessage}" />
+                    <Label Text="{Binding WakingText}" SemanticProperties.Description="{Binding WakingText}" />
+                    <Button Text="Cancelar" Command="{Binding CancelCommand}" Style="{StaticResource Secondary}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasError}" />
+            <Button Text="Reintentar" Command="{Binding SearchCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding CanRetry}" />
+            <Label Text="{Binding EmptyMessage}" Style="{StaticResource Muted}" IsVisible="{Binding HasEmpty}" />
+
+            <CollectionView ItemsSource="{Binding Results}" SelectionMode="None">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OfferRow">
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
+                                <Label Grid.Row="0" Grid.Column="0" Text="{Binding Route}" FontFamily="{StaticResource FontSemibold}" FontSize="{StaticResource FontSizeLg}" />
+                                <Label Grid.Row="0" Grid.Column="1" Text="{Binding Price}" Style="{StaticResource Price}" />
+                                <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Times}" />
+                                <Label Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Details}" Style="{StaticResource Muted}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

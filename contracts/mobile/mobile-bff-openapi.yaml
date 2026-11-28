@@ -1,0 +1,305 @@
+openapi: 3.0.3
+info:
+  title: BFF móvil de GabatAIR
+  version: 0.1.0
+  description: |
+    Contrato entre la app Android (.NET MAUI) y el BFF móvil (`apps/mobile-bff`). **NO es el contrato con el socio Booking**
+    (`contracts/openapi/vuelos-openapi-v2.yaml`, que no se toca): este contrato es interno del frente móvil y puede cambiar de acuerdo con la app.
+
+    M1 cubre E01, E02, E03, E05, E06 y E24 (docs/dev/movil-diseno.md §2.3). Las demás rutas llegan en M2–M4.
+
+    - Autenticación: `Authorization: Bearer <JWT de Supabase>`. La app obtiene el token **directo de Supabase**, no de este servicio.
+    - Todo error tiene la misma forma (`ErrorEnvelope`); la app decide por `category` y `code`, no por el estado HTTP.
+    - La app nunca envía precios, importes, `paymentChannel`, `provider` ni `salesChannel`.
+    - `X-Correlation-Id` (opcional, `^[A-Za-z0-9._-]{1,100}$`) y `traceparent` (W3C, opcional) se validan, se reenvían al Gateway y se devuelven.
+servers:
+  - url: http://localhost:4100
+    description: Local (teléfono por USB con `adb reverse tcp:4100 tcp:4100`)
+security: []
+paths:
+  /mobile/v1/health:
+    get:
+      operationId: health
+      summary: E01 — Vivo y calentamiento
+      description: Con `deep=1` despierta el Gateway (hasta `HEALTH_DEEP_TIMEOUT_MS`) y responde cómo está; nunca falla por un Gateway frío.
+      parameters:
+        - { name: deep, in: query, required: false, schema: { type: string, enum: ['1'] } }
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
+        '429': { $ref: '#/components/responses/Error' }
+  /mobile/v1/config:
+    get:
+      operationId: getConfig
+      summary: E02 — Configuración pública
+      description: Respuesta cacheable 5 minutos (`Cache-Control public, max-age=300`).
+      responses:
+        '200': { description: Configuración, content: { application/json: { schema: { $ref: '#/components/schemas/PublicConfig' } } } }
+        '429': { $ref: '#/components/responses/Error' }
+  /mobile/v1/flights/search:
+    post:
+      operationId: searchFlights
+      summary: E03 — Búsqueda de vuelos (POST de solo lectura: se puede reintentar)
+      parameters:
+        - { $ref: '#/components/parameters/DeviceFingerprint' }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SearchRequest' } } }
+      responses:
+        '200': { description: Ofertas, content: { application/json: { schema: { $ref: '#/components/schemas/SearchResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /mobile/v1/flights/{flightNumber}/status:
+    get:
+      operationId: getFlightStatus
+      summary: E05 — Estado de un vuelo
+      description: Cacheable 30 s (`Cache-Control public, max-age=30`).
+      parameters:
+        - { name: flightNumber, in: path, required: true, schema: { type: string, pattern: '^[A-Z0-9]{2,3}\d{1,4}$' } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/FlightStatus' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /mobile/v1/me:
+    get:
+      operationId: getMe
+      summary: E06 — Quién soy (solo lo del JWT; nunca el rol de administración ni el correo)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Perfil, content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /mobile/v1/passengers/validate:
+    post:
+      operationId: validatePassengers
+      summary: E24 — Validación de pasajeros con las reglas compartidas (ADR-M0-04)
+      description: Ejecuta `checkPassengerFields` y `checkPassengerSet` del paquete compartido. No llama al Gateway, no tiene efectos y no registra el cuerpo. Límite 30/min. El servidor (Reservation) valida siempre al final.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ValidatePassengersRequest' } } }
+      responses:
+        '200': { description: Resultado, content: { application/json: { schema: { $ref: '#/components/schemas/ValidatePassengersResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    DeviceFingerprint:
+      name: X-Device-Fingerprint
+      in: header
+      required: true
+      description: UUID aleatorio guardado en el dispositivo. No es una huella real ni lleva datos personales.
+      schema: { type: string, pattern: '^[A-Za-z0-9._:-]{8,128}$' }
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,100}$' }
+  responses:
+    Error:
+      description: Error en la forma única de la app
+      headers:
+        Retry-After: { schema: { type: integer }, description: En 429 }
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+  schemas:
+    Health:
+      type: object
+      required: [bff]
+      properties:
+        bff: { type: string, enum: [UP] }
+        gateway: { type: string, enum: [UP, WARMING], description: Solo con `deep=1` }
+    PublicConfig:
+      type: object
+      required: [minAppVersion, envName, checkIn, testPaymentScenarios]
+      properties:
+        minAppVersion: { type: string }
+        envName: { type: string }
+        checkIn:
+          type: object
+          required: [openHours, closeMinutes]
+          properties: { openHours: { type: integer }, closeMinutes: { type: integer } }
+        testPaymentScenarios: { type: boolean, description: Siempre false en producción }
+    Me:
+      type: object
+      required: [userId, emailVerified, name]
+      properties:
+        userId: { type: string }
+        emailVerified: { type: boolean }
+        name: { type: string, nullable: true }
+    PassengerCounts:
+      type: object
+      required: [adults]
+      additionalProperties: false
+      properties:
+        adults: { type: integer, minimum: 1, maximum: 9 }
+        youths: { type: integer, minimum: 0, maximum: 9 }
+        children: { type: integer, minimum: 0, maximum: 9 }
+        infants: { type: integer, minimum: 0, maximum: 9 }
+    SearchRequest:
+      type: object
+      required: [itineraries, passengers]
+      additionalProperties: false
+      properties:
+        itineraries:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            required: [origin, destination, departureDate]
+            additionalProperties: false
+            properties:
+              origin: { type: string, pattern: '^[A-Z]{3}$' }
+              destination: { type: string, pattern: '^[A-Z]{3}$' }
+              departureDate: { type: string, format: date }
+        passengers: { $ref: '#/components/schemas/PassengerCounts' }
+    Money:
+      type: object
+      required: [currency, total]
+      properties: { currency: { type: string }, total: { type: string } }
+    SearchResponse:
+      type: object
+      required: [totalOffers, offers]
+      properties:
+        totalOffers: { type: integer }
+        offers: { type: array, items: { $ref: '#/components/schemas/Offer' } }
+    Offer:
+      type: object
+      required: [offerId, itineraries, grandTotal]
+      properties:
+        offerId: { type: string }
+        airline: { type: object, properties: { code: { type: string }, name: { type: string } } }
+        grandTotal: { $ref: '#/components/schemas/Money' }
+        itineraries: { type: array, items: { $ref: '#/components/schemas/Itinerary' } }
+    Itinerary:
+      type: object
+      required: [itineraryId, totalDurationMinutes, stopsCount, segments, pricingOptions]
+      properties:
+        itineraryId: { type: string }
+        totalDurationMinutes: { type: integer }
+        stopsCount: { type: integer }
+        segments: { type: array, items: { $ref: '#/components/schemas/Segment' } }
+        pricingOptions: { type: array, items: { $ref: '#/components/schemas/CabinPricing' } }
+    Segment:
+      type: object
+      required: [segmentId, flightNumber, departure, arrival]
+      properties:
+        segmentId: { type: string }
+        flightNumber: { type: string }
+        departure: { $ref: '#/components/schemas/Endpoint' }
+        arrival: { $ref: '#/components/schemas/Endpoint' }
+        layoverMinutes: { type: integer, nullable: true }
+        marketingCarrier: { type: string }
+        operatingCarrier: { type: string }
+        aircraft: { type: string, nullable: true }
+        durationMinutes: { type: integer, nullable: true }
+        status: { type: string, nullable: true }
+    Endpoint:
+      type: object
+      required: [iataCode, at]
+      properties:
+        iataCode: { type: string }
+        at: { type: string, format: date-time, description: Con el desfase horario del aeropuerto }
+        terminal: { type: string, nullable: true }
+    CabinPricing:
+      type: object
+      required: [cabinClass, fareBrand, availableSeats, fareRules]
+      properties:
+        cabinClass: { type: string, enum: [ECONOMY, PREMIUM_ECONOMY, BUSINESS, FIRST] }
+        fareBrand: { type: string }
+        availableSeats: { type: integer }
+        fareRules: { type: object, properties: { isRefundable: { type: boolean }, isChangeable: { type: boolean } } }
+        baggageAllowance: { type: object }
+        extraCheckedBaggagePrice: { $ref: '#/components/schemas/Money' }
+        pricePerPassengerType:
+          type: array
+          items: { type: object, properties: { passengerType: { type: string }, price: { $ref: '#/components/schemas/Money' } } }
+    FlightStatus:
+      type: object
+      required: [flightNumber, status]
+      properties:
+        flightNumber: { type: string }
+        date: { type: string, format: date }
+        marketingCarrier: { type: string }
+        operatingCarrier: { type: string }
+        aircraft: { type: string, nullable: true }
+        status: { type: string }
+        delayMinutes: { type: integer, nullable: true }
+        updatedAt: { type: string, format: date-time }
+        departure: { $ref: '#/components/schemas/StatusEndpoint' }
+        arrival: { $ref: '#/components/schemas/StatusEndpoint' }
+    StatusEndpoint:
+      type: object
+      properties:
+        iataCode: { type: string }
+        terminal: { type: string, nullable: true }
+        gate: { type: string, nullable: true }
+        scheduledAt: { type: string, format: date-time }
+        estimatedAt: { type: string, format: date-time, nullable: true }
+        actualAt: { type: string, format: date-time, nullable: true }
+    ValidatePassengersRequest:
+      type: object
+      required: [passengers, expected]
+      additionalProperties: false
+      properties:
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items:
+            type: object
+            required: [passengerId, passengerType, birthDate]
+            additionalProperties: false
+            properties:
+              passengerId: { type: string }
+              passengerType: { type: string, enum: [ADULT, YOUTH, CHILD, INFANT] }
+              associatedAdultId: { type: string, nullable: true }
+              firstName: { type: string }
+              lastName: { type: string }
+              documentNumber: { type: string }
+              nationality: { type: string }
+              documentExpiryDate: { type: string, nullable: true }
+              birthDate: { type: string }
+              gender: { type: string }
+              contact: { type: object, additionalProperties: false, properties: { email: { type: string }, phone: { type: string } } }
+              assignedSeats: { type: array, nullable: true, items: { type: object } }
+        expected: { $ref: '#/components/schemas/PassengerCounts' }
+    ValidatePassengersResponse:
+      type: object
+      required: [valid, fields]
+      properties:
+        valid: { type: boolean }
+        fields: { type: array, items: { $ref: '#/components/schemas/FieldError' } }
+    FieldError:
+      type: object
+      required: [path, field, uiField]
+      properties:
+        path: { type: string, description: 'Nombre original, por ejemplo `passengers.1.contact.email`' }
+        passengerIndex: { type: integer, nullable: true }
+        passengerId: { type: string, nullable: true }
+        field: { type: string }
+        uiField: { type: string }
+        itemIndex: { type: integer, nullable: true }
+        reason: { type: string, nullable: true, enum: [REQUIRED, INVALID_FORMAT, OUT_OF_RANGE, AGE_NOT_ALLOWED_FOR_TYPE, DUPLICATED, INCONSISTENT] }
+        message: { type: string, description: Texto en español de las reglas compartidas (solo en E24) }
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, category, message, retryable, correlationId, fields]
+          properties:
+            code: { type: string }
+            category: { type: string, enum: [VALIDATION, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, GONE, UNPROCESSABLE, RATE_LIMITED, UNAVAILABLE, INTERNAL] }
+            message: { type: string }
+            retryable: { type: boolean }
+            retryAfterSeconds: { type: integer, nullable: true }
+            warming: { type: boolean, description: 'El BFF o el Gateway están despertando (arranque en frío): es una espera, no un error' }
+            correlationId: { type: string }
+            fields: { type: array, items: { $ref: '#/components/schemas/FieldError' } }

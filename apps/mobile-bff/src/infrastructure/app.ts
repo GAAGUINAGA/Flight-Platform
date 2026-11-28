@@ -133,7 +133,7 @@ export function configureApp(app: INestApplication, deps: AppDeps): void {
     });
     next();
   });
-  http.use(helmet({ strictTransportSecurity: { maxAge: 31_536_000, includeSubDomains: true }, contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }, referrerPolicy: { policy: 'no-referrer' } }));
+  http.use(helmet({ strictTransportSecurity: { maxAge: 31_536_000, includeSubDomains: true }, contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }, referrerPolicy: { policy: 'no-referrer' } }));
   http.use((req: Request, res: Response, next: NextFunction) => {
     if (config.production && req.header('x-forwarded-proto') === 'http') { send(res, new PublicError({ code: 'MALFORMED_REQUEST', category: 'VALIDATION', httpStatus: 400 })); return; }
     if ((req.method === 'POST' || req.method === 'PUT') && !/^application\/json(\s*;|$)/i.test(req.header('content-type') ?? '')) { send(res, new PublicError({ code: 'UNSUPPORTED_MEDIA_TYPE', category: 'VALIDATION', httpStatus: 415 })); return; }
