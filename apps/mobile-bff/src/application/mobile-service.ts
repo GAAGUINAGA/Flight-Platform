@@ -1,0 +1,64 @@
+import { notFound, validationFailed } from '../domain/errors';
+import { GatewayClient } from './gateway-client';
+import { validatePassengers } from './passenger-validation';
+import type { Clock, RequestContext } from './ports';
+import { check, flightDate, flightNumber, searchInput, validatePassengersInput } from './validation';
+
+type Json = Record<string, unknown>;
+const V2 = '/api/v2/vuelos';
+const asJson = (value: unknown): Json => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Json : {});
+const asList = (value: unknown): Json[] => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'object' && entry !== null) as Json[] : []);
+const pick = (source: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
+
+export interface PublicConfig { minAppVersion: string; envName: string; checkIn: { openHours: number; closeMinutes: number }; testPaymentScenarios: boolean }
+
+/** Lista blanca por endpoint (diseño §2.6): lo que el Gateway devuelva y no esté aquí no sale hacia la app. */
+const endpoint = (raw: unknown): Json => ({ ...pick(asJson(raw), ['iataCode', 'at', 'terminal']) });
+const segment = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['segmentId', 'flightNumber', 'layoverMinutes', 'marketingCarrier', 'operatingCarrier', 'aircraft', 'durationMinutes', 'status']), departure: endpoint(s.departure), arrival: endpoint(s.arrival) }; };
+const pricing = (raw: unknown): Json => { const p = asJson(raw); return pick(p, ['cabinClass', 'fareBrand', 'availableSeats', 'fareRules', 'baggageAllowance', 'extraCheckedBaggagePrice', 'pricePerPassengerType']); };
+const itinerary = (raw: unknown): Json => { const i = asJson(raw); return { ...pick(i, ['itineraryId', 'totalDurationMinutes', 'stopsCount']), segments: asList(i.segments).map(segment), pricingOptions: asList(i.pricingOptions).map(pricing) }; };
+export const offerView = (raw: unknown): Json => { const o = asJson(raw); return { ...pick(o, ['offerId', 'grandTotal']), airline: pick(asJson(o.airline), ['code', 'name']), itineraries: asList(o.itineraries).map(itinerary) }; };
+const statusEndpoint = (raw: unknown): Json => pick(asJson(raw), ['iataCode', 'terminal', 'gate', 'scheduledAt', 'estimatedAt', 'actualAt']);
+const statusView = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['flightNumber', 'date', 'marketingCarrier', 'operatingCarrier', 'aircraft', 'status', 'delayMinutes', 'updatedAt']), departure: statusEndpoint(s.departure), arrival: statusEndpoint(s.arrival) }; };
+
+/** Casos de uso de M1 (E01, E02, E03, E05, E06, E24). Sin Nest ni HTTP: el controlador solo traduce. */
+export class MobileService {
+  constructor(private readonly gateway: GatewayClient, private readonly config: PublicConfig, private readonly clock: Clock, private readonly deepHealthTimeoutMs: number) {}
+
+  /** E01. Con `deep` despierta el Gateway; sin `deep` no lo llama (el BFF está vivo). */
+  async health(ctx: RequestContext, deep: boolean): Promise<Json> {
+    if (!deep) return { bff: 'UP' };
+    return { bff: 'UP', gateway: await this.gateway.deepHealth(ctx, this.deepHealthTimeoutMs) };
+  }
+  /** E02. Sin llamadas al Gateway. */
+  publicConfig(): PublicConfig { return this.config; }
+
+  /** E03. Exige `X-Device-Fingerprint`; la respuesta se construye con lista blanca. */
+  async search(ctx: RequestContext, body: unknown): Promise<Json> {
+    const input = check(searchInput, body);
+    if (!ctx.fingerprint) throw validationFailed([{ path: 'X-Device-Fingerprint', passengerIndex: null, passengerId: null, field: 'X-Device-Fingerprint', uiField: 'X-Device-Fingerprint', itemIndex: null, reason: 'REQUIRED' }]);
+    const response = await this.gateway.read(ctx, { method: 'POST', path: `${V2}/search`, body: { itineraries: input.itineraries, passengers: input.passengers } });
+    const raw = asJson(response.body); const offers = asList(raw.offers).map(offerView);
+    return { totalOffers: typeof raw.totalOffers === 'number' ? raw.totalOffers : offers.length, offers };
+  }
+
+  /** E05. Público; el controlador pone `Cache-Control: public, max-age=30`. */
+  async flightStatus(ctx: RequestContext, number: string, date: string | undefined): Promise<Json> {
+    const parsedNumber = check(flightNumber, number); const parsedDate = check(flightDate, date);
+    const response = await this.gateway.read(ctx, { method: 'GET', path: `${V2}/flights/${parsedNumber}/status`, query: { date: parsedDate }, accept: [200, 404] });
+    if (response.status === 404) throw notFound();
+    return statusView(response.body);
+  }
+
+  /** E06. Solo lo que viene del JWT ya validado: nunca el rol de administración ni el correo. */
+  me(ctx: RequestContext): Json {
+    const viewer = ctx.viewer; if (!viewer) throw new Error('me() requiere sesión');
+    return { userId: viewer.userId, emailVerified: viewer.emailVerified, name: viewer.name };
+  }
+
+  /** E24 (ADR-M0-04). */
+  validatePassengers(body: unknown): { valid: boolean; fields: unknown[] } {
+    const input = check(validatePassengersInput, body);
+    return validatePassengers(input.passengers, input.expected, new Date(this.clock.now()));
+  }
+}

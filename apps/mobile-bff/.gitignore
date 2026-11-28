@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+# Copia de las reglas compartidas: se GENERA al compilar desde packages/shared (scripts/sync-shared-rules.cjs). Nunca se versiona.
+src/vendor/
+.env
+.env.*
+!.env.example

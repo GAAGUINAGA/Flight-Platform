@@ -1,0 +1,37 @@
+/** Puertos del BFF (hexagonal): lo que la aplicación necesita del mundo exterior. Los adaptadores viven en `infrastructure/`. */
+export interface GatewayRequest {
+  method: 'GET' | 'POST';
+  path: string;
+  query?: Record<string, string | undefined>;
+  headers: Record<string, string>;
+  body?: unknown;
+  timeoutMs: number;
+}
+export interface GatewayResponse { status: number; body: unknown; retryAfter: string | null; invalidBody: boolean }
+export interface GatewayPort { send(request: GatewayRequest): Promise<GatewayResponse> }
+/** Fallo de red o de plazo al llamar al Gateway (el adaptador lo lanza; el cliente lo traduce a GATEWAY_UNAVAILABLE). */
+export class GatewayNetworkError extends Error { constructor() { super('gateway network error'); this.name = 'GatewayNetworkError'; } }
+
+export interface Viewer { userId: string; emailVerified: boolean; name: string | null }
+export interface TokenVerifier { verify(token: string): Promise<Viewer | undefined> }
+export interface Clock { now(): number }
+
+/** Puerto de telemetría. En M1 solo hay una implementación vacía (no-op): F12d aportará el adaptador OpenTelemetry. */
+export interface SpanHandle { setAttribute(name: string, value: string | number | boolean): void; end(): void }
+export interface Telemetry {
+  startSpan(name: string, attributes?: Record<string, string | number | boolean>): SpanHandle;
+  recordError(error: unknown, attributes?: Record<string, string | number | boolean>): void;
+}
+
+export interface RequestContext {
+  correlationId: string;
+  requestId: string;
+  traceparent?: string;
+  tracestate?: string;
+  fingerprint?: string;
+  token?: string;
+  viewer?: Viewer;
+  /** Ids de los pasajeros enviados (para resolver `passengerId` en `fields`). */
+  passengerIds?: Array<string | undefined>;
+  gatewayCalls: number;
+}
