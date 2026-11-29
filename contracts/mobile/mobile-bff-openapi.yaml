@@ -50,7 +50,7 @@ paths:
       operationId: searchFlights
       summary: E03 — Búsqueda de vuelos (POST de solo lectura: se puede reintentar)
       description: |
-        Reglas del buscador, las MISMAS de la web (scope: ui; el servidor de búsqueda no las aplica): aeropuertos de la lista de E25; origen distinto de destino;
+        Reglas del buscador, las MISMAS de la web (scope: ui, D11: la web las aplica en su formulario): aeropuertos de la lista de E25; origen distinto de destino;
         fecha no anterior a hoy en la zona del aeropuerto de origen y tramos en orden cronológico (no hay fecha máxima, como en la web); al menos un adulto,
         cada infante con un adulto y hasta 9 pasajeros en total (infantes incluidos). Un incumplimiento es `400 VALIDATION_FAILED` con `fields[]` (`itineraries.N.origin|destination|departureDate`, `passengers`).
       parameters:
