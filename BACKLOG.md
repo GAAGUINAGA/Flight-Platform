@@ -250,3 +250,6 @@
 - E2E-32 (platform/web/e2e/admin-4bc.e2e.ts) depende de la hora: usa un vuelo local que puede quedar fuera de la ventana de check-in (48 h a 60 min); el 2026-11-23 a las 07:47 falló con 'Ya pasó el plazo para esta operación' (rechazo correcto del servidor). Corregir: que la prueba cree su propio vuelo con salida a unas 24 h. Junto con las demás pruebas de datos locales (G1 del triaje).
 
 - Plataforma local: los procesos de cada servicio deberían identificarse por servicio en su línea de comando, para poder detener uno solo (el 2026-11-23, Operations solo se pudo detener buscando el puerto 50056).
+
+## Observaciones de F12d1 (2026-11-29)
+- [F12d1] `journey.cjs` por la rama real de pagos no puede confirmar la reserva cuando el perfil tiene `BOOKING_EVENTS_CLIENT_ID` de Booking: el cliente `journey-...` que crea no coincide y `booking-events` (`locate`, linea 61) responde 404 (aislamiento correcto). Opcion: que el recorrido use el cliente configurado o un perfil sin esa variable. Fuera de alcance de F12d1.

@@ -9,7 +9,8 @@ import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { loadSync } from '@grpc/proto-loader';
 import { Server, ServerCredentials, loadPackageDefinition, type ServerUnaryCall, type sendUnaryData } from '@grpc/grpc-js';
-import { type TelemetryEnv } from '../../src/telemetry/config';
+import { DEFAULT_PROPAGATE_TO, type TelemetryEnv } from '../../src/telemetry/config';
+import { createOriginMatcher } from '../../src/telemetry/origins';
 import { ALLOWED_ATTRIBUTES } from '../../src/telemetry/processors';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -202,10 +203,17 @@ describe('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
   const FORBIDDEN = /^(traceparent|tracestate|baggage|x-fp-.*)$/;
   const BODY = JSON.stringify({ specversion: '1.0', id: 'evt-vue-1', type: 'booking.confirmed', data: { reference: 'ABC' } });
   const SIGNATURE = 'sha256=0f0e0d0c0b0a09080706050403020100';
-  const received: { subscriber: Array<{ headers: Record<string, string | string[] | undefined>; body: string }>; stock: Array<Record<string, unknown>> } = { subscriber: [], stock: [] };
-  let subscriber: http.Server; let stock: Server; let subscriberPort = 0; let stockPort = 0;
+  const received: { subscriber: Array<{ headers: Record<string, string | string[] | undefined>; body: string }>; stock: Array<Record<string, unknown>>; payments: Array<{ headers: Record<string, string | string[] | undefined>; url: string }> } = { subscriber: [], stock: [], payments: [] };
+  let subscriber: http.Server; let stock: Server; let paymentsApi: http.Server; let subscriberPort = 0; let stockPort = 0; let paymentsPort = 0;
 
   beforeAll(async () => {
+    // API de pagos de Booking SIMULADA (T14): responde CAPTURED por 10.00 USD.
+    paymentsApi = http.createServer((request, response) => {
+      received.payments.push({ headers: request.headers, url: request.url ?? '' });
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ status: 'CAPTURED', amount: 10, currency: 'USD' }));
+    });
+    await new Promise<void>((resolve) => paymentsApi.listen(0, '127.0.0.1', resolve));
+    paymentsPort = (paymentsApi.address() as { port: number }).port;
     subscriber = http.createServer((request, response) => {
       const chunks: Buffer[] = [];
       request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -219,10 +227,15 @@ describe('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
     stock.addService(service, { PushStockUpdate: (call: ServerUnaryCall<unknown, unknown>, callback: sendUnaryData<unknown>) => { received.stock.push(call.metadata.getMap()); callback(null, { success: true, message: 'ok' }); } });
     stockPort = await new Promise<number>((resolve, reject) => stock.bindAsync('127.0.0.1:0', ServerCredentials.createInsecure(), (error, port) => (error ? reject(error) : resolve(port))));
   });
-  afterAll(async () => { subscriber?.closeAllConnections(); await new Promise<void>((resolve) => { if (!subscriber) return resolve(); subscriber.close(() => resolve()); }); stock?.forceShutdown(); });
+  afterAll(async () => {
+    subscriber?.closeAllConnections(); paymentsApi?.closeAllConnections();
+    await new Promise<void>((resolve) => { if (!subscriber) return resolve(); subscriber.close(() => resolve()); });
+    await new Promise<void>((resolve) => { if (!paymentsApi) return resolve(); paymentsApi.close(() => resolve()); });
+    stock?.forceShutdown();
+  });
 
   const callOut = async (env: TelemetryEnv): Promise<void> => {
-    const child = spawn(process.execPath, [join(FIXTURES, 'caller.cjs')], { env: { ...cleanEnv(), ...env, SUBSCRIBER_URL: `http://127.0.0.1:${subscriberPort}/webhook`, STOCK_URL: `127.0.0.1:${stockPort}`, WEBHOOK_BODY: BODY, WEBHOOK_SIGNATURE: SIGNATURE }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, [join(FIXTURES, 'caller.cjs')], { env: { ...cleanEnv(), ...env, SUBSCRIBER_URL: `http://127.0.0.1:${subscriberPort}/webhook`, STOCK_URL: `127.0.0.1:${stockPort}`, PAYMENTS_URL: `http://127.0.0.1:${paymentsPort}`, WEBHOOK_BODY: BODY, WEBHOOK_SIGNATURE: SIGNATURE }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     children.push(child);
     let output = ''; let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
@@ -246,6 +259,19 @@ describe('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
     expect(Object.keys(stockOn).sort()).toEqual(Object.keys(stockOff).sort());
     expect(Object.keys(stockOn).filter((name) => FORBIDDEN.test(name))).toEqual([]);
     expect(stockOn['x-api-key']).toBe('stock-key-de-prueba'); expect(stockOn['x-correlation-id']).toBe('corr-i3');
+    // T14: la consulta de Reservation a la API de pagos de Booking sale idéntica a la de main, sin ninguna cabecera de traza.
+    expect(received.payments).toHaveLength(2);
+    const [payOff, payOn] = received.payments;
+    expect(payOn.url).toBe('/pagos/PAY-I3'); expect(payOn.url).toBe(payOff.url);
+    expect(Object.keys(payOn.headers).sort()).toEqual(Object.keys(payOff.headers).sort());
+    expect(Object.keys(payOn.headers).filter((name) => FORBIDDEN.test(name))).toEqual([]);
+    expect(payOn.headers['x-api-key']).toBe('pagos-key-de-prueba'); expect(payOn.headers.accept).toBe('application/json');
+  });
+
+  it('T14: FP_TRACE_PROPAGATE_TO por defecto nunca incluye el origen de BOOKING_PAYMENTS_BASE_URL, ni 127.0.0.1:18080', () => {
+    const matches = createOriginMatcher(DEFAULT_PROPAGATE_TO);
+    expect(matches('127.0.0.1', 18080)).toBe(false); expect(matches('localhost', 18080)).toBe(false);
+    expect(matches('127.0.0.1', 4000)).toBe(true); // control: un origen propio sí coincide
   });
 
   it('los spans CLIENT hacia Booking existen solo localmente y no exportan su dirección; la lista blanca de propagación es lo que bloquea', async () => {
@@ -254,10 +280,12 @@ describe('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
     expect(outgoing.length).toBeGreaterThan(0);
     expect(outgoing.every((span) => !('server.address' in span.attrs) && !('server.port' in span.attrs))).toBe(true);
     // Control positivo: si el destino SÍ figura en FP_TRACE_PROPAGATE_TO, el mismo código inyecta los dos encabezados.
-    const before = received.subscriber.length;
+    const before = received.subscriber.length; const paymentsBefore = received.payments.length;
     await callOut({ ...lab(), OTEL_SERVICE_NAME: 'fp-gateway', FP_TRACE_PROPAGATE_TO: `127.0.0.1:${subscriberPort}` });
     const last = received.subscriber[before];
     expect(Object.keys(last.headers)).toEqual(expect.arrayContaining(['traceparent', 'x-fp-traceparent']));
     expect(last.headers.baggage).toBeUndefined();
+    // Con la lista apuntando solo al suscriptor, la consulta de pagos (otro origen) sigue sin cabeceras de traza.
+    expect(Object.keys(received.payments[paymentsBefore].headers).filter((name) => FORBIDDEN.test(name))).toEqual([]);
   });
 });
