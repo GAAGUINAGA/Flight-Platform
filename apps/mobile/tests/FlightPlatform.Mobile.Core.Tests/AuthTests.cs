@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using FlightPlatform.Mobile.Core.Auth;
+using FlightPlatform.Mobile.Core.Common;
 
 namespace FlightPlatform.Mobile.Core.Tests;
 
@@ -74,6 +75,37 @@ public class SupabaseAuthClientTests
         var json = JsonDocument.Parse(body!).RootElement;
         Assert.Equal("CHALLENGE", json.GetProperty("code_challenge").GetString());
         Assert.Equal("s256", json.GetProperty("code_challenge_method").GetString());
+    }
+
+    /// <summary>
+    /// Hallazgo del teléfono (2026-11-29): sin <c>redirect_to=gabatair://auth/callback</c> Supabase usa la Site URL (la web) y el enlace del correo abre la web.
+    /// Cada petición que genera un correo con enlace DEBE llevar el redirect (decodificado, exacto) junto con el code_challenge PKCE S256.
+    /// </summary>
+    [Fact]
+    public async Task EveryEmailLinkRequestCarriesTheAppRedirectAndThePkceChallenge()
+    {
+        var (client, handler) = Make((_, _) => T.Json(HttpStatusCode.OK, "{}"));
+        await client.SignUpAsync("ana@example.com", "secreta123", "CHALLENGE-A");
+        await client.RecoverAsync("ana@example.com", "CHALLENGE-B");
+        await client.ResendVerificationAsync("ana@example.com");
+
+        Assert.Equal(3, handler.Calls.Count);
+        foreach (var (request, _) in handler.Calls)
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            Assert.Equal("gabatair://auth/callback", query["redirect_to"]);
+            Assert.Equal("gabatair://auth/callback", AppConfig.AuthCallbackUri);
+        }
+        Assert.EndsWith("/auth/v1/signup", handler.Calls[0].Request.RequestUri!.AbsolutePath);
+        Assert.EndsWith("/auth/v1/recover", handler.Calls[1].Request.RequestUri!.AbsolutePath);
+        Assert.EndsWith("/auth/v1/resend", handler.Calls[2].Request.RequestUri!.AbsolutePath);
+        foreach (var (index, challenge) in new[] { (0, "CHALLENGE-A"), (1, "CHALLENGE-B") })
+        {
+            var json = JsonDocument.Parse(handler.Calls[index].Body!).RootElement;
+            Assert.Equal(challenge, json.GetProperty("code_challenge").GetString());
+            Assert.Equal("s256", json.GetProperty("code_challenge_method").GetString());
+        }
+        Assert.All(handler.Calls, call => Assert.Equal("anon-key-public", call.Request.Headers.GetValues("apikey").Single()));
     }
 
     [Fact]

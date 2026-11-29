@@ -26,6 +26,13 @@ public static class MauiProgram
 		builder.Logging.AddDebug();
 #endif
 
+#if ANDROID
+		// Los campos de la web tienen borde y radio (Border «FieldBox»): se quita el subrayado y el fondo propios de Android.
+		Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FieldWithoutUnderline", (handler, _) => handler.PlatformView.Background = null);
+		Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FieldWithoutUnderline", (handler, _) => handler.PlatformView.Background = null);
+		Microsoft.Maui.Handlers.DatePickerHandler.Mapper.AppendToMapping("FieldWithoutUnderline", (handler, _) => handler.PlatformView.Background = null);
+#endif
+
 		var config = LoadConfig();
 		var services = builder.Services;
 		services.AddSingleton(config);

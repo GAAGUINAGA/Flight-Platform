@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
+<!-- Buscador: el MISMO flujo que la web (§1.1): aeropuertos de una lista (E25), ida / ida y vuelta / multidestino, cuatro tipos de pasajero, cabina y
+     fechas con mínimo «hoy en el aeropuerto de origen». Solo estilos de Styles.xaml; sin colores ni tamaños propios. -->
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
@@ -6,32 +8,138 @@
              x:DataType="vm:SearchViewModel"
              Title="Buscar vuelos">
     <ScrollView>
-        <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS3}">
+        <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
             <Label Text="¿A dónde viajas?" Style="{StaticResource Heading}" />
 
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource SpaceS3}">
-                <VerticalStackLayout Grid.Column="0">
-                    <Label Text="Origen" Style="{StaticResource Muted}" />
-                    <Entry Text="{Binding Origin}" MaxLength="3" Keyboard="Plain" Placeholder="UIO" AutomationId="origin" SemanticProperties.Description="Código del aeropuerto de origen, 3 letras" />
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="{StaticResource SpaceS4}">
+
+                    <!-- Tipo de viaje (.pill / .pillSelected) -->
+                    <FlexLayout Wrap="Wrap" SemanticProperties.Description="Tipo de viaje">
+                        <Button Text="Ida y vuelta" Style="{StaticResource Pill}" Margin="{StaticResource PadS1}" Command="{Binding SelectRoundTripCommand}" AutomationId="trip-roundtrip">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsRoundTrip}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                    <Setter Property="BorderColor" Value="{StaticResource ColorPrimary}" />
+                                    <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+                                    <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                        <Button Text="Solo ida" Style="{StaticResource Pill}" Margin="{StaticResource PadS1}" Command="{Binding SelectOneWayCommand}" AutomationId="trip-oneway">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsOneWay}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                    <Setter Property="BorderColor" Value="{StaticResource ColorPrimary}" />
+                                    <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+                                    <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                        <Button Text="Multidestino" Style="{StaticResource Pill}" Margin="{StaticResource PadS1}" Command="{Binding SelectMultiCityCommand}" AutomationId="trip-multi">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsMultiCity}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                    <Setter Property="BorderColor" Value="{StaticResource ColorPrimary}" />
+                                    <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+                                    <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                    </FlexLayout>
+
+                    <!-- Lista de aeropuertos (E25): la primera vez puede tardar si el servicio está dormido -->
+                    <VerticalStackLayout IsVisible="{Binding AirportsLoading}" Spacing="{StaticResource SpaceS2}">
+                        <ActivityIndicator IsRunning="{Binding AirportsLoading}" />
+                        <Label Text="Cargando aeropuertos… la primera vez puede tardar hasta un minuto." Style="{StaticResource Muted}" />
+                    </VerticalStackLayout>
+                    <VerticalStackLayout IsVisible="{Binding HasAirportsError}" Spacing="{StaticResource SpaceS2}">
+                        <Label Text="{Binding AirportsError}" Style="{StaticResource ErrorText}" />
+                        <Button Text="Reintentar" Command="{Binding LoadAirportsCommand}" Style="{StaticResource Secondary}" />
+                    </VerticalStackLayout>
+
+                    <!-- Tramos -->
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Legs}" IsVisible="{Binding AirportsReady}" Spacing="{StaticResource SpaceS3}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LegViewModel">
+                                <Border Style="{StaticResource GroupBox}">
+                                    <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <Label Text="{Binding Title}" Style="{StaticResource FieldLabel}" VerticalOptions="Center" />
+                                            <Button Grid.Column="1" Text="Quitar" Style="{StaticResource LinkButton}" Command="{Binding RemoveCommand}" IsVisible="{Binding CanRemove}" SemanticProperties.Description="Quitar este tramo" />
+                                        </Grid>
+                                        <VerticalStackLayout IsVisible="{Binding ShowRoute}" Spacing="{StaticResource SpaceS3}">
+                                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                                <Label Text="Desde" Style="{StaticResource FieldLabel}" />
+                                                <Border Style="{StaticResource FieldBox}">
+                                                    <Picker Title="Elige el origen" ItemsSource="{Binding Airports}" SelectedItem="{Binding Origin}" AutomationId="origin" SemanticProperties.Description="Aeropuerto de origen" />
+                                                </Border>
+                                            </VerticalStackLayout>
+                                            <Button Text="⇅" Style="{StaticResource IconButton}" HorizontalOptions="End" Command="{Binding SwapCommand}" IsVisible="{Binding ShowSwap}" SemanticProperties.Description="Intercambiar origen y destino" />
+                                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                                <Label Text="Hacia" Style="{StaticResource FieldLabel}" />
+                                                <Border Style="{StaticResource FieldBox}">
+                                                    <Picker Title="Elige el destino" ItemsSource="{Binding Airports}" SelectedItem="{Binding Destination}" AutomationId="destination" SemanticProperties.Description="Aeropuerto de destino" />
+                                                </Border>
+                                            </VerticalStackLayout>
+                                        </VerticalStackLayout>
+                                        <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                            <Label Text="Fecha" Style="{StaticResource FieldLabel}" />
+                                            <Border Style="{StaticResource FieldBox}">
+                                                <DatePicker Date="{Binding Date}" MinimumDate="{Binding MinimumDate}" Format="dd/MM/yyyy" AutomationId="date" SemanticProperties.Description="Fecha del vuelo" />
+                                            </Border>
+                                        </VerticalStackLayout>
+                                        <Label Text="{Binding Error}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasError}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <Button Text="Agregar tramo" Style="{StaticResource Secondary}" Command="{Binding AddLegCommand}" IsVisible="{Binding CanAddLeg}" />
+
+                    <!-- Pasajeros y cabina: las mismas cuatro categorías y reglas de cantidad que la web -->
+                    <Border Style="{StaticResource GroupBox}" IsVisible="{Binding AirportsReady}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="Pasajeros y cabina" Style="{StaticResource FieldLabel}" />
+                            <Grid ColumnDefinitions="*,Auto,32" ColumnSpacing="{StaticResource SpaceS3}">
+                                <VerticalStackLayout><Label Text="Adultos" FontFamily="{StaticResource FontSemibold}" /><Label Text="Desde 18 años" Style="{StaticResource Muted}" /></VerticalStackLayout>
+                                <Stepper Grid.Column="1" Minimum="1" Maximum="9" Increment="1" Value="{Binding Adults}" SemanticProperties.Description="Cantidad de adultos" />
+                                <Label Grid.Column="2" Text="{Binding Adults}" VerticalOptions="Center" HorizontalOptions="Center" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto,32" ColumnSpacing="{StaticResource SpaceS3}">
+                                <VerticalStackLayout><Label Text="Jóvenes" FontFamily="{StaticResource FontSemibold}" /><Label Text="12 a 17 años" Style="{StaticResource Muted}" /></VerticalStackLayout>
+                                <Stepper Grid.Column="1" Minimum="0" Maximum="9" Increment="1" Value="{Binding Youths}" SemanticProperties.Description="Cantidad de jóvenes" />
+                                <Label Grid.Column="2" Text="{Binding Youths}" VerticalOptions="Center" HorizontalOptions="Center" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto,32" ColumnSpacing="{StaticResource SpaceS3}">
+                                <VerticalStackLayout><Label Text="Niños" FontFamily="{StaticResource FontSemibold}" /><Label Text="2 a 11 años" Style="{StaticResource Muted}" /></VerticalStackLayout>
+                                <Stepper Grid.Column="1" Minimum="0" Maximum="9" Increment="1" Value="{Binding Children}" SemanticProperties.Description="Cantidad de niños" />
+                                <Label Grid.Column="2" Text="{Binding Children}" VerticalOptions="Center" HorizontalOptions="Center" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto,32" ColumnSpacing="{StaticResource SpaceS3}">
+                                <VerticalStackLayout><Label Text="Infantes" FontFamily="{StaticResource FontSemibold}" /><Label Text="Menores de 2, sin asiento" Style="{StaticResource Muted}" /></VerticalStackLayout>
+                                <Stepper Grid.Column="1" Minimum="0" Maximum="9" Increment="1" Value="{Binding Infants}" SemanticProperties.Description="Cantidad de infantes" />
+                                <Label Grid.Column="2" Text="{Binding Infants}" VerticalOptions="Center" HorizontalOptions="Center" />
+                            </Grid>
+                            <Label Text="{Binding PassengersError}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasPassengersError}" />
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Cabina" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}">
+                                    <Picker ItemsSource="{x:Static vm:SearchViewModel.Cabins}" SelectedItem="{Binding SelectedCabin}" AutomationId="cabin" SemanticProperties.Description="Cabina (filtra los resultados)" />
+                                </Border>
+                                <Label Text="Filtra los resultados" Style="{StaticResource Muted}" />
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Label Text="{Binding ValidationMessage}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasValidationMessage}" />
+                    <VerticalStackLayout IsVisible="{Binding AirportsReady}">
+                        <Label Text="{Binding PassengersSummary}" FontFamily="{StaticResource FontSemibold}" AutomationId="passengers-summary" />
+                        <Label Text="Las fechas son las del aeropuerto de salida." Style="{StaticResource Muted}" />
+                    </VerticalStackLayout>
+                    <Button Text="Buscar vuelos" ImageSource="icon_plane.png" ContentLayout="Left,8" Command="{Binding SearchCommand}" IsEnabled="{Binding AirportsReady}" AutomationId="search" />
                 </VerticalStackLayout>
-                <VerticalStackLayout Grid.Column="1">
-                    <Label Text="Destino" Style="{StaticResource Muted}" />
-                    <Entry Text="{Binding Destination}" MaxLength="3" Keyboard="Plain" Placeholder="GYE" AutomationId="destination" SemanticProperties.Description="Código del aeropuerto de destino, 3 letras" />
-                </VerticalStackLayout>
-            </Grid>
-
-            <Label Text="Fecha de salida" Style="{StaticResource Muted}" />
-            <DatePicker Date="{Binding DepartureDate}" Format="dd/MM/yyyy" AutomationId="date" />
-
-            <Label Text="Adultos" Style="{StaticResource Muted}" />
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource SpaceS3}">
-                <Stepper Grid.Column="0" Minimum="1" Maximum="9" Increment="1" Value="{Binding Adults}" SemanticProperties.Description="Cantidad de adultos" />
-                <Label Grid.Column="1" Text="{Binding Adults}" VerticalOptions="Center" />
-            </Grid>
-
-            <Label Text="{Binding ValidationMessage}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasValidationMessage}" />
-
-            <Button Text="Buscar vuelos" Command="{Binding SearchCommand}" AutomationId="search" />
+            </Border>
 
             <!-- Espera por arranque en frío (§2.8): esqueleto a 1,5 s; mensaje a 8 s; nunca un error mientras el servicio despierta. -->
             <VerticalStackLayout IsVisible="{Binding ShowSkeleton}" Spacing="{StaticResource SpaceS2}">
@@ -50,10 +158,10 @@
             <Button Text="Reintentar" Command="{Binding SearchCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding CanRetry}" />
             <Label Text="{Binding EmptyMessage}" Style="{StaticResource Muted}" IsVisible="{Binding HasEmpty}" />
 
-            <CollectionView ItemsSource="{Binding Results}" SelectionMode="None">
-                <CollectionView.ItemTemplate>
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Results}" Spacing="{StaticResource SpaceS3}">
+                <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="vm:OfferRow">
-                        <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                        <Border Style="{StaticResource Card}">
                             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
                                 <Label Grid.Row="0" Grid.Column="0" Text="{Binding Route}" FontFamily="{StaticResource FontSemibold}" FontSize="{StaticResource FontSizeLg}" />
                                 <Label Grid.Row="0" Grid.Column="1" Text="{Binding Price}" Style="{StaticResource Price}" />
@@ -62,8 +170,8 @@
                             </Grid>
                         </Border>
                     </DataTemplate>
-                </CollectionView.ItemTemplate>
-            </CollectionView>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>

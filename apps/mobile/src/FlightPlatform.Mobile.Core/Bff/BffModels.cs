@@ -9,6 +9,16 @@ public sealed record CheckInWindow(int OpenHours, int CloseMinutes);
 public sealed record HealthResponse(string Bff, string? Gateway);
 public sealed record MeResponse(string UserId, bool EmailVerified, string? Name);
 
+/// <summary>Un aeropuerto del buscador (E25): la misma tabla de la web, con su zona IANA para calcular «hoy» en el origen.</summary>
+public sealed record AirportInfo(string Iata, string City, string Name, string Country, string Zone)
+{
+    /// <summary>«Quito (UIO)», igual que en la web.</summary>
+    [JsonIgnore] public string Label => $"{City} ({Iata})";
+    /// <summary>El selector de MAUI muestra <c>ToString()</c>.</summary>
+    public override string ToString() => Label;
+}
+public sealed record AirportsResponse(IReadOnlyList<AirportInfo> Airports);
+
 public sealed record ItineraryQuery(string Origin, string Destination, string DepartureDate);
 public sealed record PassengerCounts(int Adults, int? Youths = null, int? Children = null, int? Infants = null);
 public sealed record SearchRequest(IReadOnlyList<ItineraryQuery> Itineraries, PassengerCounts Passengers);

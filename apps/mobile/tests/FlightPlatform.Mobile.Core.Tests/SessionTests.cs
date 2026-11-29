@@ -115,6 +115,23 @@ public class SessionManagerTests
         Assert.True(manager.IsSignedIn);
     }
 
+    [Fact]
+    public async Task RecoverStoresTheVerifierAndSendsItsChallengeWithTheAppRedirect()
+    {
+        var f = new Fixture();
+        string? challengeSent = null; string? redirectSent = null;
+        f.Handler = new ScriptedHandler((request, body) =>
+        {
+            redirectSent = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["redirect_to"];
+            challengeSent = JsonDocument.Parse(body!).RootElement.GetProperty("code_challenge").GetString();
+            return T.Json(HttpStatusCode.OK, "{}");
+        });
+        var manager = new SessionManager(new SupabaseAuthClient(new HttpClient(f.Handler), T.Config(), f.Time), f.Store, f.Time);
+        await manager.RecoverPasswordAsync("ana@example.com");
+        Assert.Equal("gabatair://auth/callback", redirectSent);
+        Assert.Equal(Pkce.ChallengeFor(f.Store.Values[SessionManager.VerifierKey]), challengeSent); // el canje del enlace usará ESTE verifier
+    }
+
     [Theory]
     [InlineData("gabatair://auth/callback")]
     [InlineData("gabatair://auth/callback?error=access_denied")]

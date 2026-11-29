@@ -32,6 +32,24 @@ public class RepoRulesTests
     }
 
     [Fact]
+    public void TheLogoIsTheBrandLogoOfThePackageAndEveryScreenUsesTheBaseStyles()
+    {
+        // El logotipo de la app es una copia (MAUI exige un nombre con guion bajo) del de packages/brand: si la marca cambia, esta prueba obliga a recopiarlo.
+        var brand = Path.GetFullPath(Path.Combine(AppRoot(), "..", "..", "packages", "brand", "assets", "logo-dark.svg"));
+        var copy = Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Resources", "Images", "logo_dark.svg");
+        Assert.True(File.Exists(brand), "no se encontró packages/brand/assets/logo-dark.svg");
+        Assert.Equal(File.ReadAllText(brand).Replace("\r\n", "\n"), File.ReadAllText(copy).Replace("\r\n", "\n"));
+
+        // §3.5: las pantallas usan los estilos base de Styles.xaml; no definen botones, campos ni tarjetas propios.
+        foreach (var page in Directory.EnumerateFiles(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Pages"), "*.xaml"))
+        {
+            var text = File.ReadAllText(page);
+            Assert.DoesNotContain("<Style ", text);
+            Assert.DoesNotContain("<Style.", text);
+        }
+    }
+
+    [Fact]
     public void TheLightThemeOnlyIsForced()
     {
         var app = File.ReadAllText(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "App.xaml.cs"));

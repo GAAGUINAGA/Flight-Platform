@@ -6,7 +6,7 @@ info:
     Contrato entre la app Android (.NET MAUI) y el BFF móvil (`apps/mobile-bff`). **NO es el contrato con el socio Booking**
     (`contracts/openapi/vuelos-openapi-v2.yaml`, que no se toca): este contrato es interno del frente móvil y puede cambiar de acuerdo con la app.
 
-    M1 cubre E01, E02, E03, E05, E06 y E24 (docs/dev/movil-diseno.md §2.3). Las demás rutas llegan en M2–M4.
+    M1 cubre E01, E02, E03, E05, E06, E24 y E25 (docs/dev/movil-diseno.md §2.3). Las demás rutas llegan en M2–M4.
 
     - Autenticación: `Authorization: Bearer <JWT de Supabase>`. La app obtiene el token **directo de Supabase**, no de este servicio.
     - Todo error tiene la misma forma (`ErrorEnvelope`); la app decide por `category` y `code`, no por el estado HTTP.
@@ -35,10 +35,24 @@ paths:
       responses:
         '200': { description: Configuración, content: { application/json: { schema: { $ref: '#/components/schemas/PublicConfig' } } } }
         '429': { $ref: '#/components/responses/Error' }
+  /mobile/v1/airports:
+    get:
+      operationId: listAirports
+      summary: E25 — Aeropuertos del buscador
+      description: |
+        La MISMA tabla que usa la web (`@flight-platform/format`: `AIRPORTS`, sobre la tabla única de zonas de `packages/shared`), ordenada por ciudad.
+        La app la usa para el origen y el destino (nunca texto libre) y para calcular «hoy» en la zona IANA del aeropuerto de origen. Sin llamadas al Gateway. Cacheable 1 hora.
+      responses:
+        '200': { description: Aeropuertos, content: { application/json: { schema: { $ref: '#/components/schemas/Airports' } } } }
+        '429': { $ref: '#/components/responses/Error' }
   /mobile/v1/flights/search:
     post:
       operationId: searchFlights
       summary: E03 — Búsqueda de vuelos (POST de solo lectura: se puede reintentar)
+      description: |
+        Reglas del buscador, las MISMAS de la web (scope: ui; el servidor de búsqueda no las aplica): aeropuertos de la lista de E25; origen distinto de destino;
+        fecha no anterior a hoy en la zona del aeropuerto de origen y tramos en orden cronológico (no hay fecha máxima, como en la web); al menos un adulto,
+        cada infante con un adulto y hasta 9 pasajeros en total (infantes incluidos). Un incumplimiento es `400 VALIDATION_FAILED` con `fields[]` (`itineraries.N.origin|destination|departureDate`, `passengers`).
       parameters:
         - { $ref: '#/components/parameters/DeviceFingerprint' }
         - { $ref: '#/components/parameters/CorrelationId' }
@@ -140,6 +154,20 @@ components:
         youths: { type: integer, minimum: 0, maximum: 9 }
         children: { type: integer, minimum: 0, maximum: 9 }
         infants: { type: integer, minimum: 0, maximum: 9 }
+    Airport:
+      type: object
+      required: [iata, city, name, country, zone]
+      properties:
+        iata: { type: string, pattern: '^[A-Z]{3}$' }
+        city: { type: string }
+        name: { type: string }
+        country: { type: string }
+        zone: { type: string, description: Zona horaria IANA del aeropuerto (America/Guayaquil, Pacific/Galapagos…) }
+    Airports:
+      type: object
+      required: [airports]
+      properties:
+        airports: { type: array, items: { $ref: '#/components/schemas/Airport' } }
     SearchRequest:
       type: object
       required: [itineraries, passengers]

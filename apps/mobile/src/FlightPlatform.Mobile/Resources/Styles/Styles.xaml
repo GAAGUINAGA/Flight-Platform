@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<!-- Estilos escritos a mano SOLO con StaticResource de Tokens.xaml (una prueba rechaza colores y tamaños de letra literales). -->
+<!-- Estilos base escritos a mano SOLO con StaticResource de Tokens.xaml (una prueba rechaza colores y tamaños de letra literales).
+     Objetivo (§3.5, cambio de decisión 2026-11-29): que la app LUZCA COMO LA WEB (platform/web/src/components/ui/ui.module.css).
+     Cada pantalla de M2 a M4 usa ESTOS estilos; no define los suyos. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+    <!-- Relleno horizontal de los campos: la web usa space-s3 a los lados y el alto lo da el control de 48. -->
+    <Thickness x:Key="FieldPaddingH">12,0</Thickness>
 
     <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
         <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
     </Style>
 
+    <!-- Texto -->
     <Style TargetType="Label">
         <Setter Property="TextColor" Value="{StaticResource ColorText}" />
         <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
@@ -26,10 +32,10 @@
         <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
     </Style>
     <Style x:Key="ErrorText" TargetType="Label">
-        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
         <Setter Property="LineHeight" Value="{StaticResource LineHeightNormal}" />
         <Setter Property="TextColor" Value="{StaticResource ColorError}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXs}" />
     </Style>
     <Style x:Key="InfoText" TargetType="Label">
         <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
@@ -43,51 +49,119 @@
         <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
         <Setter Property="FontSize" Value="{StaticResource FontSizeLg}" />
     </Style>
+    <!-- Etiqueta de campo (.label de la web): pequeña, negrita, en el azul de marca. -->
+    <Style x:Key="FieldLabel" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXs}" />
+    </Style>
 
+    <!-- Campos nativos: sin subrayado ni fondo propios (MauiProgram los quita); el borde lo pone el Border «FieldBox». -->
     <Style TargetType="Entry">
         <Setter Property="TextColor" Value="{StaticResource ColorText}" />
         <Setter Property="PlaceholderColor" Value="{StaticResource ColorTextMuted}" />
         <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+    </Style>
+    <Style TargetType="Picker">
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="TitleColor" Value="{StaticResource ColorTextMuted}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
         <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
     </Style>
     <Style TargetType="DatePicker">
         <Setter Property="TextColor" Value="{StaticResource ColorText}" />
         <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
         <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
     </Style>
 
+    <!-- Campo de la web (.control): borde de 1 px, radio md, 48 de alto. -->
+    <Style x:Key="FieldBox" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="Padding" Value="{StaticResource FieldPaddingH}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Botón primario: el de la web (.button): naranja de acento, texto en negrita, 48 de alto; deshabilitado en gris. -->
     <Style TargetType="Button">
-        <Setter Property="BackgroundColor" Value="{StaticResource ColorPrimary}" />
-        <Setter Property="TextColor" Value="{StaticResource ColorOnPrimary}" />
-        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorAccent}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorOnAccent}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
         <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
         <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
         <Setter Property="Padding" Value="{StaticResource PadS4}" />
+        <Setter Property="VisualStateManager.VisualStateGroups">
+            <VisualStateGroupList>
+                <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="Disabled">
+                        <VisualState.Setters>
+                            <Setter Property="BackgroundColor" Value="{StaticResource ColorLine}" />
+                            <Setter Property="TextColor" Value="{StaticResource ColorTextMuted}" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateGroupList>
+        </Setter>
     </Style>
+    <!-- Botón secundario: el de la web (.secondary): fondo blanco, borde y texto en el azul de marca. -->
     <Style x:Key="Secondary" TargetType="Button">
-        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
         <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
         <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
         <Setter Property="Padding" Value="{StaticResource PadS4}" />
         <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
         <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
-        <Setter Property="BorderColor" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="BorderColor" Value="{StaticResource ColorPrimary}" />
         <Setter Property="BorderWidth" Value="1" />
     </Style>
+    <!-- Botón de texto (.textButton): enlace azul. -->
     <Style x:Key="LinkButton" TargetType="Button">
         <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
         <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
-        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControlSmall}" />
         <Setter Property="Padding" Value="{StaticResource PadS4}" />
         <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
         <Setter Property="TextColor" Value="{StaticResource ColorLink}" />
     </Style>
+    <!-- Píldora del tipo de viaje (.pill). La elegida cambia a .pillSelected (fondo suave, borde y texto azules, negrita) con un DataTrigger en la página. -->
+    <Style x:Key="Pill" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControlSmall}" />
+        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="BorderColor" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="BorderWidth" Value="1" />
+    </Style>
+    <!-- Botón cuadrado con símbolo (intercambiar, quitar): .swap / .remove de la web. -->
+    <Style x:Key="IconButton" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeLg}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+        <Setter Property="WidthRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="HeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="Padding" Value="{StaticResource PadS1}" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="BorderColor" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="BorderWidth" Value="1" />
+    </Style>
 
+    <!-- Tarjeta (.card): borde suave y radio lg. -->
     <Style x:Key="Card" TargetType="Border">
         <Setter Property="Stroke" Value="{StaticResource ColorLine}" />
         <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
@@ -96,6 +170,22 @@
             <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusLg}" /></Setter.Value>
         </Setter>
     </Style>
+    <!-- Grupo con borde suave dentro de una tarjeta (.leg / .passengers). -->
+    <Style x:Key="GroupBox" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLine}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="Padding" Value="{StaticResource PadS3}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <!-- Cabecera de la marca: franja azul con el logotipo (la de la web). -->
+    <Style x:Key="BrandBar" TargetType="Grid">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+    </Style>
+
     <Style x:Key="Skeleton" TargetType="BoxView">
         <Setter Property="Color" Value="{StaticResource ColorSurfaceSoft}" />
         <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />

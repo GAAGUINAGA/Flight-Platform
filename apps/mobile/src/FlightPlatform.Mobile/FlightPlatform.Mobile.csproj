@@ -39,6 +39,9 @@
 		<MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0B2A5B" />
 		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0B2A5B" BaseSize="128,128" />
 		<!-- Inter (SIL OFL 1.1, ver Resources\Fonts\OFL.txt): TTF estáticos, una familia por peso. -->
+		<!-- Logotipo de la marca (se llama logo_dark en MAUI): copia de packages/brand/assets/logo-dark.svg; una prueba exige que sea idéntica. Icono «plane» de Lucide, como la web. -->
+		<MauiImage Include="Resources\Images\logo_dark.svg" BaseSize="184,40" />
+		<MauiImage Include="Resources\Images\icon_plane.svg" BaseSize="24,24" />
 		<MauiFont Include="Resources\Fonts\*.ttf" />
 	</ItemGroup>
 

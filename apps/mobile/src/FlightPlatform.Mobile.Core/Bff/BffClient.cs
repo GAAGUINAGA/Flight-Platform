@@ -8,6 +8,7 @@ public interface IBffClient
 {
     Task<HealthResponse> HealthAsync(bool deep, CancellationToken ct = default);
     Task<PublicConfig> GetConfigAsync(CancellationToken ct = default);
+    Task<AirportsResponse> AirportsAsync(CancellationToken ct = default);
     Task<SearchResponse> SearchAsync(SearchRequest request, string? correlationId = null, CancellationToken ct = default);
     Task<FlightStatus> FlightStatusAsync(string flightNumber, DateOnly date, CancellationToken ct = default);
     Task<MeResponse> MeAsync(CancellationToken ct = default);
@@ -44,6 +45,7 @@ public sealed class BffClient(HttpClient http) : IBffClient
 
     public Task<HealthResponse> HealthAsync(bool deep, CancellationToken ct = default) => ReadAsync<HealthResponse>(Get(deep ? "mobile/v1/health?deep=1" : "mobile/v1/health"), ct);
     public Task<PublicConfig> GetConfigAsync(CancellationToken ct = default) => ReadAsync<PublicConfig>(Get("mobile/v1/config"), ct);
+    public Task<AirportsResponse> AirportsAsync(CancellationToken ct = default) => ReadAsync<AirportsResponse>(Get("mobile/v1/airports"), ct);
     public Task<MeResponse> MeAsync(CancellationToken ct = default) => ReadAsync<MeResponse>(Get("mobile/v1/me", auth: true), ct);
 
     public Task<FlightStatus> FlightStatusAsync(string flightNumber, DateOnly date, CancellationToken ct = default)

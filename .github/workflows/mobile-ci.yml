@@ -11,6 +11,9 @@ on:
       - 'contracts/mobile/**'
       - 'packages/shared/src/passenger-rules.ts'
       - 'packages/shared/src/countries.ts'
+      - 'packages/shared/src/airport-zones.ts'
+      - 'packages/format/src/airports.ts'
+      - 'packages/format/src/datetime.ts'
       - 'packages/design-tokens/src/**'
   push:
     branches: [main]
@@ -20,6 +23,9 @@ on:
       - 'contracts/mobile/**'
       - 'packages/shared/src/passenger-rules.ts'
       - 'packages/shared/src/countries.ts'
+      - 'packages/shared/src/airport-zones.ts'
+      - 'packages/format/src/airports.ts'
+      - 'packages/format/src/datetime.ts'
       - 'packages/design-tokens/src/**'
 
 permissions:

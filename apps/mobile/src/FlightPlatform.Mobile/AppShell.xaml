@@ -13,6 +13,11 @@
     TabBarTitleColor="{StaticResource ColorPrimary}"
     TabBarUnselectedColor="{StaticResource ColorTextMuted}">
 
+    <!-- Cabecera de la marca (la franja azul con el logotipo de la web) en todas las pantallas con barra. -->
+    <Shell.TitleView>
+        <Image Source="logo_dark.png" HeightRequest="28" Aspect="AspectFit" HorizontalOptions="Start" SemanticProperties.Description="GabatAIR" />
+    </Shell.TitleView>
+
     <ShellContent Route="login" Shell.NavBarIsVisible="False" Shell.TabBarIsVisible="False" ContentTemplate="{DataTemplate local:LoginPage}" />
 
     <TabBar Route="main">

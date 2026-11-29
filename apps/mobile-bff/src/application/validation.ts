@@ -12,9 +12,13 @@ const counts = z.strictObject({
   infants: z.number().int().min(0).max(9).optional()
 }).refine((value) => value.adults + (value.youths ?? 0) + (value.children ?? 0) <= 9 && (value.infants ?? 0) <= value.adults, { message: 'passengers' });
 
+/** E03: aquí solo la FORMA; las reglas del buscador (aeropuertos conocidos, fechas, cantidades) son las de `search-validation.ts`, iguales a las de la web. */
 export const searchInput = z.strictObject({
   itineraries: z.array(z.strictObject({ origin: iata, destination: iata, departureDate: date })).min(1).max(6),
-  passengers: counts
+  passengers: z.strictObject({
+    adults: z.number().int().min(0).max(9), youths: z.number().int().min(0).max(9).optional(),
+    children: z.number().int().min(0).max(9).optional(), infants: z.number().int().min(0).max(9).optional()
+  })
 });
 export const flightNumber = z.string().regex(/^[A-Z0-9]{2,3}\d{1,4}$/);
 export const flightDate = date;

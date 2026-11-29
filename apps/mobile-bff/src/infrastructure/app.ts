@@ -70,6 +70,12 @@ export class MobileController {
     res.setHeader('Cache-Control', 'public, max-age=300'); res.json(this.deps.service.publicConfig());
   }
 
+  @Get('airports')
+  async airports(@Req() req: Request, @Res() res: Response): Promise<void> {
+    await this.begin(req, res, { auth: false, limit: 'public', operation: 'GET /mobile/v1/airports' });
+    res.setHeader('Cache-Control', 'public, max-age=3600'); res.json(this.deps.service.airports());
+  }
+
   @Post('flights/search')
   @HttpCode(200)
   async search(@Req() req: Request, @Res() res: Response, @Body() body: unknown): Promise<void> {

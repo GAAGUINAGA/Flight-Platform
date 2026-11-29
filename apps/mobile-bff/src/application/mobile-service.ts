@@ -2,6 +2,8 @@ import { notFound, validationFailed } from '../domain/errors';
 import { GatewayClient } from './gateway-client';
 import { validatePassengers } from './passenger-validation';
 import type { Clock, RequestContext } from './ports';
+import { assertSearchRules } from './search-validation';
+import { AIRPORTS } from '../vendor/airports';
 import { check, flightDate, flightNumber, searchInput, validatePassengersInput } from './validation';
 
 type Json = Record<string, unknown>;
@@ -33,9 +35,15 @@ export class MobileService {
   /** E02. Sin llamadas al Gateway. */
   publicConfig(): PublicConfig { return this.config; }
 
+  /** E25. Aeropuertos que ofrece el buscador: la MISMA tabla que la web (`@flight-platform/format`), con su zona horaria para la fecha mínima. Sin llamadas al Gateway. */
+  airports(): { airports: Array<{ iata: string; city: string; name: string; country: string; zone: string }> } {
+    return { airports: AIRPORTS.map(({ iata, city, name, country, zone }) => ({ iata, city, name, country, zone })) };
+  }
+
   /** E03. Exige `X-Device-Fingerprint`; la respuesta se construye con lista blanca. */
   async search(ctx: RequestContext, body: unknown): Promise<Json> {
     const input = check(searchInput, body);
+    assertSearchRules(input.itineraries, input.passengers, new Date(this.clock.now()));
     if (!ctx.fingerprint) throw validationFailed([{ path: 'X-Device-Fingerprint', passengerIndex: null, passengerId: null, field: 'X-Device-Fingerprint', uiField: 'X-Device-Fingerprint', itemIndex: null, reason: 'REQUIRED' }]);
     const response = await this.gateway.read(ctx, { method: 'POST', path: `${V2}/search`, body: { itineraries: input.itineraries, passengers: input.passengers } });
     const raw = asJson(response.body); const offers = asList(raw.offers).map(offerView);
