@@ -8,7 +8,7 @@ import { type TelemetryEnv } from '../src/telemetry/config';
 import { createOriginMatcher } from '../src/telemetry/origins';
 import { contractLogFields, traceLogFields } from '../src/telemetry/log-fields';
 import { AllowlistSpanProcessor, EdgeSpanProcessor } from '../src/telemetry/processors';
-import { EXTERNAL_LINK_KEY, FP_TRACEPARENT, FpPropagator } from '../src/telemetry/propagator';
+import { EXTERNAL_LINK_KEY, FP_TRACEPARENT, FpPropagator, withoutTracePropagation } from '../src/telemetry/propagator';
 import { createFpSampler } from '../src/telemetry/sampler';
 import { runSchedulerTask } from '../src/telemetry/scheduler';
 
@@ -163,6 +163,35 @@ describe('TEL-U3 propagador compuesto', () => {
     expect(inject({ 'server.address': 'booking.example.com', 'server.port': 443 })).toEqual({});
     expect(inject({ 'net.peer.name': 'stock.booking.example', 'net.peer.port': 50051 })).toEqual({});
     expect(inject(undefined)).toEqual({});
+  });
+  it('audit-58 H1: con la marca de supresión, inject no escribe nada aunque el destino esté en la lista; sin la marca no cambia', () => {
+    const exporter = new InMemorySpanExporter();
+    const tracer = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }).getTracer('t');
+    const attributes = { 'server.address': '127.0.0.1', 'server.port': 3100 }; // origen propio (en la lista)
+    const inject = () => {
+      const span = tracer.startSpan('c', { kind: SpanKind.CLIENT, attributes });
+      const carrier: Record<string, string> = {};
+      // Igual que el SDK: el propagador recibe el contexto activo con el span CLIENT dentro.
+      internalNode.inject(trace.setSpan(context.active(), span), carrier, setter);
+      span.end();
+      return carrier;
+    };
+    expect(Object.keys(inject()).sort()).toEqual(['traceparent', FP_TRACEPARENT].sort());
+    expect(withoutTracePropagation(inject)).toEqual({});
+    expect(withoutTracePropagation(() => withoutTracePropagation(inject))).toEqual({}); // anidada
+    expect(Object.keys(inject()).sort()).toEqual(['traceparent', FP_TRACEPARENT].sort()); // la marca no se filtra fuera de fn
+  });
+  it('audit-58 H1: la supresión sobrevive a un await dentro de fn y devuelve el valor de fn', async () => {
+    const tracer = new BasicTracerProvider({}).getTracer('t');
+    const result = await withoutTracePropagation(async () => {
+      await Promise.resolve();
+      const span = tracer.startSpan('c', { kind: SpanKind.CLIENT, attributes: { 'server.address': '127.0.0.1', 'server.port': 3100 } });
+      const carrier: Record<string, string> = {};
+      internalNode.inject(trace.setSpan(context.active(), span), carrier, setter);
+      span.end();
+      return carrier;
+    });
+    expect(result).toEqual({});
   });
   it('sin baggage: ni se inyecta ni se extrae', () => {
     expect(internalNode.fields()).not.toContain('baggage');

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Logger } from '@nestjs/common';
-import { flightLocalDay, flightLocalTime } from '@flight-platform/shared';
+import { flightLocalDay, flightLocalTime, withoutTracePropagation } from '@flight-platform/shared';
 import { credentials, loadPackageDefinition, Metadata, type ChannelCredentials } from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
 import type { GatewayConfig } from '../../config';
@@ -34,11 +34,12 @@ export class GrpcStockPusher implements StockPusher {
   push(update: StockUpdate, correlationId: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const metadata = new Metadata(); metadata.set('x-api-key', this.stock.apiKey!); metadata.set('x-correlation-id', correlationId || 'gateway-stock');
-      this.channel().PushStockUpdate(update, metadata, { deadline: new Date(Date.now() + this.stock.timeoutMs) }, (error, response) => {
+      // El destino es de Booking: la llamada nunca lleva contexto de traza en la metadata (audit-58 H1).
+      withoutTracePropagation(() => this.channel().PushStockUpdate(update, metadata, { deadline: new Date(Date.now() + this.stock.timeoutMs) }, (error, response) => {
         if (error) return reject(new Error('stock push failed'));
         if (response?.success === false) return reject(new Error('stock push rejected'));
         resolve();
-      });
+      }));
     });
   }
   close(): void { this.client?.close(); this.client = undefined; }

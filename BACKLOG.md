@@ -253,3 +253,6 @@
 
 ## Observaciones de F12d1 (2026-11-29)
 - [F12d1] `journey.cjs` por la rama real de pagos no puede confirmar la reserva cuando el perfil tiene `BOOKING_EVENTS_CLIENT_ID` de Booking: el cliente `journey-...` que crea no coincide y `booking-events` (`locate`, linea 61) responde 404 (aislamiento correcto). Opcion: que el recorrido use el cliente configurado o un perfil sin esa variable. Fuera de alcance de F12d1.
+
+## Observaciones de docs/audit/audits/F12/audit-58.md (F12d1)
+- [F12d2] Los spans `request handler - /{*path}` del Gateway (instrumentacion de express) no llevan la ruta plantilla; revisar su nombre y atributos en F12d2. Fuera de alcance de F12d1.

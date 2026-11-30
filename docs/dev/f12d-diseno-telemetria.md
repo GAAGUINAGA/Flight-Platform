@@ -122,6 +122,8 @@ No se usa `getNodeAutoInstrumentations()` completo: carga decenas de módulos y 
 | Reservation → API de pagos de Booking (`BOOKING_PAYMENTS_BASE_URL`) | `fetch` | **Nada.** La consulta sale idéntica (agregada en F12d1) | CLIENT (solo local) |
 | Scheduler del Gateway → ESB | `fetch` | Cada ejecución de tarea es una traza raíz propia (§4.7) | INTERNAL → CLIENT |
 
+Las salidas hacia Booking (webhooks, stock gRPC, API de pagos) suprimen la propagación por destino en el código; la lista `FP_TRACE_PROPAGATE_TO` solo gobierna los saltos internos y no puede habilitarlas (corrección de audit-58 H1).
+
 **Por qué hay una cabecera interna `x-fp-traceparent`.** En Cloud Run, la capa de entrada de Google puede reescribir el `traceparent`: cambia el span padre por uno suyo y puede alterar la bandera de muestreo, lo que deja spans huérfanos o descartados. Además, el Gateway no puede distinguir un `traceparent` propio (de GraphQL) de uno de Booking.
 
 El propagador compuesto funciona así:

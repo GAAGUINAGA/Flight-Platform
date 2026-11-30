@@ -2,11 +2,22 @@
 // - Extrae primero `x-fp-traceparent`; si no viene, `traceparent` solo en saltos internos.
 // - En el borde, un `traceparent` sin `x-fp-traceparent` es externo: no es padre, queda como enlace (EXTERNAL_LINK_KEY).
 // - Inyecta `traceparent` + `x-fp-traceparent` solo hacia orígenes propios. Sin `baggage`.
-import { createContextKey, trace, type Context, type SpanContext, type TextMapGetter, type TextMapPropagator, type TextMapSetter } from '@opentelemetry/api';
+import { context as otelContext, createContextKey, trace, type Context, type SpanContext, type TextMapGetter, type TextMapPropagator, type TextMapSetter } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 
 export const FP_TRACEPARENT = 'x-fp-traceparent';
 export const EXTERNAL_LINK_KEY = createContextKey('fp.external_link');
+/** Marca de supresión por destino (audit-58 H1): con ella el propagador no escribe NINGÚN encabezado, aunque el destino figure en FP_TRACE_PROPAGATE_TO. */
+export const SUPPRESS_PROPAGATION_KEY = createContextKey('fp.suppress_propagation');
+
+/**
+ * Ejecuta `fn` sin propagar contexto de traza (traceparent, tracestate, baggage, x-fp-traceparent) en HTTP ni en gRPC.
+ * Se usa en toda salida hacia Booking (webhooks, stock gRPC, API de pagos). Los spans CLIENT locales siguen existiendo; el contexto no sale.
+ * La marca viaja en el Context activo y, sin SDK registrado, la función se ejecuta tal cual.
+ */
+export function withoutTracePropagation<T>(fn: () => T): T {
+  return otelContext.with(otelContext.active().setValue(SUPPRESS_PROPAGATION_KEY, true), fn);
+}
 
 const w3c = new W3CTraceContextPropagator();
 
@@ -41,6 +52,8 @@ export class FpPropagator implements TextMapPropagator {
   fields(): string[] { return [FP_TRACEPARENT, 'traceparent', 'tracestate']; }
 
   inject(context: Context, carrier: unknown, setter: TextMapSetter): void {
+    // La supresión por destino tiene prioridad sobre la lista de orígenes propios.
+    if (context.getValue(SUPPRESS_PROPAGATION_KEY) === true) return;
     const spanContext = trace.getSpanContext(context);
     if (!spanContext || !trace.isSpanContextValid(spanContext)) return;
     // Seguro por omisión: si no se conoce el destino, no se inyecta nada.

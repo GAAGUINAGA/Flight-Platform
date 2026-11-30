@@ -286,18 +286,32 @@ describeE2e('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
     expect(matches('127.0.0.1', 4000)).toBe(true); // control: un origen propio sí coincide
   });
 
-  it('los spans CLIENT hacia Booking existen solo localmente y no exportan su dirección; la lista blanca de propagación es lo que bloquea', async () => {
+  it('los spans CLIENT hacia Booking existen solo localmente y no exportan su dirección', async () => {
     await waitFor(() => receiver.spans().some((span) => span.service === 'fp-gateway' && span.name === 'POST' && span.kind === 3 && !('server.address' in span.attrs)), 10_000);
     const outgoing = receiver.spans().filter((span) => span.service === 'fp-gateway' && span.kind === 3 && !String(span.name).includes('/internal'));
     expect(outgoing.length).toBeGreaterThan(0);
     expect(outgoing.every((span) => !('server.address' in span.attrs) && !('server.port' in span.attrs))).toBe(true);
-    // Control positivo: si el destino SÍ figura en FP_TRACE_PROPAGATE_TO, el mismo código inyecta los dos encabezados.
-    const before = received.subscriber.length; const paymentsBefore = received.payments.length;
-    await callOut({ ...lab(), OTEL_SERVICE_NAME: 'fp-gateway', FP_TRACE_PROPAGATE_TO: `127.0.0.1:${subscriberPort}` });
-    const last = received.subscriber[before];
-    expect(Object.keys(last.headers)).toEqual(expect.arrayContaining(['traceparent', 'x-fp-traceparent']));
-    expect(last.headers.baggage).toBeUndefined();
-    // Con la lista apuntando solo al suscriptor, la consulta de pagos (otro origen) sigue sin cabeceras de traza.
-    expect(Object.keys(received.payments[paymentsBefore].headers).filter((name) => FORBIDDEN.test(name))).toEqual([]);
+  });
+
+  // audit-58 H1: la supresión es por destino en el código; la lista FP_TRACE_PROPAGATE_TO no puede habilitar las salidas hacia Booking.
+  // (Antes de H1 este caso verificaba que, con el suscriptor en la lista, `traceparent` y `x-fp-traceparent` SÍ estaban presentes; ahora deben estar ausentes. Es un endurecimiento.)
+  it('H1: con FP_TRACE_PROPAGATE_TO apuntando al suscriptor, al stock gRPC y a la API de pagos, no sale ninguna cabecera de traza y todo lo demás queda igual', async () => {
+    const webhookBefore = received.subscriber.length; const stockBefore = received.stock.length; const paymentsBefore = received.payments.length;
+    await callOut({});
+    await callOut({ ...lab(), OTEL_SERVICE_NAME: 'fp-gateway', FP_TRACE_PROPAGATE_TO: `127.0.0.1:${subscriberPort},127.0.0.1:${stockPort},127.0.0.1:${paymentsPort}` });
+    const [off, on] = received.subscriber.slice(webhookBefore);
+    expect(Object.keys(on.headers).filter((name) => FORBIDDEN.test(name))).toEqual([]);
+    expect(on.headers.baggage).toBeUndefined();
+    expect(on.body).toBe(BODY); expect(on.body).toBe(off.body);
+    expect(on.headers['x-webhook-signature']).toBe(SIGNATURE); expect(on.headers['x-webhook-signature']).toBe(off.headers['x-webhook-signature']);
+    expect(Object.keys(on.headers).sort()).toEqual(Object.keys(off.headers).sort());
+    const [stockOff, stockOn] = received.stock.slice(stockBefore);
+    expect(Object.keys(stockOn).filter((name) => FORBIDDEN.test(name))).toEqual([]);
+    expect(Object.keys(stockOn).sort()).toEqual(Object.keys(stockOff).sort());
+    expect(stockOn['x-api-key']).toBe('stock-key-de-prueba'); expect(stockOn['x-correlation-id']).toBe('corr-i3');
+    const [payOff, payOn] = received.payments.slice(paymentsBefore);
+    expect(Object.keys(payOn.headers).filter((name) => FORBIDDEN.test(name))).toEqual([]);
+    expect(Object.keys(payOn.headers).sort()).toEqual(Object.keys(payOff.headers).sort());
+    expect(payOn.url).toBe(payOff.url); expect(payOn.headers['x-api-key']).toBe('pagos-key-de-prueba');
   });
 });
