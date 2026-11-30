@@ -2,6 +2,16 @@
 // F12d-1 · T12. Procesos reales (Express, undici, gRPC y Prisma contra el Postgres local) con el arranque de telemetría de `shared`,
 // un receptor OTLP/HTTP JSON falso dentro de la prueba y sin Docker. Cubre TEL-I1, I3, I4, I5, I6 e I7.
 // Falla rápido si falta DATABASE_URL (microservices/pricing-service/.env) y cierra todos los procesos en afterAll aunque beforeAll falle.
+//
+// SUITE OPCIONAL: solo corre con RUN_TELEMETRY_E2E=true (como RUN_GATEWAY_REAL en platform/api-gateway/test/e2e/real-stack.e2e.spec.ts);
+// sin la variable se salta, así Web CI (clon limpio, sin .env ni dist) no la ejecuta.
+// Requisitos:
+//  - los .env de los servicios que levanta (p. ej. microservices/pricing-service/.env con DATABASE_URL), que no existen en un clon limpio;
+//  - Postgres local en marcha;
+//  - build previo del Gateway (TEL-I3 carga platform/api-gateway/dist/src/v2/stock/stock-sync.js).
+// Comando exacto (PowerShell, desde la raíz):
+//   npm run build -w @flight-platform/api-gateway
+//   $env:RUN_TELEMETRY_E2E='true'; npx jest packages/shared/test/integration/telemetry-e2e.spec.ts --runInBand; Remove-Item Env:RUN_TELEMETRY_E2E
 import { spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import { join } from 'node:path';
@@ -18,6 +28,8 @@ const { startReceiver } = require('../../../../scripts/local-platform/otlp-recei
 interface FlatSpan { service: string; resource: Record<string, unknown>; traceId: string; spanId: string; parentSpanId?: string; name: string; kind: number; attrs: Record<string, unknown>; status: { code?: number; message?: string }; links: Array<{ traceId: string; spanId: string }>; events: Array<{ name: string; attrs: Record<string, unknown> }> }
 interface Receiver { port: number; spans(): FlatSpan[]; raw(): string[]; requests(): number; clear(): void; close(): Promise<void> }
 interface Fixture { child: ChildProcess; port: number; info: { port: number; shutdownMs?: number } }
+
+const describeE2e = process.env.RUN_TELEMETRY_E2E === 'true' ? describe : describe.skip;
 
 jest.setTimeout(120_000);
 const FIXTURES = join(__dirname, '..', 'fixtures', 'telemetry');
@@ -92,7 +104,7 @@ afterAll(async () => {
   await receiver?.close();
 });
 
-describe('TEL-I1 una compra es una sola traza (Gateway → ESB → servicio gRPC → Prisma) y TEL-I5 privacidad', () => {
+describeE2e('TEL-I1 una compra es una sola traza (Gateway → ESB → servicio gRPC → Prisma) y TEL-I5 privacidad', () => {
   let stack: Stack;
   beforeAll(async () => {
     stack = await startStack(lab());
@@ -164,7 +176,7 @@ describe('TEL-I1 una compra es una sola traza (Gateway → ESB → servicio gRPC
   });
 });
 
-describe('TEL-I6 OTEL_SDK_DISABLED y sin TELEMETRY_TARGET; TEL-I4 mismas respuestas con telemetría apagada y encendida', () => {
+describeE2e('TEL-I6 OTEL_SDK_DISABLED y sin TELEMETRY_TARGET; TEL-I4 mismas respuestas con telemetría apagada y encendida', () => {
   it.each([['sin TELEMETRY_TARGET', {}], ['OTEL_SDK_DISABLED=true', { ...lab_(), OTEL_SDK_DISABLED: 'true' }]])('%s: sin spans y respuestas idénticas a las de la telemetría encendida', async (_name, env) => {
     const before = receiver.requests();
     const stack = await startStack(env as TelemetryEnv);
@@ -180,7 +192,7 @@ describe('TEL-I6 OTEL_SDK_DISABLED y sin TELEMETRY_TARGET; TEL-I4 mismas respues
   });
 });
 
-describe('TEL-I7 exportador caído', () => {
+describeE2e('TEL-I7 exportador caído', () => {
   it('las peticiones responden igual y rápido, y el cierre vacía dentro de su tope', async () => {
     const stack = await startStack({ TELEMETRY_TARGET: 'lab', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1', OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json' });
     try {
@@ -199,7 +211,7 @@ describe('TEL-I7 exportador caído', () => {
 
 function lab_(): TelemetryEnv { return { TELEMETRY_TARGET: 'lab', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:1', OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json' }; }
 
-describe('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
+describeE2e('TEL-I3 hacia Booking no sale ninguna cabecera de traza', () => {
   const FORBIDDEN = /^(traceparent|tracestate|baggage|x-fp-.*)$/;
   const BODY = JSON.stringify({ specversion: '1.0', id: 'evt-vue-1', type: 'booking.confirmed', data: { reference: 'ABC' } });
   const SIGNATURE = 'sha256=0f0e0d0c0b0a09080706050403020100';
