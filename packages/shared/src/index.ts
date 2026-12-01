@@ -9,5 +9,6 @@ export * from './invalid-params.js';
 export * from './logger.js';
 export * from './money.js';
 export * from './passenger-rules.js';
+export * from './rpc-log.js';
 export * from './security.js';
 export * from './telemetry/index.js';

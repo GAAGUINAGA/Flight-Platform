@@ -1,5 +1,5 @@
 import { Catch, CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor, RpcExceptionFilter } from '@nestjs/common';
-import { requestContextFromMetadata, safeGrpcError } from '@flight-platform/shared';
+import { requestContextFromMetadata, rpcLogFields, safeGrpcError } from '@flight-platform/shared';
 import { Logger as PinoLogger } from 'pino';
 import { Observable, tap, throwError } from 'rxjs';
 import { prismaDiagnostic } from './prisma-diagnostic';
@@ -23,8 +23,8 @@ export class LoggingInterceptor implements NestInterceptor {
     const rpc = context.getHandler().name;
     const started = Date.now();
     return next.handle().pipe(tap({
-      next: () => this.log.info({ rpc, correlationId: request?.correlationId, ms: Date.now() - started }, 'rpc ok'),
-      error: (error: unknown) => this.log.warn({ rpc, correlationId: request?.correlationId, ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error')
+      next: () => this.log.info({ rpc, correlationId: request?.correlationId, ...rpcLogFields(metadata, request?.correlationId), ms: Date.now() - started }, 'rpc ok'),
+      error: (error: unknown) => this.log.warn({ rpc, correlationId: request?.correlationId, ...rpcLogFields(metadata, request?.correlationId, safeGrpcError(error).code), ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error')
     }));
   }
 }

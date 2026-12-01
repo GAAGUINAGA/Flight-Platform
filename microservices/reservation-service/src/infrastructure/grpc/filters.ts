@@ -1,5 +1,5 @@
 import { Catch, CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor, RpcExceptionFilter } from '@nestjs/common';
-import { ERROR_CODES, GRPC_STATUS_BY_CODE, requestContextFromMetadata, safeGrpcError, type ErrorCode } from '@flight-platform/shared';
+import { ERROR_CODES, GRPC_STATUS_BY_CODE, requestContextFromMetadata, rpcLogFields, safeGrpcError, type ErrorCode } from '@flight-platform/shared';
 import { Logger as PinoLogger } from 'pino';
 import { Observable, tap, throwError } from 'rxjs';
 import { prismaDiagnostic } from './prisma-diagnostic';
@@ -22,7 +22,7 @@ export class ReservationExceptionFilter implements RpcExceptionFilter<unknown> {
 export class LoggingInterceptor implements NestInterceptor {
   constructor(private readonly log: PinoLogger) {}
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const request = requestContextFromMetadata(context.switchToRpc().getContext()); const rpc = context.getHandler().name; const started = Date.now();
-    return next.handle().pipe(tap({ next: () => this.log.info({ rpc, correlationId: request?.correlationId, ms: Date.now() - started }, 'rpc ok'), error: (error: unknown) => this.log.warn({ rpc, correlationId: request?.correlationId, ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error') }));
+    const metadata = context.switchToRpc().getContext(); const request = requestContextFromMetadata(metadata); const rpc = context.getHandler().name; const started = Date.now();
+    return next.handle().pipe(tap({ next: () => this.log.info({ rpc, correlationId: request?.correlationId, ...rpcLogFields(metadata, request?.correlationId), ms: Date.now() - started }, 'rpc ok'), error: (error: unknown) => this.log.warn({ rpc, correlationId: request?.correlationId, ...rpcLogFields(metadata, request?.correlationId, safeGrpcError(error).code), ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error') }));
   }
 }

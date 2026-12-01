@@ -1,5 +1,5 @@
 import { Catch, CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor, RpcExceptionFilter } from '@nestjs/common';
-import { GRPC_STATUS_BY_CODE, requestContextFromMetadata, safeGrpcError } from '@flight-platform/shared';
+import { GRPC_STATUS_BY_CODE, requestContextFromMetadata, rpcLogFields, safeGrpcError } from '@flight-platform/shared';
 import { Observable, throwError, tap } from 'rxjs';
 import { InventoryError } from '../../domain/errors';
 import { Logger as PinoLogger } from 'pino';
@@ -38,9 +38,9 @@ export class LoggingInterceptor implements NestInterceptor {
     this.log.debug({ rpc, correlationId: ctx?.correlationId, request: context.switchToRpc().getData() }, 'rpc request');
     return next.handle().pipe(
       tap({
-        next: () => this.log.info({ rpc, correlationId: ctx?.correlationId, ms: Date.now() - started }, 'rpc ok'),
+        next: () => this.log.info({ rpc, correlationId: ctx?.correlationId, ...rpcLogFields(metadata, ctx?.correlationId), ms: Date.now() - started }, 'rpc ok'),
         error: (e: unknown) =>
-          this.log.warn({ rpc, correlationId: ctx?.correlationId, ms: Date.now() - started, error: e instanceof InventoryError ? e.code : safeGrpcError(e).details }, 'rpc error')
+          this.log.warn({ rpc, correlationId: ctx?.correlationId, ...rpcLogFields(metadata, ctx?.correlationId, e instanceof InventoryError ? GRPC_STATUS_BY_CODE[e.code] : safeGrpcError(e).code), ms: Date.now() - started, error: e instanceof InventoryError ? e.code : safeGrpcError(e).details }, 'rpc error')
       })
     );
   }
