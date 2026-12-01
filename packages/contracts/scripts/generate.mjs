@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../../..');
@@ -23,7 +23,12 @@ function collect(directory) {
   }
 }
 collect(protoRoot);
-const protoc = resolve(root, 'node_modules/grpc-tools/bin/protoc.js');
+// protoc viene de grpc-tools, que vive fuera del arbol de instalacion principal (tools/proto-gen; ADR-F12d1-05, tar T17c).
+const protoc = resolve(root, 'tools/proto-gen/node_modules/grpc-tools/bin/protoc.js');
+if (!existsSync(protoc)) {
+  process.stderr.write('No se encontro protoc (tools/proto-gen/node_modules/grpc-tools/bin/protoc.js).\nInstala las herramientas de generacion con:\n  npm ci --prefix tools/proto-gen\n');
+  process.exit(1);
+}
 const plugin = resolve(root, `node_modules/.bin/protoc-gen-ts_proto${process.platform === 'win32' ? '.cmd' : ''}`);
 execFileSync(process.execPath, [protoc, `--plugin=protoc-gen-ts_proto=${plugin}`, `--ts_proto_out=${grpcOutput}`,
   '--ts_proto_opt=nestJs=true', `--proto_path=${protoRoot}`, ...files], { cwd: root, stdio: 'inherit' });

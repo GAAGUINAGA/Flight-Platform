@@ -10,7 +10,6 @@
     "gen": "node ./scripts/generate.mjs"
   },
   "devDependencies": {
-    "grpc-tools": "^1.13.1",
     "openapi-typescript": "^7.0.0",
     "ts-proto": "^2.0.0"
   }

@@ -1,0 +1,9 @@
+{
+  "name": "@flight-platform/proto-gen-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Herramientas para regenerar a mano los contratos gRPC (protoc). Fuera de workspaces: no entra al arbol de instalacion principal (ADR-F12d1-05, seccion tar T17c).",
+  "devDependencies": {
+    "grpc-tools": "1.13.1"
+  }
+}
