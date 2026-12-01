@@ -1,0 +1,14 @@
+# ADR-F12d1-05 — cross-spawn con aviso crítico (audit-60 H1)
+- Estado: Aceptado · Fecha: 2026-12-01 · Fase/Tarea: F12d1 / T17
+## Contexto
+`npm audit` reporta `cross-spawn@7.0.6` con `GHSA-ghv9-86vm-4v8m` (crítico, inyección de comandos en Windows al lanzar archivos por lotes; rango afectado `7.0.0 - 7.0.6`). `main` ya fija esa versión: es un aviso nuevo, no un cambio de F12d1. Los workflows fallan en `audit:policy` y en `npm audit --audit-level=high`.
+Llega solo por herramientas de desarrollo y pruebas, nunca en tiempo de ejecución de los servicios:
+- `eslint@9.39.5` → `cross-spawn`
+- `jest@30.5.2` → `@jest/core` → `jest-changed-files` → `execa@5.1.1` → `cross-spawn`
+- `ts-jest@29.4.14` → `@jest/transform` → `babel-plugin-istanbul` → `test-exclude` → `glob@10.5.0` → `foreground-child@3.3.1` → `cross-spawn`
+
+Todos piden `^7`.
+## Decisión
+Vía 1: existe una 7.x corregida (`7.1.0`, `7.1.1`, `7.1.2`; la `8.0.0` es una versión mayor y no hace falta). `npm update cross-spawn` sube la entrada del lockfile de `7.0.6` a `7.1.2`; ningún dependiente la frena, así que no hay `overrides` ni excepciones en `scripts/audit-policy.cjs`. Versión final: **7.1.2**, única en el árbol. Solo cambia `package-lock.json` (3 líneas); ninguna dependencia directa cambia de versión.
+## Consecuencias
+`npm audit --audit-level=high` termina con exit 0 (quedan avisos moderados ajenos a esta tarea). Si una versión futura de eslint/jest/ts-jest exigiera `^8`, se revisará entonces.
