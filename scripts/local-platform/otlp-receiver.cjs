@@ -37,8 +37,9 @@ function flatten(payload) {
 }
 
 /** @returns {Promise<{ port: number, spans: () => object[], raw: () => string[], requests: () => number, clear: () => void, close: () => Promise<void> }>} */
-function startReceiver({ port = 0, host = '127.0.0.1', out } = {}) {
-  const spans = []; const raw = []; let requests = 0;
+function startReceiver({ port = 0, host = '127.0.0.1', out, countOnly = false } = {}) {
+  // countOnly (audit-60 H2): solo cuenta los spans; no guarda ni el texto ni los spans (el receptor que guardaba los spans provocó el exit 134).
+  const spans = []; const raw = []; let requests = 0; let counted = 0;
   const server = http.createServer((request, response) => {
     const chunks = [];
     request.on('data', (chunk) => chunks.push(chunk));
@@ -47,9 +48,11 @@ function startReceiver({ port = 0, host = '127.0.0.1', out } = {}) {
       const text = Buffer.concat(chunks).toString('utf8');
       try {
         if (request.method === 'POST' && request.url === '/v1/traces') {
-          raw.push(text);
-          const flat = flatten(JSON.parse(text)); spans.push(...flat);
-          if (out) for (const span of flat) appendFileSync(out, `${JSON.stringify(span)}\n`);
+          const flat = flatten(JSON.parse(text)); counted += flat.length;
+          if (!countOnly) {
+            raw.push(text); spans.push(...flat);
+            if (out) for (const span of flat) appendFileSync(out, `${JSON.stringify(span)}\n`);
+          }
         }
         response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}');
       } catch { response.writeHead(400); response.end(); }
@@ -58,7 +61,7 @@ function startReceiver({ port = 0, host = '127.0.0.1', out } = {}) {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => resolve({
-      port: server.address().port, spans: () => [...spans], raw: () => [...raw], requests: () => requests, clear: () => { spans.length = 0; raw.length = 0; },
+      port: server.address().port, spanCount: () => counted, spans: () => [...spans], raw: () => [...raw], requests: () => requests, clear: () => { spans.length = 0; raw.length = 0; },
       close: () => new Promise((done) => { server.closeAllConnections(); server.close(() => done()); })
     }));
   });

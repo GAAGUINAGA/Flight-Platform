@@ -256,3 +256,7 @@
 
 ## Observaciones de docs/audit/audits/F12/audit-58.md (F12d1)
 - [F12d2] Los spans `request handler - /{*path}` del Gateway (instrumentacion de express) no llevan la ruta plantilla; revisar su nombre y atributos en F12d2. Fuera de alcance de F12d1.
+
+## Observaciones de docs/audit/audits/F12/audit-60.md (F12d1)
+- F12d (antes de F12d4): medir la memoria con la telemetría encendida en un servicio real con 512 MiB y confirmar que el exportador por lotes acota la cola. Antecedente: exit 134 en la corrida conjunta del Gateway con `TELEMETRY_TARGET=lab` (audit-60, observación), provocado por el receptor falso que guardaba los spans.
+- [F12d1, TEL-I4] Ruido propio de las suites reales del Gateway, medido apagada contra apagada con `telemetry-parity.cjs --baseline` (no lo causa la telemetría; ver ADR-F12d1-06): listados por fecha de toda la base con desempate por UUID aleatorio (`GET /api/admin/v1/flights`, `GET /api/v2/vuelos/operaciones/vuelos`), orden de `passengers`/`tickets` y asiento elegido al reservar, y la lista `tickets` de `POST /flights/v1/bookings` en la prueba de cancelación (PLT-I5 / E) que llega vacía o con 1 elemento según una carrera. Si se toma, hacer esas pruebas deterministas y retirar las reglas R-O1 a R-O3.

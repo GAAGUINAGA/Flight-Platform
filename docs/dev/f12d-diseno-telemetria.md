@@ -368,7 +368,7 @@ Las pruebas usan exportadores en memoria salvo que se indique otra cosa. Fallan 
 | TEL-I1 | Gateway → ESB → servicio → Prisma: un solo `trace_id` en los tres procesos, con la jerarquía SERVER/CLIENT correcta |
 | TEL-I2 | Outbox → RabbitMQ → Webhooks (broker real): `publish` es hijo del contexto guardado; `process` es hijo de `publish`; los reintentos están en la misma traza; `fallidos` lleva error |
 | TEL-I3 | Entrega a un suscriptor de prueba, stock gRPC a un servidor de prueba y consulta a la API de pagos de Booking simulada: **sin** `traceparent`, `tracestate`, `baggage` ni `x-fp-*`; cuerpo y firma idénticos a `main` |
-| TEL-I4 | Respuestas de la API v1 y v2 con telemetría encendida: mismas cabeceras y cuerpos que con ella apagada (comparación sobre las suites reales del Gateway) |
+| TEL-I4 | Captura de las suites reales del Gateway v1/v2 en ambos modos, normalización con lista cerrada (ADR-F12d1-06) y comparación de estado, cabeceras y cuerpo; control negativo obligatorio |
 | TEL-I5 | Privacidad: `local:journey` con exportación a archivo; ninguno de los valores sembrados (correo, nombres, documento, teléfono, `pnr`, `ownerId`, referencia de pago) aparece en spans ni en métricas |
 | TEL-I6 | `OTEL_SDK_DISABLED=true`: comportamiento idéntico; pasan las suites de regresión |
 | TEL-I7 | Exportador caído (puerto cerrado): las peticiones responden igual y el vaciado no supera su tope |

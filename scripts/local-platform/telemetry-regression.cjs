@@ -15,7 +15,7 @@ const jestArgs = (off ? args.slice(1) : args).concat(['--runInBand']);
 const preload = join(__dirname, '..', '..', 'packages', 'shared', 'dist', 'src', 'telemetry', 'start.js');
 
 async function main() {
-  const receiver = off ? undefined : await startReceiver();
+  const receiver = off ? undefined : await startReceiver({ countOnly: true }); // solo cuenta: guardar los spans provocó el exit 134 (audit-60)
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(OTEL_|TELEMETRY_|FP_TRACE_)/.test(key)) delete env[key];
   if (receiver) {
@@ -24,7 +24,7 @@ async function main() {
   console.log(off ? 'Regresión SIN telemetría' : `Regresión CON telemetría (TELEMETRY_TARGET=lab → receptor falso 127.0.0.1:${receiver.port})`);
   const child = spawn(process.execPath, [join(__dirname, '..', '..', 'node_modules', 'jest', 'bin', 'jest.js'), ...jestArgs], { env, stdio: 'inherit', windowsHide: true });
   const code = await new Promise((resolve) => child.once('exit', resolve));
-  if (receiver) { await new Promise((resolve) => setTimeout(resolve, 2500)); console.log(`Spans recibidos por el receptor falso: ${receiver.spans().length} (peticiones OTLP: ${receiver.requests()})`); await receiver.close(); }
+  if (receiver) { await new Promise((resolve) => setTimeout(resolve, 2500)); console.log(`Spans recibidos por el receptor falso: ${receiver.spanCount()} (peticiones OTLP: ${receiver.requests()})`); await receiver.close(); }
   process.exit(code ?? 1);
 }
 void main();
