@@ -11,4 +11,4 @@ Todos piden `^7`.
 ## Decisión
 Vía 1: existe una 7.x corregida (`7.1.0`, `7.1.1`, `7.1.2`; la `8.0.0` es una versión mayor y no hace falta). `npm update cross-spawn` sube la entrada del lockfile de `7.0.6` a `7.1.2`; ningún dependiente la frena, así que no hay `overrides` ni excepciones en `scripts/audit-policy.cjs`. Versión final: **7.1.2**, única en el árbol. Solo cambia `package-lock.json` (3 líneas); ninguna dependencia directa cambia de versión.
 ## Consecuencias
-`npm audit --audit-level=high` termina con exit 0 (quedan avisos moderados ajenos a esta tarea). Si una versión futura de eslint/jest/ts-jest exigiera `^8`, se revisará entonces.
+El aviso de cross-spawn desaparece (`npm audit` ya no lo lista). Al terminar la sesión, `npm audit --audit-level=high` sigue en exit 1 por un aviso distinto y posterior: `tar` `GHSA-25MM-R35J-6HGM` (alto, rango `>=7.5.22 <8.0.0`, solo corregido en `tar@8`; llega por `grpc-tools` → `@mapbox/node-pre-gyp@2.0.3`, que pide `^7.4.0`). No se resolvió aquí; queda como bloqueo para el humano (bitácora 2026-11-30_dev_F12d1_1). Si una versión futura de eslint/jest/ts-jest exigiera `^8`, se revisará entonces.
