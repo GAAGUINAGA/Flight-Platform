@@ -13,7 +13,7 @@ const { spawn } = require('node:child_process');
 const { existsSync, mkdirSync, readFileSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { startReceiver } = require('./otlp-receiver.cjs');
-const { compareResponses, forbiddenHeaders, createStats, createRenamer, applyExclusions } = require('./response-normalize.cjs');
+const { compareResponses, forbiddenHeaders, createStats, createRenamer, applyTicketsClass, stripTickets } = require('./response-normalize.cjs');
 
 const root = resolve(__dirname, '..', '..');
 const E = 'platform/api-gateway/test/e2e';
@@ -70,17 +70,18 @@ function compareGroup(group, offFile, onFile, stats) {
   const summary = { group, off: off.responses.length, on: on.responses.length, memoryOff: peak(off.memory), memoryOn: peak(on.memory) };
   if (off.responses.length === 0) return { summary, failure: { field: `la captura apagada del grupo ${group} está vacía (¿corrió la suite real?)` } };
   if (off.responses.length !== on.responses.length) return { summary, failure: { field: `número de respuestas: apagada ${off.responses.length} vs encendida ${on.responses.length}` } };
-  const exclusion = applyExclusions(off.responses, on.responses);
+  const exclusion = applyTicketsClass(off.responses, on.responses);
+  summary.ticketsClass = { checked: exclusion.checked, cases: exclusion.cases };
   if (exclusion.failure) return { summary, failure: exclusion.failure };
-  summary.exclusions = exclusion.applied;
   const ctxOff = { stats, renamer: createRenamer() }; const ctxOn = { stats, renamer: createRenamer() };
   let suite;
   for (let index = 0; index < off.responses.length; index += 1) {
     if (off.responses[index].suite !== suite) { suite = off.responses[index].suite; ctxOff.renamer.reset(); ctxOn.renamer.reset(); }
     const forbidden = forbiddenHeaders(on.responses[index]);
     if (forbidden.length) return { summary, failure: { suite: on.responses[index].suite, test: on.responses[index].test, order: on.responses[index].order, field: `cabeceras de traza en la respuesta encendida: ${forbidden.join(', ')}` } };
-    if (exclusion.skip.has(index)) continue; // exclusión acotada (ADR-F12d1-06): solo esa respuesta; ya pasó la verificación compensatoria
-    const diff = compareResponses(off.responses[index], on.responses[index], ctxOff, ctxOn);
+    // Exclusión de clase X-2 (ADR-F12d1-06): solo el campo `tickets` de POST /flights/v1/bookings; lo demás de esa respuesta se compara normal.
+    const pair = exclusion.strip.has(index) ? [stripTickets(off.responses[index]), stripTickets(on.responses[index])] : [off.responses[index], on.responses[index]];
+    const diff = compareResponses(pair[0], pair[1], ctxOff, ctxOn);
     if (diff && args.includes('--all-diffs')) {
       // Solo para afinar la lista cerrada: agrupa los diffs distintos y sigue (el modo normal se detiene en el primero).
       const key = `${diff.suite.split('/').pop()} | …${(diff.test ?? '').slice(-70)} | ${diff.request} | ${diff.field.replace(/\.\d+/g, '.*')} | ${JSON.stringify(diff.off)?.slice(0, 40)} → ${JSON.stringify(diff.on)?.slice(0, 40)}`;
@@ -100,9 +101,10 @@ function report(results, stats) {
     console.log(`Grupo ${summary.group}: apagada ${summary.off} · encendida ${summary.on} respuestas${spans === undefined ? '' : ` · spans contados ${spans}`} · pico de memoria heap/rss MB: apagada ${summary.memoryOff.heapMb}/${summary.memoryOff.rssMb} · encendida ${summary.memoryOn.heapMb}/${summary.memoryOn.rssMb}${failure ? ' · ✘' : ' · ✔'}`);
   }
   console.log(`Reglas de normalización aplicadas (cuenta): ${JSON.stringify(Object.fromEntries(stats))}`);
-  const exclusions = results.flatMap(({ summary }) => (summary.exclusions ?? []).map((item) => ({ group: summary.group, ...item })));
-  console.log(`Exclusiones aplicadas: ${exclusions.length}`);
-  for (const item of exclusions) console.log(`  ${item.id} · grupo ${item.group} · ${item.suite.split('/').pop()} · «${item.test.slice(-60)}» · ${item.request} ordinal ${item.ordinal} (respuesta #${item.orderOff} apagada / #${item.orderOn} encendida) · verificación compensatoria: boleto ISSUED en la lectura posterior, en ambos modos ✔`);
+  const checked = results.reduce((sum, { summary }) => sum + (summary.ticketsClass?.checked ?? 0), 0);
+  const cases = results.flatMap(({ summary }) => (summary.ticketsClass?.cases ?? []).map((item) => ({ group: summary.group, ...item })));
+  console.log(`Exclusión de clase X-2 (campo tickets de POST /flights/v1/bookings): ${checked} respuestas evaluadas, ${cases.length} con tickets distinto entre modos`);
+  for (const item of cases) console.log(`  grupo ${item.group} · ${item.suite.split('/').pop()} · «${item.test.slice(-60)}» · ordinal ${item.ordinal} (respuesta #${item.orderOff} apagada / #${item.orderOn} encendida) · verificación compensatoria (boleto ISSUED en la lectura posterior, apagada y encendida) ✔`);
   for (const { summary } of results) for (const [key, count] of summary.diffs ?? []) console.log(`  diff x${count}: ${key}`);
   const failures = results.filter((r) => r.failure);
   for (const failed of failures) {
