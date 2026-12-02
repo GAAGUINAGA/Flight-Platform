@@ -16,6 +16,8 @@ const normalizer = createRequire(join(__dirname, 'x.cjs'))('./response-normalize
   FLIGHT_CONSTANT_FIELDS: Array<{ endpoint: string; field: string }>;
   applyTicketsClass(off: Response[], on: Response[]): { strip: Set<number>; cases: Array<{ test: string; ordinal: number }>; checked: number; failure?: { field: string; suite?: string; test?: string } };
   stripTickets(response: Response): Response;
+  RULE_SCOPES: { headers: Array<{ id: string; name: string }>; 'R-B9': { endpoints: string[]; fields: string[] } } & Record<string, unknown>;
+  RULES: string[];
 };
 
 const U = (n: number): string => `a1b2c3d4-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -240,7 +242,7 @@ describe('T21c exclusión de clase del campo tickets de POST /flights/v1/booking
     expect(normalizer.applyTicketsClass(sequence([], issued), sequence(issued, [ticket('PENDING')])).failure?.field).toContain('encendida');
   });
   it('la lectura ajena (404) y la de otra reserva no cuentan como lectura posterior', () => {
-    const other = row(3, 'GET', '/flights/v1/bookings/{bookingId}', 200, { bookingId: 'otra', tickets: issued });
+    const other = row(3, 'GET', '/flights/v1/bookings/{bookingId}', 200, { bookingId: 'otra', tickets: [{ ...ticket('ISSUED'), bookingId: 'otra' }] });
     const off = [...sequence([], issued).slice(0, 2), other]; // solo hay una lectura, de otra reserva
     expect(normalizer.applyTicketsClass(off, sequence(issued, issued)).failure?.field).toContain('no hay una lectura posterior');
   });
@@ -266,5 +268,148 @@ describe('T21c exclusión de clase del campo tickets de POST /flights/v1/booking
     const on = [...sequence(issued, issued), ...sequence(issued, issued, 'otra prueba')];
     const result = normalizer.applyTicketsClass(off, on);
     expect(result.cases).toEqual([expect.objectContaining({ test: 'otra prueba', ordinal: 2 })]);
+  });
+});
+
+describe('audit-62 H3a-H3d: los cuatro casos sintéticos del auditor deben detectarse', () => {
+  it('H3a: en items[].message (y en otro campo) `Terminal 1` contra `Terminal 2` es diferencia en ambos listados paginados; en alerts[].message no', () => {
+    for (const path of ['/api/v2/vuelos/operaciones/vuelos', '/api/admin/v1/flights']) {
+      const page = (message: string) => at(path, { items: [{ code: 'A', message }] });
+      expect(compare(page('Terminal 1'), page('Terminal 2'))).toBeDefined();
+      const other = (note: string) => at(path, { items: [{ code: 'A', gate: { note } }] });
+      expect(compare(other('Puerta 1'), other('Puerta 2'))).toBeDefined();
+      const alert = (message: string) => at(path, { items: [{ code: 'A', alerts: [{ message }] }] });
+      expect(compare(alert('Quedan 1 asientos.'), alert('Quedan 2 asientos.'))).toBeUndefined();
+    }
+  });
+
+  it('H3b: un boleto ISSUED de OTRA reserva en la lectura no cumple la verificación compensatoria (ambos modos)', () => {
+    const row = (order: number, method: string, path: string, status: number, body: unknown): Response => ({ suite: 's.spec.ts', test: 'compra', order, method, path, status, headers: {}, body });
+    const sequence = (posted: unknown[], read: unknown): Response[] => [
+      row(1, 'POST', '/flights/v1/bookings', 201, { bookingId: 'b1', tickets: posted }),
+      row(2, 'GET', '/flights/v1/bookings/{bookingId}', 200, read)
+    ];
+    const own = [{ bookingId: 'b1', status: 'ISSUED' }]; const foreign = [{ bookingId: 'b2', status: 'ISSUED' }];
+    expect(normalizer.applyTicketsClass(sequence([], { bookingId: 'b1', tickets: own }), sequence(own, { bookingId: 'b1', tickets: own })).failure).toBeUndefined();
+    const failure = normalizer.applyTicketsClass(sequence([], { bookingId: 'b1', tickets: foreign }), sequence(own, { bookingId: 'b1', tickets: foreign })).failure;
+    expect(failure?.field).toContain('no trae un boleto ISSUED de la reserva');
+    expect(normalizer.applyTicketsClass(sequence([], { bookingId: 'b1', tickets: own }), sequence(own, { bookingId: 'b1', tickets: foreign })).failure?.field).toContain('encendida');
+    // lectura de los boletos de la reserva (`.../tickets`): el bookingId del boleto manda; sin él, el de la lectura
+    const tickets = (list: unknown[], bookingId?: string) => row(2, 'GET', '/flights/v1/bookings/{bookingId}/tickets', 200, { ...(bookingId ? { bookingId } : {}), tickets: list });
+    const post = row(1, 'POST', '/flights/v1/bookings', 201, { bookingId: 'b1', tickets: [] });
+    expect(normalizer.applyTicketsClass([post, tickets(foreign)], [{ ...post, body: { bookingId: 'b1', tickets: own } }, tickets(foreign)]).failure).toBeDefined();
+    expect(normalizer.applyTicketsClass([post, tickets([{ status: 'ISSUED' }], 'b1')], [{ ...post, body: { bookingId: 'b1', tickets: own } }, tickets([{ status: 'ISSUED' }], 'b1')]).failure).toBeUndefined();
+  });
+
+  it('H3c: `...Z.invalid` distintos son diferencia; una fecha válida completa sigue tolerándose', () => {
+    const value = (at: string) => make({ at });
+    expect(compare(value('2026-12-01T12:00:00Z.invalid'), value('2026-12-01T13:00:00Z.invalid'))).toBeDefined();
+    expect(compare(value('2026-12-01T12:00:00Z.invalid'), value('2026-12-01T12:00:00Z.invalid'))).toBeUndefined();
+    expect(compare(value('salida 2026-12-01T12:00:00Z'), value('salida 2026-12-01T13:00:00Z'))).toBeDefined(); // dentro de un texto, no se enmascara
+    expect(compare(value('2026-12-01T12:00:00Z'), value('2026-12-01T13:00:00Z'))).toBeUndefined();
+  });
+
+  it('H3d: en GET /api/v2/vuelos/operaciones/vuelos, [FP1234, FP1234] contra [FP1234, FP5678] es diferencia; otros números se toleran', () => {
+    const flights = (...numbers: string[]) => at('/api/v2/vuelos/operaciones/vuelos', { items: numbers.map((flightNumber) => ({ flightNumber })) });
+    expect(compare(flights('FP1234', 'FP1234'), flights('FP1234', 'FP5678'))).toBeDefined();
+    expect(compare(flights('FP1234', 'FP5678'), flights('FP1234', 'FP1234'))).toBeDefined();
+    expect(compare(flights('FP1111', 'FP2222'), flights('FP3333', 'FP4444'))).toBeUndefined(); // otros números sorteados con la misma relación
+    expect(compare(flights('FP1111', 'FP2222'), flights('FP3333', 'XX4444'))).toBeDefined();
+    const admin = (...numbers: string[]) => at('/api/admin/v1/flights', { items: numbers.map((flightNumber) => ({ flightNumber })) });
+    expect(compare(admin('FP1234', 'FP1234'), admin('FP1234', 'FP5678'))).toBeDefined();
+  });
+});
+
+describe('alcance de las reglas: cada regla o excepción NO aplica fuera de su endpoint o campo documentado', () => {
+  const body = (value: unknown, path = '/api/v2/otro', method = 'GET') => make(value, { path, method, status: 200 });
+  const differs = (a: unknown, b: unknown, path?: string, method?: string) => expect(compare(body(a, path, method), body(b, path, method))).toBeDefined();
+  const tolerated = (a: unknown, b: unknown, path?: string, method?: string) => expect(compare(body(a, path, method), body(b, path, method))).toBeUndefined();
+
+  it('cabeceras: R-H1, R-H2, R-H3 y R-H5 solo en sus cabeceras', () => {
+    const header = (name: string, a: string, b: string) => expect(compare(withHeader(make({ a: 1 }), name, a), withHeader(make({ a: 1 }), name, b))?.field).toBe(`cabecera ${name}`);
+    header('x-date', 'Mon, 01 Dec 2026 10:00:00 GMT', 'Mon, 01 Dec 2026 10:00:09 GMT'); // R-H1 solo `date`
+    header('x-etag', 'W/"1-a"', 'W/"1-b"'); // R-H2 solo `etag`
+    header('x-other-id', U(1), U(2)); // R-H3 solo X-Correlation-Id y X-Request-Id
+    header('content-location', `/a/${U(1)}`, `/a/${U(2)}`); // R-H5 solo `location`
+    header('x-correlation-id', 'corr-a', 'corr-b'); // R-H3 solo el UUID, no el resto del valor
+  });
+  it('R-B2: un identificador generado solo se enmascara en sus campos', () => {
+    tolerated({ pnr: 'ABC123' }, { pnr: 'XYZ789' });
+    differs({ reference: 'ABC123' }, { reference: 'XYZ789' });
+    differs({ pnr: 1 }, { pnr: 2 }); // solo cadenas
+  });
+  it('R-B3: solo un valor que ES una fecha completa; en un texto, con prefijo o sufijo, o inválida, no', () => {
+    tolerated({ at: '2026-12-01T12:00:00Z' }, { at: '2026-12-01T13:30:00Z' });
+    differs({ at: 'hasta 2026-12-01T12:00:00Z' }, { at: 'hasta 2026-12-01T13:30:00Z' });
+    differs({ at: '2026-12-01T12:00:00Z.invalid' }, { at: '2026-12-01T13:00:00Z.invalid' });
+    differs({ at: '2026-13-01T12:00:00Z' }, { at: '2026-13-01T13:00:00Z' });
+  });
+  it('R-B4: ttl solo como número y solo en sus campos', () => {
+    tolerated({ ttl: 100 }, { ttl: 900 });
+    differs({ duration: 100 }, { duration: 900 });
+    differs({ ttl: '100' }, { ttl: '900' });
+  });
+  it('R-B5: solo `evt-vue-<n>`', () => {
+    tolerated({ id: 'evt-vue-1' }, { id: 'evt-vue-9' });
+    differs({ id: 'evt-other-1' }, { id: 'evt-other-9' });
+  });
+  it('R-B6: FPnnnn solo se renombra (nunca es constante) fuera de POST /api/v2/vuelos/bookings → flightNumber, en cualquier versión de la API', () => {
+    const segments = (first: string, second: string) => ({ itineraries: [{ segments: [{ flightNumber: first }, { flightNumber: second }] }] });
+    for (const [path, method] of [['/api/v2/vuelos/bookings/{bookingId}', 'GET'], ['/api/v2/vuelos/bookings', 'GET'], ['/flights/v1/bookings', 'POST'], ['/flights/v1/search', 'POST'], ['/api/v2/vuelos/operaciones/vuelos', 'GET']]) {
+      differs(segments('FP1111', 'FP1111'), segments('FP1111', 'FP2222'), path, method);
+    }
+    tolerated(segments('FP1111', 'FP1111'), segments('FP1111', 'FP2222'), '/api/v2/vuelos/bookings', 'POST'); // la excepción documentada
+  });
+  it('R-B6 (campos sorteados): constantes solo en sus campos', () => {
+    tolerated({ origin: 'ABC' }, { origin: 'XYZ' });
+    differs({ note: 'ABC' }, { note: 'XYZ' });
+  });
+  it('R-B7: solo `seatNumber`', () => { tolerated({ seatNumber: '1A' }, { seatNumber: '1B' }); differs({ seat: '1A' }, { seat: '1B' }); });
+  it('R-B8: solo esos campos y solo si son numéricos', () => { tolerated({ uptime_seconds: 1 }, { uptime_seconds: 99 }); differs({ count: 1 }, { count: 99 }); differs({ uptime_seconds: '1' }, { uptime_seconds: '99' }); });
+  it('R-B9: el material de la llave solo en el JWKS', () => {
+    tolerated({ keys: [{ kid: 'a', n: 'x' }] }, { keys: [{ kid: 'b', n: 'y' }] }, '/api/v2/.well-known/jwks.json');
+    differs({ keys: [{ kid: 'a', n: 'x' }] }, { keys: [{ kid: 'b', n: 'y' }] }, '/api/v2/otro');
+    differs({ keys: [{ kid: 'a', e: 'AQAB' }] }, { keys: [{ kid: 'a', e: 'AQAC' }] }, '/api/v2/.well-known/jwks.json'); // otro campo del mismo endpoint
+  });
+  it('R-O1: el orden solo se ignora en las listas de su endpoint; otra clave o endpoint, no', () => {
+    tolerated({ fares: ['a', 'b'] }, { fares: ['b', 'a'] }, '/flights/v1/admin/fares');
+    differs({ other: ['a', 'b'] }, { other: ['b', 'a'] }, '/flights/v1/admin/fares'); // otra clave del mismo endpoint
+    differs({ fares: ['a', 'b'] }, { fares: ['b', 'a'] }, '/flights/v1/admin/fares', 'POST'); // otro método
+    differs({ fares: ['a', 'b'] }, { fares: ['b', 'a'] }, '/api/v2/otro');
+  });
+  it('R-O2: números por tipo solo dentro de `items` de los dos listados; en R-O1 de otros endpoints y en otro lugar, no', () => {
+    tolerated({ items: [{ n: 1 }] }, { items: [{ n: 2 }] }, '/api/admin/v1/flights');
+    differs({ total: 1, items: [] }, { total: 2, items: [] }, '/api/admin/v1/flights'); // fuera de items
+    differs({ passengers: [{ age: 1 }] }, { passengers: [{ age: 2 }] }, '/api/v2/vuelos/bookings', 'POST'); // R-O1 sin R-O2
+    differs({ items: [{ n: 1 }] }, { items: [{ n: 2 }] }, '/api/v2/otro');
+  });
+  it('X-2: solo el campo tickets de POST /flights/v1/bookings (ya cubierto arriba); un campo distinto de la misma respuesta no se excluye', () => {
+    const post = (extra: Record<string, unknown>) => ({ suite: 's', test: 't', order: 1, method: 'POST', path: '/flights/v1/bookings', status: 201, headers: {}, body: { bookingId: 'b1', tickets: [], ...extra } });
+    expect(compare(normalizer.stripTickets(post({ grandTotal: 1 })), normalizer.stripTickets(post({ grandTotal: 2 })))?.field).toBe('cuerpo.grandTotal');
+  });
+
+  it('el alcance de cada regla en el código coincide con la tabla del ADR-F12d1-06', () => {
+    const adr = readFileSync(join(__dirname, '..', '..', 'docs', 'dev', 'adr', 'ADR-F12d1-06-paridad-real-de-respuestas.md'), 'utf8').split('\n');
+    const tokens = (rule: string, contains: string): string[] => {
+      const rows = adr.filter((line) => line.startsWith(`| ${rule} |`) && line.includes(contains));
+      expect(rows).toHaveLength(1);
+      return [...rows[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    };
+    const norm = (names: string[]) => [...new Set(names.map((name) => name.replace(/_/g, '').toLowerCase()))].sort();
+    const scopes = normalizer.RULE_SCOPES as unknown as Record<string, string[]>;
+    expect(norm(tokens('R-B2', '`pnr`'))).toEqual(norm(scopes['R-B2']));
+    expect(norm(tokens('R-B4', '`ttl`'))).toEqual(norm(scopes['R-B4']));
+    expect(norm(tokens('R-B6', '`origin`'))).toEqual(norm(scopes['R-B6']));
+    expect(norm(tokens('R-B7', '`seatNumber`'))).toEqual(norm(scopes['R-B7']));
+    expect(norm(tokens('R-B8', '`uptime_seconds`'))).toEqual(norm(scopes['R-B8']));
+    const jwks = normalizer.RULE_SCOPES['R-B9'];
+    expect(tokens('R-B9', 'jwks').sort()).toEqual([...jwks.endpoints, ...jwks.fields].sort());
+    const headerRows: Record<string, string[]> = {};
+    for (const { id, name } of normalizer.RULE_SCOPES.headers) headerRows[id] = [...(headerRows[id] ?? []), name];
+    expect(tokens('R-H1', 'valor').map((name) => name.toLowerCase())).toEqual(headerRows['R-H1']);
+    expect(tokens('R-H2', 'valor').map((name) => name.toLowerCase())).toEqual(headerRows['R-H2']);
+    expect(tokens('R-H3', 'UUID').map((name) => name.toLowerCase())).toEqual(headerRows['R-H3']);
+    expect(tokens('R-H5', 'UUID').map((name) => name.toLowerCase())).toEqual(headerRows['R-H5']);
+    for (const id of normalizer.RULES) expect(adr.some((line) => line.startsWith(`| ${id} |`))).toBe(true);
   });
 });

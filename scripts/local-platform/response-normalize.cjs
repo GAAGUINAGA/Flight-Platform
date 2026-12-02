@@ -10,7 +10,8 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const CLIENT_PREFIX = /\bt-[0-9a-f]{8}-[0-9a-f]{3,4}\b/g;
 const FLIGHT_NUMBER = /\bFP\d{4}\b/g;
 const EVENT_SEQ = /\bevt-vue-\d+\b/g;
-const ISO_DATETIME = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?\b/g;
+// Anclada (audit-62 H3c): solo se enmascara si TODO el valor es una fecha-hora ISO 8601; un prefijo válido dentro de un texto más largo no cuenta.
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/;
 
 // R-B2: campos con identificadores que el servidor genera al crear (no son UUID); se renombran por orden.
 const GENERATED_ID_FIELDS = new Set(['pnr', 'bookingId', 'booking_id', 'holdId', 'hold_id', 'quoteId', 'quote_id', 'ticketNumber', 'ticket_number', 'eTicketNumber', 'couponNumber', 'confirmationCode', 'refundId', 'owner', 'nextCursor', 'cursor']);
@@ -36,7 +37,7 @@ function hit(stats, id) { stats.set(id, (stats.get(id) ?? 0) + 1); }
 /** Renombrador por orden de primera aparición; se reinicia en cada suite. */
 function createRenamer() {
   const seen = new Map();
-  return { constant: false, reset: () => seen.clear(), name(kind, value) { if (this.constant) return `<${kind}>`; const key = `${kind}:${value}`; if (!seen.has(key)) seen.set(key, seen.size + 1); return `<${kind}#${seen.get(key)}>`; } };
+  return { constant: false, flightsOrdered: false, local: new Map(), reset: () => seen.clear(), name(kind, value) { if (this.constant && kind === 'flight' && this.flightsOrdered) { if (!this.local.has(value)) this.local.set(value, this.local.size + 1); return `<flight#${this.local.get(value)}>`; } if (this.constant) return `<${kind}>`; const key = `${kind}:${value}`; if (!seen.has(key)) seen.set(key, seen.size + 1); return `<${kind}#${seen.get(key)}>`; } };
 }
 
 // R-B6 (excepción acotada, ADR-F12d1-06): en `POST /api/v2/vuelos/bookings`, campo `flightNumber`, la prueba web-channel a veces reutiliza un vuelo
@@ -62,7 +63,7 @@ function maskText(text, ctx) {
   result = result.replace(FLIGHT_NUMBER, (m) => { hit(ctx.stats, 'R-B6'); return ctx.flightConstant ? '<flight>' : ctx.renamer.name('flight', m); });
   // R-B3: `<datetime>` SIN número y solo si es una fecha ISO 8601 válida (un valor que no lo es queda literal y la diferencia se ve). Las horas no se
   // numeran: el sorteo de minutos de las suites hace que una hora coincida por azar con otra ya vista (#521 frente a #256) y desfasaba la numeración.
-  result = result.replace(ISO_DATETIME, (m) => { if (!validDate(m)) return m; hit(ctx.stats, 'R-B3'); return '<datetime>'; });
+  if (ISO_DATETIME.test(result) && validDate(result)) { hit(ctx.stats, 'R-B3'); return '<datetime>'; }
   return result;
 }
 
@@ -89,22 +90,30 @@ const CONSTANT_FIELDS = new Set(['seatNumber']);
 // R-B8: tiempo de actividad del proceso (depende del reloj).
 const CONSTANT_NUMBER_FIELDS = new Set(['uptime_seconds', 'latencia_ms', 'latency_ms', 'latencyMs']);
 
-function normalizeBody(value, ctx, key = '') {
+function normalizeBody(value, ctx, key = '', parent = '') {
   const unordered = ctx.endpoint ? UNORDERED_ARRAYS.get(ctx.endpoint) : undefined;
   if (Array.isArray(value) && unordered?.keys.has(key) && !ctx.renamer.constant) {
     hit(ctx.stats, 'R-O1'); ctx.renamer.constant = true; ctx.maskNumbers = unordered.numbers;
-    const items = value.map((item) => normalizeBody(item, ctx, key)).map((item) => [JSON.stringify(item), item]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map((pair) => pair[1]);
-    ctx.renamer.constant = false; ctx.maskNumbers = false; return items;
+    // Pasada 1 (clave de orden): IDs y números de vuelo constantes, estadísticas descartadas. Pasada 2: los elementos YA ordenados se normalizan con los
+    // números de vuelo renombrados por orden (audit-62 H3d): [FP1234, FP1234] y [FP1234, FP5678] dan nombres distintos; solo FLIGHT_CONSTANT_FIELDS es constante.
+    const scratch = { ...ctx, stats: createStats() };
+    const ordered = value.map((item) => [JSON.stringify(normalizeBody(item, scratch, key, parent)), item]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map((pair) => pair[1]);
+    // La numeración es LOCAL a la lista (reinicia en cada respuesta): en estos listados cae en cada página un conjunto distinto de vuelos, así que un
+    // número global por aparición en la suite desfasaría (medido: <flight#161> ↔ <flight#17>); lo que se compara es la relación dentro de la lista.
+    ctx.renamer.local = new Map(); ctx.renamer.flightsOrdered = true;
+    const items = ordered.map((item) => normalizeBody(item, ctx, key, parent));
+    ctx.renamer.flightsOrdered = false; ctx.renamer.constant = false; ctx.maskNumbers = false; return items;
   }
   if (typeof value === 'number' && ctx.maskNumbers) { hit(ctx.stats, 'R-O2'); return '<number>'; }
   if (typeof value === 'number' && CONSTANT_NUMBER_FIELDS.has(key)) { hit(ctx.stats, 'R-B8'); return `<${key}>`; }
-  if (Array.isArray(value)) return value.map((item) => normalizeBody(item, ctx, key));
+  if (Array.isArray(value)) return value.map((item) => normalizeBody(item, ctx, key, parent));
   if (typeof value === 'string' && ctx.endpoint && KEY_MATERIAL_FIELDS.get(ctx.endpoint)?.has(key)) { hit(ctx.stats, 'R-B9'); return '<key-material>'; }
   if (typeof value === 'string' && CONSTANT_FIELDS.has(key)) { hit(ctx.stats, 'R-B7'); return `<${key}>`; }
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, normalizeBody(inner, ctx, name)]));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, normalizeBody(inner, ctx, name, key)]));
   if (typeof value === 'string' && ctx.endpoint && FLIGHT_CONSTANT_FIELDS.some((item) => item.endpoint === ctx.endpoint && item.field === key)) return maskText(value, { ...ctx, flightConstant: true });
-  // R-O2 (alertas): `alerts[].message` lleva el conteo de asientos de ESE vuelo («Quedan 2 asientos…»), que cambia con el vuelo que cae en la página.
-  if (typeof value === 'string' && ctx.maskNumbers && key === 'message') { hit(ctx.stats, 'R-O2'); return maskText(value, ctx).replace(/\d+/g, '<number>'); }
+  // R-O2 (alertas): SOLO `alerts[].message` dentro de `items` (audit-62 H3a: `items[].message` u otro campo se comparan literales). Lleva el conteo de
+  // asientos de ESE vuelo («Quedan 2 asientos…»), que cambia con el vuelo que cae en la página.
+  if (typeof value === 'string' && ctx.maskNumbers && key === 'message' && parent === 'alerts') { hit(ctx.stats, 'R-O2'); return maskText(value, ctx).replace(/\d+/g, '<number>'); }
   if (typeof value === 'string') {
     if (GENERATED_ID_FIELDS.has(key)) { hit(ctx.stats, 'R-B2'); return ctx.renamer.name(key, value); }
     // Constante (sin numerar): el sorteo repite valores de un conjunto pequeño y la numeración depende de cuántos sorteos hubo antes.
@@ -215,9 +224,10 @@ function issuedAfter(responses, index) {
     if (read.suite !== target.suite || read.test !== target.test) break;
     if (read.method !== 'GET' || read.status !== 200 || !BOOKING_READS.has(read.path) || !read.body) continue;
     const tickets = Array.isArray(read.body.tickets) ? read.body.tickets : [];
-    const same = read.path.endsWith('/tickets') ? tickets.length > 0 && tickets.every((ticket) => ticket.bookingId === undefined || ticket.bookingId === bookingId) : read.body.bookingId === bookingId;
-    if (!same) continue; // lectura ajena (404, ya descartada por el estado) o de otra reserva
-    return tickets.some((ticket) => ticket.status === 'ISSUED') ? undefined : `la lectura #${read.order} (${read.method} ${read.path}) no trae un boleto ISSUED de la reserva`;
+    // El boleto es de ESTA reserva si su bookingId (o, sin él, el de la lectura) es el de la reserva del POST, comparado antes de enmascarar (audit-62 H3b).
+    const own = tickets.filter((ticket) => (ticket.bookingId ?? read.body.bookingId) === bookingId);
+    if (read.body.bookingId !== bookingId && own.length === 0) continue; // lectura ajena (404, ya descartada por el estado) o de otra reserva
+    return own.some((ticket) => ticket.status === 'ISSUED') ? undefined : `la lectura #${read.order} (${read.method} ${read.path}) no trae un boleto ISSUED de la reserva`;
   }
   return 'no hay una lectura posterior de la reserva (GET de la reserva o de sus boletos) capturada en la misma prueba';
 }
@@ -246,5 +256,12 @@ function applyTicketsClass(off, on) {
   return { strip, cases, checked };
 }
 
+// Alcance (campos y endpoints) de cada regla del cuerpo y de cabeceras, para que response-normalize.spec.ts lo compare con las tablas del ADR-06.
+const RULE_SCOPES = {
+  'R-B2': [...GENERATED_ID_FIELDS], 'R-B4': [...TTL_FIELDS], 'R-B6': [...RANDOM_FIXTURE_FIELDS], 'R-B7': [...CONSTANT_FIELDS], 'R-B8': [...CONSTANT_NUMBER_FIELDS],
+  'R-B9': { endpoints: [...KEY_MATERIAL_FIELDS.keys()], fields: [...KEY_MATERIAL_FIELDS.values()].flatMap((set) => [...set]) },
+  headers: HEADER_VALUE_RULES.map((rule) => ({ id: rule.id, name: rule.name }))
+};
+
 module.exports = {
-  applyTicketsClass, stripTickets, TICKETS_CLASS, normalizeResponse, compareResponses, forbiddenHeaders, firstDifference, createStats, createRenamer, UNORDERED_LISTS, RULES: ['R-H1', 'R-H2', 'R-H3', 'R-H5', 'R-B1', 'R-B2', 'R-B3', 'R-B4', 'R-B5', 'R-B6', 'R-B7', 'R-B8', 'R-B9', 'R-O1', 'R-O2'], FLIGHT_CONSTANT_FIELDS };
+  RULE_SCOPES, applyTicketsClass, stripTickets, TICKETS_CLASS, normalizeResponse, compareResponses, forbiddenHeaders, firstDifference, createStats, createRenamer, UNORDERED_LISTS, RULES: ['R-H1', 'R-H2', 'R-H3', 'R-H5', 'R-B1', 'R-B2', 'R-B3', 'R-B4', 'R-B5', 'R-B6', 'R-B7', 'R-B8', 'R-B9', 'R-O1', 'R-O2'], FLIGHT_CONSTANT_FIELDS };

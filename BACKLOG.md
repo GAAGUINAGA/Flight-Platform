@@ -222,6 +222,8 @@
 - **[DECIDIDO 2026-11-22 · B-134 · decisión 10: el mecanismo se CONSERVA como interruptor de emergencia; documentado en `docs/dev/guia-operacion.md`.]** El mecanismo `HIDDEN_CABINS` sigue en el código del Gateway (`config.ts`, `hold.controller.ts`, `shopping.controller.ts`, `hidden-cabins.spec.ts`); la variable está borrada en Render.
 - (B-135) hold-concurrency-inventory-real.spec.ts de Pricing: 1 de 2 falla con OFFER_NO_LONGER_AVAILABLE en la base local desde el 15-11-2026, también sobre main (8df8d27). Sospecha: datos locales acumulados (vuelos sin cupo tras las pruebas de la noche). No es regresión de F12c-4b/4c. Revisar junto con PST-03/04 de rsv-12-real.
 
+- `npm run build` de la raíz depende del orden de los workspaces: en un clon limpio, `format` compila antes que `shared` y falla con TS2307 (`packages/format/src/airports.ts:2`) si `shared` no está compilado. Fijar el orden o la dependencia de build (audit-62, observación).
+
 ## Lecciones
 - (B-136, lección) (F12c-4, 16-11-2026) una rama construida ENCIMA de otra que entra a main con --squash no se fusiona con otro --squash (genera conflictos con los mismos cambios por dos caminos): se toma su árbol aprobado (git checkout <rama> -- .) y se comprueba que la diferencia con la rama quede vacía.
 - (B-137, lección) (F12c-4, 16-11-2026) ninguna prueba compraba en BUSINESS con asiento; el e2e, la suite real y las pruebas de humo posteriores al despliegue deben cubrir cada cabina vendible.
