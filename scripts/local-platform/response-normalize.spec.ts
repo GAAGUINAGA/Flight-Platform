@@ -74,6 +74,24 @@ describe('TEL-I4 comparador de paridad: lo que se tolera y lo que no, regla por 
     expect(compare(make({ createdAt: '2026-12-01T10:00:00.000Z' }), make({ createdAt: '2026-12-01T10:00:09.123Z' }))).toBeUndefined();
     expect(compare(make({ createdAt: '2026-12-01T10:00:00.000Z' }), make({ createdAt: 'ayer' }))?.field).toBe('cuerpo.createdAt');
   });
+  it('R-B3 sin numeración: dos horas que coinciden por azar en respuestas distintas no son diferencia; las relaciones de IDs sí se conservan', () => {
+    const stats = normalizer.createStats(); const off = { stats, renamer: normalizer.createRenamer() }; const on = { stats, renamer: normalizer.createRenamer() };
+    const at = (value: string, order: number) => make({ departure: { at: value } }, { order });
+    // #256: 14:00 en ambos; #521: apagada 14:49, encendida 14:00 (coincide con una ya vista): antes desfasaba la numeración
+    expect(normalizer.compareResponses(at('2026-12-08T14:00:00.000Z', 1), at('2026-12-08T14:00:00.000Z', 1), off, on)).toBeUndefined();
+    expect(normalizer.compareResponses(at('2026-12-08T14:49:00.000Z', 2), at('2026-12-08T14:00:00.000Z', 2), off, on)).toBeUndefined();
+    const id = (value: string, order: number) => make({ holdId: value }, { order });
+    expect(normalizer.compareResponses(id(U(1), 3), id(U(1), 3), off, on)).toBeUndefined();
+    expect(normalizer.compareResponses(id(U(1), 4), id(U(2), 4), off, on)?.field).toBe('cuerpo.holdId'); // un ID que cambia de relación se detecta
+  });
+  it('R-B3: un campo de fecha con un valor que no es fecha, o faltante, o extra, sí es diferencia', () => {
+    expect(compare(make({ at: '2026-12-08T14:00:00.000Z' }), make({ at: '2026-13-45T14:00:00.000Z' }))?.field).toBe('cuerpo.at'); // mes 13: no es fecha válida
+    expect(compare(make({ at: '2026-13-45T14:00:00.000Z' }), make({ at: '2026-13-46T14:00:00.000Z' }))?.field).toBe('cuerpo.at'); // inválidas: literales
+    expect(compare(make({ at: '2026-02-31T10:00:00.000Z' }), make({ at: '2026-03-03T10:00:00.000Z' }))?.field).toBe('cuerpo.at'); // 31 de febrero
+    expect(compare(make({ at: '2026-12-08T14:00:00.000Z' }), make({}))?.field).toBe('cuerpo.at'); // faltante
+    expect(compare(make({}), make({ at: '2026-12-08T14:00:00.000Z' }))?.field).toBe('cuerpo.at'); // extra
+    expect(compare(make({ at: '2026-12-08T14:00:00.000Z' }), make({ at: null }))?.field).toBe('cuerpo.at');
+  });
   it('R-B4 ttl: otra cuenta regresiva se tolera; cambiar su tipo no', () => {
     expect(compare(make({ ttl: 100 }), make({ ttl: 97 }))).toBeUndefined();
     expect(compare(make({ ttl: 100 }), make({ ttl: '97' }))?.field).toBe('cuerpo.ttl');

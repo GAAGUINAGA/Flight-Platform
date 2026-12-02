@@ -44,6 +44,15 @@ function createRenamer() {
 // es constante; en cualquier otro endpoint o campo un número de vuelo distinto SÍ es diferencia. Debe coincidir con la tabla R-B6 del ADR.
 const FLIGHT_CONSTANT_FIELDS = [{ endpoint: 'POST /api/v2/vuelos/bookings', field: 'flightNumber' }];
 
+/** Fecha ISO 8601 con calendario válido (mes 1-12, día del mes, hora 0-23…); `Date.parse` rechaza las que no lo son. */
+function validDate(text) {
+  const value = Date.parse(text);
+  if (Number.isNaN(value)) return false;
+  const [year, month, day] = text.slice(0, 10).split('-').map(Number);
+  const check = new Date(Date.UTC(year, month - 1, day)); // 2026-02-31 → 2026-03-03: `Date.parse` lo acepta en algunos motores, aquí no
+  return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day;
+}
+
 function maskText(text, ctx) {
   let result = text;
   result = result.replace(UUID, (m) => { hit(ctx.stats, 'R-B1'); return ctx.renamer.name('uuid', m.toLowerCase()); });
@@ -51,7 +60,9 @@ function maskText(text, ctx) {
   result = result.replace(EVENT_SEQ, (m) => { hit(ctx.stats, 'R-B5'); return ctx.renamer.name('event', m); });
   // R-B6: los números de vuelo los sortean las suites: se renombran por orden (conservan relaciones). Solo en FLIGHT_CONSTANT_FIELDS son constantes.
   result = result.replace(FLIGHT_NUMBER, (m) => { hit(ctx.stats, 'R-B6'); return ctx.flightConstant ? '<flight>' : ctx.renamer.name('flight', m); });
-  result = result.replace(ISO_DATETIME, (m) => { hit(ctx.stats, 'R-B3'); return ctx.renamer.name('datetime', m); });
+  // R-B3: `<datetime>` SIN número y solo si es una fecha ISO 8601 válida (un valor que no lo es queda literal y la diferencia se ve). Las horas no se
+  // numeran: el sorteo de minutos de las suites hace que una hora coincida por azar con otra ya vista (#521 frente a #256) y desfasaba la numeración.
+  result = result.replace(ISO_DATETIME, (m) => { if (!validDate(m)) return m; hit(ctx.stats, 'R-B3'); return '<datetime>'; });
   return result;
 }
 
