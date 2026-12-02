@@ -18,11 +18,8 @@ const GENERATED_ID_FIELDS = new Set(['pnr', 'bookingId', 'booking_id', 'holdId',
 const TTL_FIELDS = new Set(['ttl', 'ttlSeconds', 'ttl_seconds', 'expiresIn', 'expires_in', 'remainingSeconds', 'remaining_seconds', 'secondsRemaining']);
 // R-B6: códigos que las suites sortean (rutas aleatorias `randomRoute`, matrículas `T<uuid>`).
 const RANDOM_FIXTURE_FIELDS = new Set(['origin', 'destination', 'departureIata', 'arrivalIata', 'iataCode', 'departureIataCode', 'arrivalIataCode', 'aircraft', 'aircraftId', 'aircraftCode']);
-// R-O3: la emisión de tickets no es síncrona con la respuesta de crear la reserva: en la prueba de cancelación (PLT-I5 / E) la lista `tickets`
-// llega vacía o con 1 elemento según la carrera, también apagada contra apagada (medido con --baseline). Solo ese campo de ese endpoint.
 // R-B9: material de la llave RSA que la suite genera en cada corrida (`generateKeyPairSync`); solo el módulo/huella del JWKS, no `kty/alg/use/e`.
 const KEY_MATERIAL_FIELDS = new Map([['GET /api/v2/.well-known/jwks.json', new Set(['n', 'kid', 'x5t', 'x5t#S256'])]]);
-const RACY_FIELDS = new Map([['POST /flights/v1/bookings', new Set(['tickets'])]]);
 
 // R-H1: la fecha HTTP cambia siempre. R-H2: ETag (hash del cuerpo con IDs distintos). R-H3/R-H5: UUID generados en X-Correlation-Id, X-Request-Id y Location.
 const HEADER_VALUE_RULES = [
@@ -42,52 +39,61 @@ function createRenamer() {
   return { constant: false, reset: () => seen.clear(), name(kind, value) { if (this.constant) return `<${kind}>`; const key = `${kind}:${value}`; if (!seen.has(key)) seen.set(key, seen.size + 1); return `<${kind}#${seen.get(key)}>`; } };
 }
 
+// R-B6 (excepción acotada, ADR-F12d1-06): en `POST /api/v2/vuelos/bookings`, campo `flightNumber`, la prueba web-channel a veces reutiliza un vuelo
+// existente en lugar de crear uno nuevo, aun apagada contra apagada (medido con --baseline: <flight#249> ↔ <flight#116>). Solo ahí el número de vuelo
+// es constante; en cualquier otro endpoint o campo un número de vuelo distinto SÍ es diferencia. Debe coincidir con la tabla R-B6 del ADR.
+const FLIGHT_CONSTANT_FIELDS = [{ endpoint: 'POST /api/v2/vuelos/bookings', field: 'flightNumber' }];
+
 function maskText(text, ctx) {
   let result = text;
   result = result.replace(UUID, (m) => { hit(ctx.stats, 'R-B1'); return ctx.renamer.name('uuid', m.toLowerCase()); });
   result = result.replace(CLIENT_PREFIX, (m) => { hit(ctx.stats, 'R-B1'); return ctx.renamer.name('client', m); });
   result = result.replace(EVENT_SEQ, (m) => { hit(ctx.stats, 'R-B5'); return ctx.renamer.name('event', m); });
-  result = result.replace(FLIGHT_NUMBER, (m) => { hit(ctx.stats, 'R-B6'); return ctx.renamer.name('flight', m); });
+  // R-B6: los números de vuelo los sortean las suites: se renombran por orden (conservan relaciones). Solo en FLIGHT_CONSTANT_FIELDS son constantes.
+  result = result.replace(FLIGHT_NUMBER, (m) => { hit(ctx.stats, 'R-B6'); return ctx.flightConstant ? '<flight>' : ctx.renamer.name('flight', m); });
   result = result.replace(ISO_DATETIME, (m) => { hit(ctx.stats, 'R-B3'); return ctx.renamer.name('datetime', m); });
-  if (ctx.maskNumbers) result = result.replace(/\d+/g, () => { hit(ctx.stats, 'R-O2'); return '<n>'; });
   return result;
 }
 
 // R-O1: listas cuyo ORDEN varía por naturaleza aun sin telemetría (medido con --baseline, apagada contra apagada): desempate por UUID aleatorio
-// en listados por fecha sobre toda la base, y reparto de asientos/pasajeros. Se comparan como multiconjunto (orden canónico) y con tokens sin numerar.
-// R-O2: en esos dos listados paginados el desempate aleatorio cambia QUÉ vuelos caen en cada página; en `items` los números (capacidades y
-// conteos por estado) se enmascaran (`numbers`) y se sigue comparando claves, tipos y cadenas.
-const UNORDERED_ARRAYS = new Map([
-  ['GET /api/admin/v1/flights', { keys: new Set(['items']), numbers: true }],
-  ['GET /api/v2/vuelos/operaciones/vuelos', { keys: new Set(['items']), numbers: true }],
-  ['POST /api/v2/vuelos/bookings', { keys: new Set(['passengers', 'tickets']), numbers: false }],
-  ['POST /api/v2/vuelos/bookings/{bookingId}/date-change', { keys: new Set(['tickets']), numbers: false }],
-  ['POST /flights/v1/bookings/{bookingId}/date-change', { keys: new Set(['tickets']), numbers: false }],
-  ['POST /flights/v1/bookings', { keys: new Set(['passengers', 'tickets']), numbers: false }],
-  ['GET /flights/v1/bookings/{bookingId}', { keys: new Set(['passengers', 'tickets']), numbers: false }],
-  ['GET /flights/v1/bookings/{bookingId}/tickets', { keys: new Set(['tickets']), numbers: false }],
-  ['GET /flights/v1/admin/fares', { keys: new Set(['fares']), numbers: false }],
-  ['GET /api/v2/vuelos/bookings/{bookingId}', { keys: new Set(['passengers', 'tickets']), numbers: false }]
-]);
+// en listados por fecha sobre toda la base, y reparto de asientos/pasajeros. Se comparan como MULTICONJUNTO: se ordenan por su JSON canónico y se
+// comparan uno a uno, SIN alterar sus valores (ni números ni cadenas; solo los IDs generados de R-B1/R-B2/R-B3). La cantidad de elementos y la forma
+// de cada uno se siguen comparando (también `tickets`: un boleto de menos o de más es diferencia). ESTA constante es la única lista de endpoints y
+// debe coincidir con las tablas R-O1 y R-O2 de ADR-F12d1-06 (lo verifica response-normalize.spec.ts).
+// R-O2 (`numbers: true`): en esos dos listados paginados el desempate aleatorio cambia QUÉ vuelos caen en cada página aun apagada contra apagada
+// (medido con --baseline: capacidades 8 ↔ 2). SOLO los valores numéricos de `items` se comparan por tipo; las cadenas se comparan literales.
+const UNORDERED_LISTS = [
+  { endpoint: 'GET /api/admin/v1/flights', keys: ['items'], numbers: true },
+  { endpoint: 'GET /api/v2/vuelos/operaciones/vuelos', keys: ['items'], numbers: true },
+  { endpoint: 'POST /api/v2/vuelos/bookings', keys: ['passengers', 'tickets'] },
+  { endpoint: 'POST /flights/v1/bookings/{bookingId}/date-change', keys: ['tickets'] },
+  { endpoint: 'GET /flights/v1/bookings/{bookingId}', keys: ['passengers', 'tickets'] },
+  { endpoint: 'GET /flights/v1/bookings/{bookingId}/tickets', keys: ['tickets'] },
+  { endpoint: 'GET /flights/v1/admin/fares', keys: ['fares'] },
+  { endpoint: 'GET /api/v2/vuelos/bookings/{bookingId}', keys: ['passengers', 'tickets'] }
+];
+const UNORDERED_ARRAYS = new Map(UNORDERED_LISTS.map((item) => [item.endpoint, { keys: new Set(item.keys), numbers: item.numbers === true }]));
 // R-B7: el asiento concreto lo elige el servidor entre iguales (1A/1B); se compara que exista, no cuál.
 const CONSTANT_FIELDS = new Set(['seatNumber']);
 // R-B8: tiempo de actividad del proceso (depende del reloj).
 const CONSTANT_NUMBER_FIELDS = new Set(['uptime_seconds', 'latencia_ms', 'latency_ms', 'latencyMs']);
 
 function normalizeBody(value, ctx, key = '') {
-  if (ctx.endpoint && RACY_FIELDS.get(ctx.endpoint)?.has(key) && Array.isArray(value)) { hit(ctx.stats, 'R-O3'); return '<racy-list>'; }
   const unordered = ctx.endpoint ? UNORDERED_ARRAYS.get(ctx.endpoint) : undefined;
   if (Array.isArray(value) && unordered?.keys.has(key) && !ctx.renamer.constant) {
     hit(ctx.stats, 'R-O1'); ctx.renamer.constant = true; ctx.maskNumbers = unordered.numbers;
     const items = value.map((item) => normalizeBody(item, ctx, key)).map((item) => [JSON.stringify(item), item]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map((pair) => pair[1]);
     ctx.renamer.constant = false; ctx.maskNumbers = false; return items;
   }
-  if (typeof value === 'number' && ctx.maskNumbers) { hit(ctx.stats, 'R-O2'); return '<n>'; }
+  if (typeof value === 'number' && ctx.maskNumbers) { hit(ctx.stats, 'R-O2'); return '<number>'; }
   if (typeof value === 'number' && CONSTANT_NUMBER_FIELDS.has(key)) { hit(ctx.stats, 'R-B8'); return `<${key}>`; }
   if (Array.isArray(value)) return value.map((item) => normalizeBody(item, ctx, key));
   if (typeof value === 'string' && ctx.endpoint && KEY_MATERIAL_FIELDS.get(ctx.endpoint)?.has(key)) { hit(ctx.stats, 'R-B9'); return '<key-material>'; }
   if (typeof value === 'string' && CONSTANT_FIELDS.has(key)) { hit(ctx.stats, 'R-B7'); return `<${key}>`; }
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, normalizeBody(inner, ctx, name)]));
+  if (typeof value === 'string' && ctx.endpoint && FLIGHT_CONSTANT_FIELDS.some((item) => item.endpoint === ctx.endpoint && item.field === key)) return maskText(value, { ...ctx, flightConstant: true });
+  // R-O2 (alertas): `alerts[].message` lleva el conteo de asientos de ESE vuelo («Quedan 2 asientos…»), que cambia con el vuelo que cae en la página.
+  if (typeof value === 'string' && ctx.maskNumbers && key === 'message') { hit(ctx.stats, 'R-O2'); return maskText(value, ctx).replace(/\d+/g, '<number>'); }
   if (typeof value === 'string') {
     if (GENERATED_ID_FIELDS.has(key)) { hit(ctx.stats, 'R-B2'); return ctx.renamer.name(key, value); }
     // Constante (sin numerar): el sorteo repite valores de un conjunto pequeño y la numeración depende de cuántos sorteos hubo antes.
@@ -110,7 +116,7 @@ function normalizeHeaders(headers, ctx) {
   return result;
 }
 
-/** Normaliza una respuesta capturada. `content-length` se resuelve en la comparación (R-H4), no aquí. */
+/** Normaliza una respuesta capturada. `content-length` no se enmascara: se valida contra el cuerpo crudo en `compareResponses`. */
 function normalizeResponse(response, ctx) {
   return { ...response, headers: normalizeHeaders(response.headers, ctx), body: normalizeBody(response.body, { ...ctx, endpoint: `${response.method} ${response.path}` }) };
 }
@@ -133,9 +139,18 @@ function firstDifference(left, right, path = '') {
   return undefined;
 }
 
+/** `Content-Length` debe ser la longitud en bytes del cuerpo crudo de ESA respuesta (en HEAD, 204 y 304 no aplica). */
+function contentLengthProblem(response) {
+  const declared = response.headers['content-length'];
+  if (declared === undefined || response.method === 'HEAD' || response.status === 204 || response.status === 304) return undefined;
+  if (typeof response.bodyBytes !== 'number') return 'la captura no trae bodyBytes';
+  return String(response.bodyBytes) === String(declared) ? undefined : `content-length ${declared} ≠ ${response.bodyBytes} bytes del cuerpo`;
+}
+
 /**
  * Compara respuesta por respuesta (apagada vs encendida) con un renombrador por lado. Devuelve el PRIMER diff legible o undefined.
- * R-H4: `content-length` solo puede diferir cuando el cuerpo normalizado es igual (el crudo cambió únicamente por un valor enmascarado).
+ * `Content-Length` no se enmascara ni se tolera: en CADA modo debe coincidir con los bytes del cuerpo crudo de esa respuesta, y los cuerpos ya
+ * normalizados se comparan entre modos (audit-61 H3; sustituye a la antigua R-H4).
  */
 function compareResponses(off, on, ctxOff, ctxOn) {
   const where = (field, a, b) => ({ suite: off.suite, test: off.test, order: off.order, request: `${off.method} ${off.path}`, field, off: a, on: b });
@@ -143,14 +158,15 @@ function compareResponses(off, on, ctxOff, ctxOn) {
   if (off.status !== on.status) return where('estado', off.status, on.status);
   const offNames = Object.keys(off.headers).sort(); const onNames = Object.keys(on.headers).sort();
   if (offNames.join('|') !== onNames.join('|')) return where('cabeceras (nombres)', offNames.filter((n) => !onNames.includes(n)).map((n) => `-${n}`).concat(onNames.filter((n) => !offNames.includes(n)).map((n) => `+${n}`)), 'conjunto distinto');
+  const lengthOff = contentLengthProblem(off); const lengthOn = contentLengthProblem(on);
+  if (lengthOff || lengthOn) return where('content-length contra el cuerpo', lengthOff ?? 'ok', lengthOn ?? 'ok');
   const a = normalizeResponse(off, ctxOff); const b = normalizeResponse(on, ctxOn);
   const bodyDiff = firstDifference(a.body, b.body);
   for (const name of offNames) {
     if (name !== 'content-length' && a.headers[name] !== b.headers[name]) return where(`cabecera ${name}`, a.headers[name], b.headers[name]);
   }
   if (bodyDiff) return where(`cuerpo${bodyDiff.path}`, bodyDiff.off, bodyDiff.on);
-  if (a.headers['content-length'] !== b.headers['content-length']) hit(ctxOff.stats, 'R-H4'); // cuerpo normalizado igual: solo cambió un valor enmascarado
   return undefined;
 }
 
-module.exports = { normalizeResponse, compareResponses, forbiddenHeaders, firstDifference, createStats, createRenamer, RULES: ['R-H1', 'R-H2', 'R-H3', 'R-H4', 'R-H5', 'R-B1', 'R-B2', 'R-B3', 'R-B4', 'R-B5', 'R-B6', 'R-B7', 'R-B8', 'R-B9', 'R-O1', 'R-O2', 'R-O3'] };
+module.exports = { normalizeResponse, compareResponses, forbiddenHeaders, firstDifference, createStats, createRenamer, UNORDERED_LISTS, RULES: ['R-H1', 'R-H2', 'R-H3', 'R-H5', 'R-B1', 'R-B2', 'R-B3', 'R-B4', 'R-B5', 'R-B6', 'R-B7', 'R-B8', 'R-B9', 'R-O1', 'R-O2'], FLIGHT_CONSTANT_FIELDS };

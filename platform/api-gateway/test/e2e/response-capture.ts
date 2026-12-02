@@ -5,6 +5,7 @@
 // las 23 suites): suite, prueba, orden, método, ruta plantilla (del OpenAPI), estado, TODAS las cabeceras (nombre y valor) y el cuerpo.
 // Los secretos no se omiten: se sustituyen por su forma (`<bearer>`, `<jwt>`, `<secret>`).
 import process from 'node:process';
+import { Buffer } from 'node:buffer';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { URL } from 'node:url';
@@ -82,7 +83,9 @@ function record(test: StartedTest, res: SupertestResponse): void {
   const line: Record<string, unknown> = {
     // `order` y `test` se fijan al EMPEZAR la petición: las concurrentes terminan en cualquier orden, el orden de salida no es estable.
     kind: 'response', suite: relative(ROOT, state.testPath ?? '').replace(/\\/g, '/'), test: test.__fp?.test ?? state.currentTestName ?? '', order: test.__fp?.order ?? ++order,
-    method: test.method, path: templateFor(url.pathname), query: [...url.searchParams.keys()].sort(), status: res.status, headers, body: redactBody(body)
+    method: test.method, path: templateFor(url.pathname), query: [...url.searchParams.keys()].sort(), status: res.status, headers, body: redactBody(body),
+    // Bytes del cuerpo CRUDO (antes de la redacción): el comparador exige que `content-length` coincida con ellos en cada modo (audit-61 H3).
+    bodyBytes: typeof res.text === 'string' ? Buffer.byteLength(res.text, 'utf8') : Buffer.isBuffer(res.body) ? res.body.length : 0
   };
   // Control negativo (solo pruebas; solo con la telemetría encendida): altera la CAPTURA, no el Gateway. El comparador debe fallar.
   if (process.env.TELEMETRY_TARGET === 'lab' && process.env.FP_PARITY_NEGATIVE_CONTROL) {
