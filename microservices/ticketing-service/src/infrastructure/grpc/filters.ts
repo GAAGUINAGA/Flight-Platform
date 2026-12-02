@@ -24,8 +24,8 @@ export class TicketingLoggingInterceptor implements NestInterceptor {
     const started = Date.now();
     this.log.debug({ rpc, correlationId: ctx?.correlationId, request: context.switchToRpc().getData() }, 'rpc request');
     return next.handle().pipe(tap({
-      next: () => this.log.info({ rpc, correlationId: ctx?.correlationId, ...rpcLogFields(metadata, ctx?.correlationId), ms: Date.now() - started }, 'rpc ok'),
-      error: (error: unknown) => this.log.warn({ rpc, correlationId: ctx?.correlationId, ...rpcLogFields(metadata, ctx?.correlationId, safeGrpcError(error).code), ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error')
+      next: () => this.log.info({ rpc, ...rpcLogFields(metadata, ctx?.correlationId), ms: Date.now() - started }, 'rpc ok'),
+      error: (error: unknown) => this.log.warn({ rpc, ...rpcLogFields(metadata, ctx?.correlationId, safeGrpcError(error).code), ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error')
     }));
   }
 }

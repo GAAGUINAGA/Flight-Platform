@@ -1,7 +1,7 @@
 import { findOperation, domainOf, INGEST_EVENT_OPERATION, isOrchestrated, SERVICES, type CompositeOperation, type RpcOperation } from '../domain/catalog';
 import type { EventOperations } from './event-ports';
 import { resolveDeadlineMs, type DeadlinePolicy } from '../domain/deadline';
-import { errorFromThrown, GRPC, operationError, type OperationError } from '../domain/errors';
+import { errorFromThrown, GRPC, httpStatusFor, operationError, type OperationError } from '../domain/errors';
 import type { CallContext, HealthProbe, OperationLogger, ServiceInvoker } from './ports';
 
 export interface OperationRequest { operation: string; input: Record<string, unknown>; context: CallContext; deadlineMs?: number }
@@ -27,7 +27,8 @@ export class ExecuteOperation {
     this.logger.record({
       operation: request.operation, domain: domainOf(request.operation), outcome: outcome.ok ? 'ok' : 'error',
       grpcCode: outcome.ok ? 0 : outcome.error.grpcCode, catalogCode: outcome.ok ? null : outcome.error.catalogCode,
-      ...(outcome.ok ? {} : { source: outcome.error.source }), latencyMs: this.now() - started, correlationId: request.context.correlationId
+      ...(outcome.ok ? {} : { source: outcome.error.source }), latencyMs: this.now() - started, correlationId: request.context.correlationId,
+      httpStatus: outcome.ok ? 200 : httpStatusFor(outcome.error), ...(request.context.requestId ? { requestId: request.context.requestId } : {})
     });
     return outcome;
   }

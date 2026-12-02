@@ -27,7 +27,7 @@ export class OperationsController {
     const envelope = operationEnvelope.safeParse(body);
     if (!envelope.success) return sendOutcome(res, correlationId, { ok: false, error: operationError('esb', GRPC.INVALID_ARGUMENT) });
     const { ownerId, role, deadlineMs } = headers.data;
-    sendOutcome(res, correlationId, await this.execute.execute({ operation, input: envelope.data.input, context: { correlationId, ownerId, role }, deadlineMs }));
+    sendOutcome(res, correlationId, await this.execute.execute({ operation, input: envelope.data.input, context: { correlationId, ...(header(req, 'x-request-id') ? { requestId: header(req, 'x-request-id') } : {}), ownerId, role }, deadlineMs }));
   }
 
   /** Vivo, sin llave y sin tocar a los servicios. */

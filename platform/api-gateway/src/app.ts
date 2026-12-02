@@ -12,7 +12,7 @@ import { middleware as openApiMiddleware } from 'express-openapi-validator';
 import { Body, Controller, Get, Inject, Module, Post, Req } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, NestFactory, Reflector } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
-import { loggerOptions } from '@flight-platform/shared';
+import { gatewayPinoHttpOptions } from './logging';
 import type { GatewayConfig } from './config';
 import { PrismaClient } from '../generated/prisma-client';
 import { PrismaIdempotencyStore } from './prisma-idempotency';
@@ -107,7 +107,7 @@ export async function createGatewayApp(config: GatewayConfig) {
   ];
   class GatewayModule {}
   const v2Controllers = [V2AuthController, V2HealthController, V2ShoppingController, V2HoldController, V2BookingController, V2PostSaleController, V2WebhooksController, V2EventsController, V2BookingEventsController, V2OperationsController, V2PromotionsController, ...(process.env.NODE_ENV === 'test' ? [(await import('./v2/test-controller')).V2TestController] : [])];
-  Module({ imports: [LoggerModule.forRoot({ pinoHttp: loggerOptions })], controllers: testComponents ? [HealthController, ShoppingController, HoldController, BookingController, PostSaleController, OperationsController, WebhooksController, AdminController, AdminApiController, ...v2Controllers, testComponents.TestController] : [HealthController, ShoppingController, HoldController, BookingController, PostSaleController, OperationsController, WebhooksController, AdminController, AdminApiController, ...v2Controllers], providers })(GatewayModule);
+  Module({ imports: [LoggerModule.forRoot({ pinoHttp: gatewayPinoHttpOptions() })], controllers: testComponents ? [HealthController, ShoppingController, HoldController, BookingController, PostSaleController, OperationsController, WebhooksController, AdminController, AdminApiController, ...v2Controllers, testComponents.TestController] : [HealthController, ShoppingController, HoldController, BookingController, PostSaleController, OperationsController, WebhooksController, AdminController, AdminApiController, ...v2Controllers], providers })(GatewayModule);
   const app = await NestFactory.create(GatewayModule);
   const express = app.getHttpAdapter().getInstance(); express.set('trust proxy', 1);
   express.use(helmet({ hsts: { maxAge: 15552000, includeSubDomains: true } }));

@@ -23,6 +23,6 @@ export class LoggingInterceptor implements NestInterceptor {
   constructor(private readonly log: PinoLogger) {}
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const metadata = context.switchToRpc().getContext(); const request = requestContextFromMetadata(metadata); const rpc = context.getHandler().name; const started = Date.now();
-    return next.handle().pipe(tap({ next: () => this.log.info({ rpc, correlationId: request?.correlationId, ...rpcLogFields(metadata, request?.correlationId), ms: Date.now() - started }, 'rpc ok'), error: (error: unknown) => this.log.warn({ rpc, correlationId: request?.correlationId, ...rpcLogFields(metadata, request?.correlationId, safeGrpcError(error).code), ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error') }));
+    return next.handle().pipe(tap({ next: () => this.log.info({ rpc, ...rpcLogFields(metadata, request?.correlationId), ms: Date.now() - started }, 'rpc ok'), error: (error: unknown) => this.log.warn({ rpc, ...rpcLogFields(metadata, request?.correlationId, safeGrpcError(error).code), ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error') }));
   }
 }

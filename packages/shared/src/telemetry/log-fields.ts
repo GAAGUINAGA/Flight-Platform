@@ -38,7 +38,7 @@ export function contractLogFields(entry: Record<string, unknown>, service: strin
     ['correlation_id', entry.correlationId],
     ['request_id', entry.requestId],
     ['operation', entry.rpc ?? entry.operation],
-    ['status', entry.status ?? res?.statusCode ?? entry.outcome],
+    ['status', entry.status ?? res?.statusCode ?? entry.httpStatus ?? entry.outcome],
     ['latency_ms', entry.ms ?? entry.latencyMs ?? entry.responseTime]
   ], entry);
 }

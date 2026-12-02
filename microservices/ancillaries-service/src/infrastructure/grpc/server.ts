@@ -8,8 +8,9 @@ import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { sendUnaryData, Server, ServerUnaryCall, ServiceError } from '@grpc/grpc-js';
 import { service as healthService } from 'grpc-health-check';
-import pino, { Logger as PinoLogger } from 'pino';
-import { buildRequestContext, InternalKeyInterceptor, loggerOptions, safeGrpcError, validate } from '@flight-platform/shared';
+import { Logger as PinoLogger } from 'pino';
+import { buildRequestContext, InternalKeyInterceptor, safeGrpcError, validate } from '@flight-platform/shared';
+import { createLogger } from './logger';
 import { z } from 'zod';
 import { AncillariesController, AncillariesDeps, ANCILLARIES_DEPS } from './ancillaries.controller';
 import { AncillariesExceptionFilter, LoggingInterceptor } from './filters';
@@ -49,7 +50,7 @@ const addHealth = (server: Server, key: string): void => {
   } });
 };
 
-export const createLogger = (destination?: pino.DestinationStream): PinoLogger => pino({ ...loggerOptions, level: process.env.LOG_LEVEL ?? 'info' }, destination);
+export { createLogger }; // fábrica en ./logger (ADR-F12d1-07)
 export interface AncillariesRuntime { prisma: PrismaClient; pricing?: PricingGateway; }
 const buildDeps = (runtime?: AncillariesRuntime, supplied?: AncillariesDeps): AncillariesDeps => {
   if (supplied) return supplied;
