@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 interface Response { suite: string; test: string; order: number; method: string; path: string; status: number; headers: Record<string, string>; body: unknown; bodyBytes?: number }
+interface Exclusion { id: string; suite: string; test: string; method: string; path: string; ordinal: number; status: number }
 interface Context { stats: Map<string, number>; renamer: { reset(): void } }
 const normalizer = createRequire(join(__dirname, 'x.cjs'))('./response-normalize.cjs') as {
   compareResponses(off: Response, on: Response, ctxOff: Context, ctxOn: Context): { field: string } | undefined;
@@ -14,6 +15,8 @@ const normalizer = createRequire(join(__dirname, 'x.cjs'))('./response-normalize
   createStats(): Map<string, number>; createRenamer(): Context['renamer'];
   UNORDERED_LISTS: Array<{ endpoint: string; keys: string[]; numbers?: boolean }>;
   FLIGHT_CONSTANT_FIELDS: Array<{ endpoint: string; field: string }>;
+  EXCLUSIONS: Exclusion[];
+  applyExclusions(off: Response[], on: Response[], exclusions?: Exclusion[]): { skip?: Set<number>; applied?: Array<{ id: string; ordinal: number }>; failure?: { field: string } };
 };
 
 const U = (n: number): string => `a1b2c3d4-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -186,5 +189,61 @@ describe('TEL-I4 comparador de paridad: lo que se tolera y lo que no, regla por 
     const names = ['traceparent', 'TraceState', 'traceresponse', 'Server-Timing', 'baggage', 'x-fp-traceparent'];
     expect(normalizer.forbiddenHeaders({ headers: Object.fromEntries(names.map((name) => [name, '1'])) })).toHaveLength(names.length);
     expect(normalizer.forbiddenHeaders({ headers: { 'x-correlation-id': '1', etag: 'x' } })).toEqual([]);
+  });
+});
+
+describe('T21b exclusión acotada de la carrera de tickets (respuesta #64) y verificación compensatoria', () => {
+  const SUITE = 's.spec.ts'; const TEST = 'compra';
+  const exclusion: Exclusion = { id: 'X-T', suite: SUITE, test: TEST, method: 'POST', path: '/flights/v1/bookings', ordinal: 2, status: 201 };
+  const row = (order: number, method: string, path: string, status: number, body: unknown, test = TEST): Response => ({ suite: SUITE, test, order, method, path, status, headers: {}, body });
+  /** POST 503, POST 201 (la excluida, ordinal 2), lectura ajena 404 y lectura propia 200 con los boletos indicados. */
+  const sequence = (tickets: Array<{ status: string }> | undefined, test = TEST): Response[] => [
+    row(1, 'POST', '/flights/v1/bookings', 503, {}, test),
+    row(2, 'POST', '/flights/v1/bookings', 201, { bookingId: 'b1', tickets: [] }, test),
+    row(3, 'GET', '/flights/v1/bookings/{bookingId}', 404, {}, test),
+    ...(tickets ? [row(4, 'GET', '/flights/v1/bookings/{bookingId}', 200, { bookingId: 'b1', tickets }, test)] : [])
+  ];
+  const issued = [{ status: 'ISSUED' }];
+  const copy = (items: Response[]): Response[] => items.map((item) => ({ ...item }));
+
+  it('se aplica solo a esa respuesta: la misma ruta en otra prueba y las demás respuestas se comparan normal', () => {
+    const off = [...sequence(issued), ...sequence(issued, 'otra prueba')];
+    const result = normalizer.applyExclusions(off, copy(off), [exclusion]);
+    expect(result.failure).toBeUndefined();
+    expect([...(result.skip ?? [])]).toEqual([1]);
+    expect(result.applied).toHaveLength(1);
+  });
+  it('una suite que no está en el grupo no activa la exclusión ni la hace fallar', () => {
+    const other = [{ ...row(1, 'GET', '/x', 200, {}), suite: 'otra.spec.ts' }];
+    const result = normalizer.applyExclusions(other, copy(other), [exclusion]);
+    expect(result.failure).toBeUndefined(); expect(result.skip?.size).toBe(0);
+  });
+  it('una exclusión que no coincide con nada hace fallar (otro ordinal, otra ruta, otra prueba o otro estado)', () => {
+    const base = sequence(issued);
+    expect(normalizer.applyExclusions(base, copy(base), [{ ...exclusion, ordinal: 5 }]).failure?.field).toContain('no coincide');
+    expect(normalizer.applyExclusions(base, copy(base), [{ ...exclusion, path: '/flights/v1/otra' }]).failure?.field).toContain('no coincide');
+    expect(normalizer.applyExclusions(base, copy(base), [{ ...exclusion, test: 'prueba renombrada' }]).failure?.field).toContain('no coincide');
+    expect(normalizer.applyExclusions(base, copy(base), [{ ...exclusion, ordinal: 1 }]).failure?.field).toContain('estado'); // el ordinal 1 es el 503
+  });
+  it('la verificación compensatoria falla si la lectura posterior no trae un boleto ISSUED', () => {
+    for (const tickets of [[], [{ status: 'VOIDED' }]]) {
+      const off = sequence(tickets);
+      expect(normalizer.applyExclusions(off, copy(off), [exclusion]).failure?.field).toContain('no trae un boleto ISSUED');
+    }
+  });
+  it('la verificación falla con un mensaje claro si no hay lectura posterior capturada', () => {
+    const off = sequence(undefined);
+    expect(normalizer.applyExclusions(off, copy(off), [exclusion]).failure?.field).toContain('no hay una lectura posterior');
+  });
+  it('la verificación se hace en AMBOS modos: si falla solo la encendida, falla', () => {
+    expect(normalizer.applyExclusions(sequence(issued), sequence([{ status: 'PENDING' }]), [exclusion]).failure?.field).toContain('encendida');
+  });
+  it('la lectura ajena (404) no cuenta como lectura posterior y una lectura de otra reserva se ignora', () => {
+    const other = row(3, 'GET', '/flights/v1/bookings/{bookingId}', 200, { bookingId: 'otra', tickets: [{ status: 'VOIDED' }] });
+    const off = [sequence(issued)[0], sequence(issued)[1], other, ...sequence(issued).slice(3)];
+    expect(normalizer.applyExclusions(off, copy(off), [exclusion]).failure).toBeUndefined();
+  });
+  it('la exclusión real apunta a la respuesta #64 de la prueba PLT-A/B e I5/I6, por ordinal', () => {
+    expect(normalizer.EXCLUSIONS).toEqual([expect.objectContaining({ suite: 'platform/api-gateway/test/e2e/real-stack.e2e.spec.ts', method: 'POST', path: '/flights/v1/bookings', ordinal: 7, status: 201, test: expect.stringContaining('PLT-A/B e I5/I6') })]);
   });
 });

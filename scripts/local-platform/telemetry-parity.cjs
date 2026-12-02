@@ -13,7 +13,7 @@ const { spawn } = require('node:child_process');
 const { existsSync, mkdirSync, readFileSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { startReceiver } = require('./otlp-receiver.cjs');
-const { compareResponses, forbiddenHeaders, createStats, createRenamer } = require('./response-normalize.cjs');
+const { compareResponses, forbiddenHeaders, createStats, createRenamer, applyExclusions } = require('./response-normalize.cjs');
 
 const root = resolve(__dirname, '..', '..');
 const E = 'platform/api-gateway/test/e2e';
@@ -70,12 +70,16 @@ function compareGroup(group, offFile, onFile, stats) {
   const summary = { group, off: off.responses.length, on: on.responses.length, memoryOff: peak(off.memory), memoryOn: peak(on.memory) };
   if (off.responses.length === 0) return { summary, failure: { field: `la captura apagada del grupo ${group} está vacía (¿corrió la suite real?)` } };
   if (off.responses.length !== on.responses.length) return { summary, failure: { field: `número de respuestas: apagada ${off.responses.length} vs encendida ${on.responses.length}` } };
+  const exclusion = applyExclusions(off.responses, on.responses);
+  if (exclusion.failure) return { summary, failure: exclusion.failure };
+  summary.exclusions = exclusion.applied;
   const ctxOff = { stats, renamer: createRenamer() }; const ctxOn = { stats, renamer: createRenamer() };
   let suite;
   for (let index = 0; index < off.responses.length; index += 1) {
     if (off.responses[index].suite !== suite) { suite = off.responses[index].suite; ctxOff.renamer.reset(); ctxOn.renamer.reset(); }
     const forbidden = forbiddenHeaders(on.responses[index]);
     if (forbidden.length) return { summary, failure: { suite: on.responses[index].suite, test: on.responses[index].test, order: on.responses[index].order, field: `cabeceras de traza en la respuesta encendida: ${forbidden.join(', ')}` } };
+    if (exclusion.skip.has(index)) continue; // exclusión acotada (ADR-F12d1-06): solo esa respuesta; ya pasó la verificación compensatoria
     const diff = compareResponses(off.responses[index], on.responses[index], ctxOff, ctxOn);
     if (diff && args.includes('--all-diffs')) {
       // Solo para afinar la lista cerrada: agrupa los diffs distintos y sigue (el modo normal se detiene en el primero).
@@ -96,13 +100,16 @@ function report(results, stats) {
     console.log(`Grupo ${summary.group}: apagada ${summary.off} · encendida ${summary.on} respuestas${spans === undefined ? '' : ` · spans contados ${spans}`} · pico de memoria heap/rss MB: apagada ${summary.memoryOff.heapMb}/${summary.memoryOff.rssMb} · encendida ${summary.memoryOn.heapMb}/${summary.memoryOn.rssMb}${failure ? ' · ✘' : ' · ✔'}`);
   }
   console.log(`Reglas de normalización aplicadas (cuenta): ${JSON.stringify(Object.fromEntries(stats))}`);
+  const exclusions = results.flatMap(({ summary }) => (summary.exclusions ?? []).map((item) => ({ group: summary.group, ...item })));
+  console.log(`Exclusiones aplicadas: ${exclusions.length}`);
+  for (const item of exclusions) console.log(`  ${item.id} · grupo ${item.group} · ${item.suite.split('/').pop()} · «${item.test.slice(-60)}» · ${item.request} ordinal ${item.ordinal} (respuesta #${item.orderOff} apagada / #${item.orderOn} encendida) · verificación compensatoria: boleto ISSUED en la lectura posterior, en ambos modos ✔`);
   for (const { summary } of results) for (const [key, count] of summary.diffs ?? []) console.log(`  diff x${count}: ${key}`);
-  const failed = results.find((r) => r.failure);
-  if (failed) {
+  const failures = results.filter((r) => r.failure);
+  for (const failed of failures) {
     const f = failed.failure;
     console.error(`\n✘ PARIDAD ROTA — grupo ${failed.summary.group}\n  suite: ${f.suite ?? '-'}\n  prueba: ${f.test ?? '-'} (respuesta #${f.order ?? '-'}; ${f.request ?? ''})\n  campo: ${f.field}\n  apagada: ${JSON.stringify(f.off)?.slice(0, 300)}\n  encendida: ${JSON.stringify(f.on)?.slice(0, 300)}`);
-    return 1;
   }
+  if (failures.length) { console.error(`\n${failures.length} grupo(s) con diferencias: ${failures.map((r) => r.summary.group).join(', ')}`); return 1; }
   console.log('\n✔ Paridad: estado, cabeceras (nombres completos) y cuerpo iguales respuesta por respuesta; sin cabeceras de traza en el modo encendido.');
   return 0;
 }
@@ -126,7 +133,7 @@ async function main() {
     const on = await runJest(group, 'on', dir, negativeControl);
     if (off.code !== 0 || on.code !== 0) { console.error(`\n✘ Las suites del grupo ${group} no pasaron (jest apagada=${off.code}, encendida=${on.code}); la paridad no es evaluable.`); process.exit(1); }
     const result = compareGroup(group, off.capture, on.capture, stats); result.spans = on.spans; results.push(result);
-    if (result.failure) break;
+    // Sin `break`: se recorren los tres grupos aunque uno falle y `report` lista todas las diferencias al final.
   }
   process.exit(report(results, stats));
 }

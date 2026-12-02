@@ -169,4 +169,62 @@ function compareResponses(off, on, ctxOff, ctxOn) {
   return undefined;
 }
 
-module.exports = { normalizeResponse, compareResponses, forbiddenHeaders, firstDifference, createStats, createRenamer, UNORDERED_LISTS, RULES: ['R-H1', 'R-H2', 'R-H3', 'R-H5', 'R-B1', 'R-B2', 'R-B3', 'R-B4', 'R-B5', 'R-B6', 'R-B7', 'R-B8', 'R-B9', 'R-O1', 'R-O2'], FLIGHT_CONSTANT_FIELDS };
+// ── Exclusión acotada (audit-61 H3, T21b; ADR-F12d1-06) ──────────────────────────────────────────────────────────────────────────────────────────
+// La respuesta #64 (`POST /flights/v1/bookings`, 7.ª de esa ruta en la prueba «PLT-A/B e I5/I6») difiere aun apagada contra apagada: la emisión del
+// boleto es asíncrona y el cuerpo del propio POST depende de esa carrera (corrida `--baseline` del humano, `cuerpo.tickets.0` undefined ↔ boleto ISSUED).
+// Se excluye SOLO esa respuesta, identificada por suite + prueba + método + ruta plantilla + ORDINAL de esa ruta dentro de la prueba (no por número
+// global, que se correría si cambia el conteo). Compensación: en AMBOS modos la siguiente lectura 200 de esa reserva debe traer un boleto `ISSUED`.
+const EXCLUSIONS = [{
+  id: 'X-1', suite: 'platform/api-gateway/test/e2e/real-stack.e2e.spec.ts',
+  test: 'Gateway: composición gRPC real en proceso PLT-A/B e I5/I6: compra, postventa y smoke de check-in',
+  method: 'POST', path: '/flights/v1/bookings', ordinal: 7, status: 201
+}];
+const BOOKING_READS = new Set(['/flights/v1/bookings/{bookingId}', '/flights/v1/bookings/{bookingId}/tickets']);
+
+/** Ordinal (1, 2, …) de cada respuesta entre las de su misma suite + prueba + método + ruta; `responses` ya viene en orden de inicio. */
+function ordinals(responses) {
+  const counts = new Map();
+  return responses.map((response) => { const key = [response.suite, response.test, response.method, response.path].join('|'); const next = (counts.get(key) ?? 0) + 1; counts.set(key, next); return next; });
+}
+
+/** La siguiente lectura 200 de la reserva (GET de la reserva o de sus boletos, de la misma prueba) debe traer al menos un boleto ISSUED. */
+function issuedAfter(responses, index) {
+  const target = responses[index]; const bookingId = target.body && target.body.bookingId;
+  if (typeof bookingId !== 'string') return 'la respuesta excluida no trae bookingId';
+  for (let next = index + 1; next < responses.length; next += 1) {
+    const read = responses[next];
+    if (read.suite !== target.suite || read.test !== target.test) break;
+    if (read.method !== 'GET' || read.status !== 200 || !BOOKING_READS.has(read.path) || !read.body) continue;
+    const tickets = Array.isArray(read.body.tickets) ? read.body.tickets : [];
+    const same = read.path.endsWith('/tickets') ? tickets.every((ticket) => ticket.bookingId === undefined || ticket.bookingId === bookingId) && tickets.length > 0 : read.body.bookingId === bookingId;
+    if (!same) continue; // lectura de otra reserva
+    return tickets.some((ticket) => ticket.status === 'ISSUED') ? undefined : `la lectura #${read.order} (${read.method} ${read.path}) no trae un boleto ISSUED de la reserva`;
+  }
+  return 'no hay una lectura posterior de la reserva (GET de la reserva o de sus boletos) capturada en la misma prueba';
+}
+
+/**
+ * Aplica las exclusiones a un par de capturas ya ordenadas (apagada y encendida). Devuelve los índices a omitir, las exclusiones aplicadas (para el
+ * resumen) y un fallo si una exclusión no apunta a lo esperado (otra ruta, otro estado, o ninguna respuesta) o si la verificación aparte falla.
+ */
+function applyExclusions(off, on, exclusions = EXCLUSIONS) {
+  const skip = new Set(); const applied = [];
+  const ordOff = ordinals(off); const ordOn = ordinals(on);
+  for (const exclusion of exclusions) {
+    if (!off.some((response) => response.suite === exclusion.suite) && !on.some((response) => response.suite === exclusion.suite)) continue; // la suite no está en este grupo
+    const find = (responses, ords) => responses.findIndex((response, i) => response.suite === exclusion.suite && response.test === exclusion.test && ords[i] === exclusion.ordinal && response.method === exclusion.method && response.path === exclusion.path);
+    const [iOff, iOn] = [find(off, ordOff), find(on, ordOn)];
+    const fail = (why) => ({ failure: { suite: exclusion.suite, test: exclusion.test, field: `exclusión ${exclusion.id}: ${why}` } });
+    if (iOff < 0 || iOn < 0 || iOff !== iOn) return fail(`no coincide con ninguna respuesta (${exclusion.method} ${exclusion.path}, ordinal ${exclusion.ordinal}) en ${iOff < 0 ? 'apagada' : 'encendida'}; ¿cambió la prueba?`);
+    if (off[iOff].status !== exclusion.status || on[iOn].status !== exclusion.status) return fail(`la respuesta apuntada tiene estado ${off[iOff].status}/${on[iOn].status} y se esperaba ${exclusion.status}`);
+    for (const [mode, responses, index] of [['apagada', off, iOff], ['encendida', on, iOn]]) {
+      const problem = issuedAfter(responses, index);
+      if (problem) return fail(`verificación compensatoria (${mode}): ${problem}`);
+    }
+    skip.add(iOff); applied.push({ id: exclusion.id, suite: exclusion.suite, test: exclusion.test, request: `${exclusion.method} ${exclusion.path}`, ordinal: exclusion.ordinal, orderOff: off[iOff].order, orderOn: on[iOn].order });
+  }
+  return { skip, applied };
+}
+
+module.exports = {
+  applyExclusions, EXCLUSIONS, normalizeResponse, compareResponses, forbiddenHeaders, firstDifference, createStats, createRenamer, UNORDERED_LISTS, RULES: ['R-H1', 'R-H2', 'R-H3', 'R-H5', 'R-B1', 'R-B2', 'R-B3', 'R-B4', 'R-B5', 'R-B6', 'R-B7', 'R-B8', 'R-B9', 'R-O1', 'R-O2'], FLIGHT_CONSTANT_FIELDS };
