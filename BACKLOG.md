@@ -146,6 +146,7 @@
 ## Observaciones de F12b-2 (bus de eventos)
 - (B-086) `booking.ticket_issuing` está en la lista permitida y en los contratos v1/v2 (el v2 lo conserva "por compatibilidad con v1", no exige emitirlo), pero ningún servicio lo emite desde antes de F12b-2. No se resuelve en esta entrega; decidir en F12b-3 (emisión como paso separado, `BOOKED` frente a `TICKETED`). **[2026-11-22: Booking no lo pidió; NO se quita (podría cambiar lo que observan); solo registrado. Emitirlo cambiaría lo que Booking recibe: sujeto a la regla A.]**
 - (B-087) Herramienta de reproceso de la cola de fallidos `q.webhooks.entrega.fallidos` (hoy manual desde la consola de RabbitMQ), con alarma por tamaño de la cola (ADR-F12b-05).
+- [contrato v2 §6] fijar la propiedad AMQP `correlation_id` en los mensajes del bus, independiente de la telemetría (decisión del humano en F12d2; ADR-F12d2-01).
 
 ## Observaciones de la verificación de pagos de Booking (audit-13)
 - (B-088) La segunda corrida completa del Gateway tuvo 1 fallo intermitente en `p1-security.e2e.spec.ts`, sin `ENOBUFS`; el archivo pasó aislado (49/49) y las dos corridas completas siguientes pasaron (868/868, 1 `todo`).
@@ -257,7 +258,10 @@
 - [F12d1] `journey.cjs` por la rama real de pagos no puede confirmar la reserva cuando el perfil tiene `BOOKING_EVENTS_CLIENT_ID` de Booking: el cliente `journey-...` que crea no coincide y `booking-events` (`locate`, linea 61) responde 404 (aislamiento correcto). Opcion: que el recorrido use el cliente configurado o un perfil sin esa variable. Fuera de alcance de F12d1.
 
 ## Observaciones de docs/audit/audits/F12/audit-58.md (F12d1)
-- [F12d2] Los spans `request handler - /{*path}` del Gateway (instrumentacion de express) no llevan la ruta plantilla; revisar su nombre y atributos en F12d2. Fuera de alcance de F12d1.
+- [F12d2] Los spans `request handler - /{*path}` del Gateway (instrumentacion de express) no llevan la ruta plantilla; revisar su nombre y atributos en F12d2. Fuera de alcance de F12d1. **Resuelto en F12d2 (T7):** las capas de Express sin ruta plantilla dejan de generar spans; ningún span se llama `/{*path}`.
+
+## Observaciones de docs/audit/audits/F12/audit-64.md (F12d1)
+- [F12d2] **Resuelto en F12d2 (T8):** la IP del cliente aparecía en los registros del Gateway (cabeceras `x-forwarded-for`, `x-real-ip`, `true-client-ip`, `cf-connecting-ip`, `forwarded` y `req.remoteAddress`). Ahora están en `REDACTED_LOG_PATHS` (`packages/shared/src/logger.ts`) y `scripts/ci/log-contract.spec.ts` lo comprueba con el registrador real del Gateway.
 
 ## Observaciones de docs/audit/audits/F12/audit-60.md (F12d1)
 - [F12d1, TEL-I4] La respuesta de `POST /flights/v1/bookings` (v1) depende de la carrera de emisión del boleto: `tickets` llega vacía o completa según el momento, aun sin telemetría (medido apagada contra apagada en tres pruebas: PLT-A/B, PLT-I5 cambio de fecha y PLT-I5 cancelación). El comparador la cubre con la exclusión de clase X-2 y su verificación compensatoria (ADR-F12d1-06). v1 está deprecada: candidata a hacerse determinista (esperar la emisión dentro del POST) o a retirarse, y entonces se elimina X-2.

@@ -34,6 +34,9 @@ export interface EventPayload { eventId: string; eventType: string; occurredAt: 
 export interface CloudEventEnvelope {
   specversion: '1.0'; id: string; type: string; source: string; time: string; datacontenttype: 'application/json'; correlationid: string;
   data: { ownerId: string; payload: EventPayload };
+  /** Extensión de trazado distribuido de CloudEvents (F12d2, ADR-F12d2-01). Interna del bus: solo existe si había un span muestreado al ingresar. */
+  traceparent?: string;
+  tracestate?: string;
 }
 
 /** CloudEvents 1.0 interno del bus. `data` es el mismo `ownerId` + `payload` del PublishEvent actual, para que Webhooks reutilice su caso de uso. */

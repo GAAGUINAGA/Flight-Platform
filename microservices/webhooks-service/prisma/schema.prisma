@@ -33,6 +33,8 @@ model Event {
   correlationId String?  @map("correlation_id") @db.VarChar(100)
   data          Json
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// F12d2 (ADR-F12d2-02): `traceparent` del CONSUMER (o del ingreso directo) para que `deliver` cuelgue de la misma traza. Nulo sin telemetría.
+  traceContext  String?  @map("trace_context") @db.VarChar(128)
   @@index([ownerId, seq])
   @@map("events")
 }

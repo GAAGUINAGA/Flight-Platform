@@ -162,6 +162,14 @@ describeE2e('TEL-I1 una compra es una sola traza (Gateway → ESB → servicio g
     expect(spans.every((span) => span.resource['deployment.environment.name'] === 'local')).toBe(true);
   });
 
+  it('T7: ningún span lleva la ruta comodín /{*path} (capas de Nest) y el SERVER conserva la ruta plantilla real', () => {
+    expect(receiver.raw().join('\n')).not.toContain('{*path}');
+    for (const span of receiver.spans()) expect(span.name).not.toMatch(/\{\*path\}/); // los `request handler - <ruta plantilla real>` sí pueden existir
+    const server = receiver.spans().find((span) => span.service === 'fp-gateway' && span.kind === 2 && span.attrs['fp.correlation_id'] === 'corr-i1-0001')!;
+    expect(server.attrs['http.route']).toBe('/api/v2/vuelos/bookings/:id');
+    expect(server.name).toBe('POST /api/v2/vuelos/bookings/:id');
+  });
+
   it('TEL-I5: ningún dato personal (correo, nombres, documento, teléfono, PNR, ownerId, pago, token, user-agent) aparece en lo exportado', () => {
     expect(receiver.spans().length).toBeGreaterThan(5);
     const everything = receiver.raw().join('\n');
