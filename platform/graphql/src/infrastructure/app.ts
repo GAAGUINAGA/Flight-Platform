@@ -76,8 +76,9 @@ export function createApp(deps: AppDeps): Express {
 
   app.post('/graphql', async (req: Request, res: Response) => {
     const correlationId = res.locals.correlationId as string; const requestId = res.locals.requestId as string; const started = res.locals.startedAt as number;
+    let rootOperation: string | undefined; // `<tipo>:<campo raíz>` del documento, para el campo `operation` cuando no tiene nombre (ADR-F12d1-07)
     const reject = (status: number, code: string, category: ErrorCategory, operationName?: string, role?: string): void => {
-      log.record({ ...(operationName ? { operationName } : {}), correlationId, requestId, ...(role ? { role } : {}), status: 'rejected', category, code, httpStatus: status, latencyMs: Date.now() - started });
+      log.record({ ...(operationName ? { operationName } : {}), ...(rootOperation ? { rootOperation } : {}), correlationId, requestId, ...(role ? { role } : {}), status: 'rejected', category, code, httpStatus: status, responseStatus: status, latencyMs: Date.now() - started });
       res.status(status).json({ errors: [requestError(code, category, status, correlationId)] });
     };
     const body: unknown = req.body;
@@ -91,13 +92,17 @@ export function createApp(deps: AppDeps): Express {
     const operations = document.definitions.filter((definition) => definition.kind === Kind.OPERATION_DEFINITION);
     if (operations.length !== 1) { reject(400, 'GRAPHQL_BAD_REQUEST', 'VALIDATION'); return; } // una operación por documento
     const declaredName = operations[0].kind === Kind.OPERATION_DEFINITION ? operations[0].name?.value : undefined;
+    if (operations[0].kind === Kind.OPERATION_DEFINITION) {
+      const rootField = operations[0].selectionSet.selections.find((selection) => selection.kind === Kind.FIELD);
+      if (rootField?.kind === Kind.FIELD && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(rootField.name.value)) rootOperation = `${operations[0].operation}:${rootField.name.value}`;
+    }
     if (operationName && operationName !== declaredName) { reject(400, 'GRAPHQL_BAD_REQUEST', 'VALIDATION'); return; }
     const safeName = declaredName && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(declaredName) ? declaredName : undefined;
     // Solo operaciones conocidas en producción (Q6): el documento canónico debe ser idéntico al publicado.
     if (config.knownOperationsOnly && (!declaredName || known.get(declaredName) !== canonicalText(document))) { reject(403, 'GRAPHQL_OPERATION_NOT_ALLOWED', 'FORBIDDEN'); return; }
     const problems = validate(schema, document, rules);
     if (problems.length > 0) {
-      log.record({ ...(safeName ? { operationName: safeName } : {}), correlationId, requestId, status: 'rejected', category: 'VALIDATION', code: 'GRAPHQL_VALIDATION_FAILED', httpStatus: 400, latencyMs: Date.now() - started });
+      log.record({ ...(safeName ? { operationName: safeName } : {}), ...(rootOperation ? { rootOperation } : {}), correlationId, requestId, status: 'rejected', category: 'VALIDATION', code: 'GRAPHQL_VALIDATION_FAILED', httpStatus: 400, responseStatus: 400, latencyMs: Date.now() - started });
       res.status(400).json({ errors: problems.map((problem) => ({ message: config.production ? problem.message.replace(DID_YOU_MEAN, '') : problem.message, extensions: { code: 'GRAPHQL_VALIDATION_FAILED', category: 'VALIDATION', httpStatus: 400, correlationId, retryAfterSeconds: null } })) }); return;
     }
 
@@ -108,7 +113,7 @@ export function createApp(deps: AppDeps): Express {
     if (header) {
       const fingerprint = req.header('x-device-fingerprint');
       const wait = viewer ? limiter.hit(`sub:${viewer.userId}`, config.rateLimitAuthPerMin) : limiter.hit(`fp:${isSafeFingerprint(fingerprint) ? fingerprint : '-'}|ip:${req.ip ?? '-'}`, config.rateLimitPerMin);
-      if (wait > 0) { res.setHeader('Retry-After', String(wait)); log.record({ ...(safeName ? { operationName: safeName } : {}), correlationId, requestId, ...(viewer ? { role: viewer.role } : {}), status: 'rejected', category: 'RATE_LIMITED', code: 'RATE_LIMIT_EXCEEDED', httpStatus: 429, latencyMs: Date.now() - started }); res.status(429).json({ errors: [publicErrorJson(new PublicError({ code: 'RATE_LIMIT_EXCEEDED', category: 'RATE_LIMITED', httpStatus: 429 }).message, undefined, { code: 'RATE_LIMIT_EXCEEDED', category: 'RATE_LIMITED', httpStatus: 429, correlationId, retryAfterSeconds: wait })] }); return; }
+      if (wait > 0) { res.setHeader('Retry-After', String(wait)); log.record({ ...(safeName ? { operationName: safeName } : {}), ...(rootOperation ? { rootOperation } : {}), correlationId, requestId, ...(viewer ? { role: viewer.role } : {}), status: 'rejected', category: 'RATE_LIMITED', code: 'RATE_LIMIT_EXCEEDED', httpStatus: 429, responseStatus: 429, latencyMs: Date.now() - started }); res.status(429).json({ errors: [publicErrorJson(new PublicError({ code: 'RATE_LIMIT_EXCEEDED', category: 'RATE_LIMITED', httpStatus: 429 }).message, undefined, { code: 'RATE_LIMIT_EXCEEDED', category: 'RATE_LIMITED', httpStatus: 429, correlationId, retryAfterSeconds: wait })] }); return; }
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -118,12 +123,12 @@ export function createApp(deps: AppDeps): Express {
     ]).catch(() => 'failed' as const).finally(() => { if (timer) clearTimeout(timer); });
     if (outcome === 'timeout' || outcome === 'failed') {
       const code = outcome === 'timeout' ? 'GRAPHQL_TIMEOUT' : 'INTERNAL_ERROR'; const category: ErrorCategory = outcome === 'timeout' ? 'UNAVAILABLE' : 'INTERNAL';
-      log.record({ ...(safeName ? { operationName: safeName } : {}), correlationId, requestId, ...(viewer ? { role: viewer.role } : {}), status: 'error', category, code, httpStatus: outcome === 'timeout' ? 504 : 500, latencyMs: Date.now() - started, gatewayCalls: context.gatewayCalls });
+      log.record({ ...(safeName ? { operationName: safeName } : {}), ...(rootOperation ? { rootOperation } : {}), correlationId, requestId, ...(viewer ? { role: viewer.role } : {}), status: 'error', category, code, httpStatus: outcome === 'timeout' ? 504 : 500, responseStatus: outcome === 'timeout' ? 504 : 500, latencyMs: Date.now() - started, gatewayCalls: context.gatewayCalls });
       res.status(outcome === 'timeout' ? 504 : 500).json({ errors: [requestError(code, category, outcome === 'timeout' ? 504 : 500, correlationId)] }); return;
     }
     const result = outcome as ExecutionResult; const errors = result.errors ? toPublicErrors(result.errors, correlationId) : undefined;
     const first = errors?.[0]?.extensions as ErrorExtensions | undefined;
-    log.record({ ...(safeName ? { operationName: safeName } : {}), correlationId, requestId, ...(viewer ? { role: viewer.role } : {}), status: errors ? 'error' : 'ok', ...(first ? { category: first.category, code: first.code, httpStatus: first.httpStatus } : {}), latencyMs: Date.now() - started, gatewayCalls: context.gatewayCalls });
+    log.record({ ...(safeName ? { operationName: safeName } : {}), ...(rootOperation ? { rootOperation } : {}), correlationId, requestId, ...(viewer ? { role: viewer.role } : {}), status: errors ? 'error' : 'ok', ...(first ? { category: first.category, code: first.code, httpStatus: first.httpStatus } : {}), responseStatus: 200, latencyMs: Date.now() - started, gatewayCalls: context.gatewayCalls });
     if (first?.retryAfterSeconds) res.setHeader('Retry-After', String(first.retryAfterSeconds));
     res.status(200).json({ ...(result.data !== undefined ? { data: result.data } : { data: null }), ...(errors ? { errors } : {}) });
   });

@@ -1,4 +1,5 @@
 /* global __dirname */
+import '@flight-platform/shared/dist/src/telemetry/start';
 import { grpcBindUrl } from './bind-host';
 import 'reflect-metadata';
 import { existsSync } from 'node:fs'; import { join } from 'node:path'; import process from 'node:process'; import { PrismaClient } from './infrastructure/persistence/prisma-client/client'; import { createTicketingServer } from './infrastructure/grpc/server';

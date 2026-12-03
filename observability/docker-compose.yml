@@ -1,0 +1,63 @@
+# Laboratorio de observabilidad (F12d-1, T10; diseño §9, D-9). SOLO local: nunca se despliega.
+#   Encender:  docker compose -f observability/docker-compose.yml --profile trazas up -d
+#   Apagar:    docker compose -f observability/docker-compose.yml --profile trazas down
+# Perfiles:
+#   trazas     Collector + Jaeger v2 + Prometheus + Grafana (unos 0,5 GB reales). Es el único con servicios en F12d-1.
+#   registros  Elasticsearch + Kibana + Filebeat. VACÍO hasta F12d-3.
+#   todo       trazas + registros (por ahora, solo trazas).
+# Todo escucha únicamente en 127.0.0.1. Imágenes de versión fija. Límites de memoria de §9.
+name: fp-observabilidad
+
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    profiles: [trazas, todo]
+    command: ['--config=/etc/otelcol/config.yaml']
+    volumes:
+      - ./collector/config.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - '127.0.0.1:4317:4317'   # OTLP gRPC
+      - '127.0.0.1:4318:4318'   # OTLP HTTP (el que usan los procesos con -Telemetry)
+      - '127.0.0.1:8889:8889'   # /metrics para Prometheus
+    mem_limit: 200m
+    depends_on: [jaeger]
+    restart: 'no'
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: [trazas, todo]
+    command: ['--config', '/etc/jaeger/config.yaml']
+    volumes:
+      - ./jaeger/config.yaml:/etc/jaeger/config.yaml:ro
+    ports:
+      - '127.0.0.1:16686:16686' # UI (almacenamiento en memoria)
+    mem_limit: 256m
+    restart: 'no'
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [trazas, todo]
+    command: ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.retention.time=2d', '--web.enable-lifecycle=false']
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - '127.0.0.1:9090:9090'
+    mem_limit: 256m
+    restart: 'no'
+
+  grafana:
+    image: grafana/grafana:12.3.11
+    profiles: [trazas, todo]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin   # solo local, 127.0.0.1; sin datos personales ni secretos
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - '127.0.0.1:3300:3000'   # 3000 es el Gateway local
+    mem_limit: 256m
+    depends_on: [prometheus, jaeger]
+    restart: 'no'

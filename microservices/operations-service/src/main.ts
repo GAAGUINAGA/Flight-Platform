@@ -1,4 +1,5 @@
 /* global require, module */
+import '@flight-platform/shared/dist/src/telemetry/start';
 import { grpcBindUrl } from './bind-host';
 import 'reflect-metadata';
 import { join } from 'node:path';

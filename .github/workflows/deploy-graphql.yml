@@ -9,6 +9,7 @@ on:
       - '.github/workflows/deploy-graphql.yml'
       - 'platform/graphql/**'
       - 'packages/graphql-schema/**'
+      - 'packages/shared/**'
       - 'scripts/ci/graphql-image-smoke.sh'
       - 'package-lock.json'
       - 'tsconfig.base.json'
@@ -18,6 +19,7 @@ on:
       - '.github/workflows/deploy-graphql.yml'
       - 'platform/graphql/**'
       - 'packages/graphql-schema/**'
+      - 'packages/shared/**'
       - 'scripts/ci/graphql-image-smoke.sh'
       - 'package-lock.json'
       - 'tsconfig.base.json'
@@ -42,6 +44,7 @@ jobs:
         with: { node-version-file: '.nvmrc', cache: npm }
       - run: npm ci
       - run: npm run lint
+      - run: npm run build -w @flight-platform/shared
       - run: npm run build -w @flight-platform/graphql
       - run: npx jest platform/graphql --runInBand
       - run: npm audit --audit-level=high

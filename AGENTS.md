@@ -31,6 +31,13 @@ npm run gen:contracts
 docker compose -f infra/docker-compose.yml up -d
 ```
 
+Regenerar contratos (solo a mano; el código generado está versionado y ni el CI ni los Dockerfiles lo ejecutan). `protoc` viene de `grpc-tools`, que vive aparte en `tools/proto-gen` (fuera de `workspaces`; ADR-F12d1-05, «tar (T17c)»):
+
+```powershell
+npm ci --prefix tools/proto-gen
+npm run gen:contracts
+```
+
 Llaves y token de prueba para el Gateway local (ver ADR-4-01; `infra/dev-keys/`
 está ignorado por git y la privada nunca se imprime):
 

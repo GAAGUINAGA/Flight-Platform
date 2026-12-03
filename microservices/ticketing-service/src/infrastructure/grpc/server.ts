@@ -2,14 +2,14 @@
 import { existsSync } from 'node:fs'; import { dirname, join, resolve } from 'node:path'; import process from 'node:process';
 import { Buffer } from 'node:buffer'; import { DynamicModule, INestMicroservice, Module } from '@nestjs/common'; import { NestFactory } from '@nestjs/core'; import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { sendUnaryData, Server, ServerUnaryCall } from '@grpc/grpc-js'; import { service as healthService } from 'grpc-health-check'; import { PrismaClient } from '../persistence/prisma-client/client';
-import { buildRequestContext, InternalKeyInterceptor, loggerOptions, safeGrpcError, validate } from '@flight-platform/shared'; import { z } from 'zod'; import pino, { Logger as PinoLogger } from 'pino';
+import { buildRequestContext, InternalKeyInterceptor, safeGrpcError, validate } from '@flight-platform/shared'; import { z } from 'zod'; import { Logger as PinoLogger } from 'pino'; import { createLogger } from './logger';
 import { TicketStore } from '../../application/ports'; import { TicketUseCases } from '../../application/ticket-use-cases'; import { PrismaTicketStore } from '../persistence/prisma-ticket-store'; import { TicketingExceptionFilter, TicketingLoggingInterceptor } from './filters'; import { TICKETING_DEPS, TicketingController } from './ticketing.controller';
 export const GRPC_PACKAGE = 'flightplatform.ticketing.v1';
 export const findProtoRoot = (from: string = __dirname): string => { for (let d = resolve(from); ; d = dirname(d)) { const p = join(d, 'contracts', 'proto'); if (existsSync(p)) return p; if (dirname(d) === d) throw new Error('contracts/proto not found'); } };
 @Module({}) class TicketingModule { static register(useCases: TicketUseCases): DynamicModule { return { module: TicketingModule, controllers: [TicketingController], providers: [{ provide: TICKETING_DEPS, useValue: useCases }] }; } }
 const health = z.object({ service: z.string().max(255) });
 const addHealth = (server: Server, key: string) => server.addService({ Check: healthService.Check }, { Check: (call: ServerUnaryCall<{service:string}, {status:string}>, cb: sendUnaryData<{status:string}>) => { try { buildRequestContext(call.metadata, key); validate(health, call.request); cb(null, { status: 'SERVING' }); } catch (e) { cb(safeGrpcError(e)); } } });
-export function createLogger(destination?: pino.DestinationStream): PinoLogger { return pino({ ...loggerOptions, level: process.env.LOG_LEVEL ?? 'info', redact: { paths: [...loggerOptions.redact.paths, 'request.passengers.*.firstName', 'request.passengers.*.lastName', 'request.passengers.*.documentNumber', 'request.passengers.*.contact.email', 'request.passengers.*.contact.phone'], censor: '[REDACTED]' } }, destination); }
+export { createLogger }; // fábrica en ./logger (ADR-F12d1-07)
 type FailMode = 'none' | 'always' | 'first_attempt';
 /** Valores que dejan el control de prueba apagado. `none` es el valor documentado en el PLAN §8. */
 const inactiveFailModes = new Set(['', 'off', 'none']);

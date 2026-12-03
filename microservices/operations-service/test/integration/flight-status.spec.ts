@@ -15,8 +15,8 @@ import { InventoryUnavailable } from '../../src/application/ports';
 
 const key = 'o'.repeat(40);
 const flightInstanceId = randomUUID();
-const flightNumber = 'FP601';
-const date = '2026-12-01';
+const flightNumber = 'FP7731';
+const date = '2099-11-30';
 const openapi = parse(readFileSync(join(process.cwd(), 'contracts/openapi/vuelos-openapi.yaml'), 'utf8')) as { components: { schemas: Record<string, object> } };
 const validateFlightStatus = (value: unknown) => {
   const ajv = new Ajv({ strict: false, formats: { date: /^\d{4}-\d{2}-\d{2}$/, 'date-time': /^\d{4}-\d{2}-\d{2}T.+Z$/ } });

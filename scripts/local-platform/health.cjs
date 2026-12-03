@@ -13,6 +13,7 @@ const waitSeconds = Number(option('wait', '0'));
 const esbBase = option('esb', '').replace(/\/+$/, '');
 const brokerAddress = option('broker', '');
 const graphqlBase = option('graphql', '').replace(/\/+$/, '');
+const telemetryAddress = option('telemetry', '');
 const EXPECTED = 7;
 
 /** Servicio GraphQL (F12c-1): GET /health HTTP propio, sin llamar al Gateway. Solo se comprueba si se pasa --graphql. */
@@ -25,6 +26,16 @@ async function graphqlAlive() {
 function brokerAlive() {
   if (!brokerAddress) return Promise.resolve(true);
   const [host, port] = brokerAddress.split(':');
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port: Number(port) });
+    const done = (ok) => { socket.destroy(); resolve(ok); };
+    socket.setTimeout(3000); socket.once('connect', () => done(true)); socket.once('timeout', () => done(false)); socket.once('error', () => done(false));
+  });
+}
+
+/** Collector del laboratorio (F12d-1, solo con --telemetry host:puerto): se INFORMA, pero no cuenta para la salud (la telemetría nunca rompe la plataforma). */
+function collectorAlive() {
+  const [host, port] = telemetryAddress.split(':');
   return new Promise((resolve) => {
     const socket = net.connect({ host, port: Number(port) });
     const done = (ok) => { socket.destroy(); resolve(ok); };
@@ -64,6 +75,7 @@ async function main() {
   if (brokerAddress) process.stdout.write(`  ${brokerOk ? 'OK  ' : 'FALLA'} rabbitmq ${brokerAddress}\n`);
   const graphqlOk = await graphqlAlive();
   if (graphqlBase) process.stdout.write(`  ${graphqlOk ? 'OK  ' : 'FALLA'} graphql ${graphqlBase}\n`);
+  if (telemetryAddress) { const collectorOk = await collectorAlive(); process.stdout.write(`  ${collectorOk ? 'OK  ' : 'AVISO'} collector OTLP ${telemetryAddress}${collectorOk ? '' : ' (no responde: sin trazas; la plataforma no depende de él)'}\n`); }
   if (!healthy(result) || !esbOk || !brokerOk || !graphqlOk) { process.stdout.write('La plataforma NO está sana.\n'); process.exit(1); }
   process.stdout.write(`La plataforma está sana: el Gateway${esbBase ? ', el ESB' : ''}${brokerAddress ? ', RabbitMQ' : ''}${graphqlBase ? ', el servicio GraphQL' : ''} y los siete servicios responden.\n`);
 }

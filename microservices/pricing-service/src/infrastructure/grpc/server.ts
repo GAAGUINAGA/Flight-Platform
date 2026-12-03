@@ -8,9 +8,10 @@ import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { sendUnaryData, Server, ServerUnaryCall, ServiceError } from '@grpc/grpc-js';
 import { service as healthService } from 'grpc-health-check';
-import pino, { Logger as PinoLogger } from 'pino';
+import { Logger as PinoLogger } from 'pino';
+import { createLogger } from './logger';
 import { PrismaClient } from '../persistence/prisma-client/client';
-import { buildRequestContext, Clock, InternalKeyInterceptor, loggerOptions, safeGrpcError, SystemClock, validate } from '@flight-platform/shared';
+import { buildRequestContext, Clock, InternalKeyInterceptor, safeGrpcError, SystemClock, validate } from '@flight-platform/shared';
 import { z } from 'zod';
 import { InventoryGateway } from '../../application/ports';
 import { SearchOffers } from '../../application/search-offers';
@@ -90,9 +91,7 @@ function addHealth(server: Server, internalApiKey: string): void {
 }
 
 export interface ServerOptions { url: string; internalApiKey: string; runtime: PricingRuntime; logger?: PinoLogger }
-export function createLogger(destination?: pino.DestinationStream): PinoLogger {
-  return pino({ ...loggerOptions, level: process.env.LOG_LEVEL ?? 'info' }, destination);
-}
+export { createLogger }; // fábrica en ./logger (ADR-F12d1-07)
 
 export async function createPricingServer(opts: ServerOptions): Promise<INestMicroservice> {
   if (Buffer.byteLength(opts.internalApiKey) < 32) throw new Error('INTERNAL_API_KEY must be at least 32 bytes');

@@ -222,6 +222,8 @@
 - **[DECIDIDO 2026-11-22 · B-134 · decisión 10: el mecanismo se CONSERVA como interruptor de emergencia; documentado en `docs/dev/guia-operacion.md`.]** El mecanismo `HIDDEN_CABINS` sigue en el código del Gateway (`config.ts`, `hold.controller.ts`, `shopping.controller.ts`, `hidden-cabins.spec.ts`); la variable está borrada en Render.
 - (B-135) hold-concurrency-inventory-real.spec.ts de Pricing: 1 de 2 falla con OFFER_NO_LONGER_AVAILABLE en la base local desde el 15-11-2026, también sobre main (8df8d27). Sospecha: datos locales acumulados (vuelos sin cupo tras las pruebas de la noche). No es regresión de F12c-4b/4c. Revisar junto con PST-03/04 de rsv-12-real.
 
+- `npm run build` de la raíz depende del orden de los workspaces: en un clon limpio, `format` compila antes que `shared` y falla con TS2307 (`packages/format/src/airports.ts:2`) si `shared` no está compilado. Fijar el orden o la dependencia de build (audit-62, observación).
+
 ## Lecciones
 - (B-136, lección) (F12c-4, 16-11-2026) una rama construida ENCIMA de otra que entra a main con --squash no se fusiona con otro --squash (genera conflictos con los mismos cambios por dos caminos): se toma su árbol aprobado (git checkout <rama> -- .) y se comprueba que la diferencia con la rama quede vacía.
 - (B-137, lección) (F12c-4, 16-11-2026) ninguna prueba compraba en BUSINESS con asiento; el e2e, la suite real y las pruebas de humo posteriores al despliegue deben cubrir cada cabina vendible.
@@ -250,3 +252,15 @@
 - E2E-32 (platform/web/e2e/admin-4bc.e2e.ts) depende de la hora: usa un vuelo local que puede quedar fuera de la ventana de check-in (48 h a 60 min); el 2026-11-23 a las 07:47 falló con 'Ya pasó el plazo para esta operación' (rechazo correcto del servidor). Corregir: que la prueba cree su propio vuelo con salida a unas 24 h. Junto con las demás pruebas de datos locales (G1 del triaje).
 
 - Plataforma local: los procesos de cada servicio deberían identificarse por servicio en su línea de comando, para poder detener uno solo (el 2026-11-23, Operations solo se pudo detener buscando el puerto 50056).
+
+## Observaciones de F12d1 (2026-11-29)
+- [F12d1] `journey.cjs` por la rama real de pagos no puede confirmar la reserva cuando el perfil tiene `BOOKING_EVENTS_CLIENT_ID` de Booking: el cliente `journey-...` que crea no coincide y `booking-events` (`locate`, linea 61) responde 404 (aislamiento correcto). Opcion: que el recorrido use el cliente configurado o un perfil sin esa variable. Fuera de alcance de F12d1.
+
+## Observaciones de docs/audit/audits/F12/audit-58.md (F12d1)
+- [F12d2] Los spans `request handler - /{*path}` del Gateway (instrumentacion de express) no llevan la ruta plantilla; revisar su nombre y atributos en F12d2. Fuera de alcance de F12d1.
+
+## Observaciones de docs/audit/audits/F12/audit-60.md (F12d1)
+- [F12d1, TEL-I4] La respuesta de `POST /flights/v1/bookings` (v1) depende de la carrera de emisión del boleto: `tickets` llega vacía o completa según el momento, aun sin telemetría (medido apagada contra apagada en tres pruebas: PLT-A/B, PLT-I5 cambio de fecha y PLT-I5 cancelación). El comparador la cubre con la exclusión de clase X-2 y su verificación compensatoria (ADR-F12d1-06). v1 está deprecada: candidata a hacerse determinista (esperar la emisión dentro del POST) o a retirarse, y entonces se elimina X-2.
+- Revisar si grpc-tools/node-pre-gyp ya soportan tar@8 y, si es así, simplificar tools/proto-gen (volver a `packages/contracts` y eliminar la carpeta; ADR-F12d1-05, «tar (T17c)»).
+- F12d (antes de F12d4): medir la memoria con la telemetría encendida en un servicio real con 512 MiB y confirmar que el exportador por lotes acota la cola. Antecedente: exit 134 en la corrida conjunta del Gateway con `TELEMETRY_TARGET=lab` (audit-60, observación), provocado por el receptor falso que guardaba los spans.
+- [F12d1, TEL-I4] Ruido propio de las suites reales del Gateway, medido apagada contra apagada con `telemetry-parity.cjs --baseline` (no lo causa la telemetría; ver ADR-F12d1-06): listados por fecha de toda la base con desempate por UUID aleatorio (`GET /api/admin/v1/flights`, `GET /api/v2/vuelos/operaciones/vuelos`), orden de `passengers`/`tickets` y asiento elegido al reservar, y la elección de un vuelo existente en web-channel (`flightNumber` de `POST /api/v2/vuelos/bookings`). La carrera de `tickets` de PLT-I5 / E ya se eliminó en la prueba (sondeo acotado). Si se toma, hacer esas pruebas deterministas y retirar las reglas R-O1 a R-O3.

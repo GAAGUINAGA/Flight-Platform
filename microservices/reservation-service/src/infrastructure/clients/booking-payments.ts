@@ -2,7 +2,7 @@
 import process from 'node:process';
 import { Logger } from '@nestjs/common';
 import { status as grpcStatus } from '@grpc/grpc-js';
-import { decimalToMinor, DomainError } from '@flight-platform/shared';
+import { decimalToMinor, DomainError, withoutTracePropagation } from '@flight-platform/shared';
 import { PaymentResult, PaymentVerifier } from '../../application/ports';
 import { classifyStatus, DEFAULT_FIELDS, DEFAULT_STATUS_MAP, parseFields, parseStatusMap, pickField, PaymentFields, StatusMap } from './payment-status-map';
 
@@ -68,7 +68,8 @@ export class BookingPaymentVerifier implements PaymentVerifier {
     const url = `${this.config.baseUrl}${this.config.pathTemplate.replace('{paymentReference}', encodeURIComponent(input.paymentReference))}`;
     let response: Response;
     try {
-      response = await (this.config.fetchImpl ?? fetch)(url, { method: 'GET', redirect: 'manual', headers: { accept: 'application/json', ...(this.config.authValue ? { [this.config.authHeader]: this.config.authValue } : {}) }, signal: AbortSignal.timeout(this.config.timeoutMs) });
+      // La API de pagos es de Booking: la consulta nunca lleva contexto de traza (audit-58 H1).
+      response = await withoutTracePropagation(() => (this.config.fetchImpl ?? fetch)(url, { method: 'GET', redirect: 'manual', headers: { accept: 'application/json', ...(this.config.authValue ? { [this.config.authHeader]: this.config.authValue } : {}) }, signal: AbortSignal.timeout(this.config.timeoutMs) }));
     } catch { logger.warn('payments api unreachable or timed out'); throw new PaymentProviderUnavailable(); }
     if (response.status === 404) throw new DomainError('PAYMENT_NOT_AUTHORIZED');
     if (response.status === 401 || response.status === 403) { logger.error(`payments api rejected our credential status=${response.status}`); throw new PaymentProviderUnavailable(); }

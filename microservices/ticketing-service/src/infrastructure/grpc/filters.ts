@@ -1,5 +1,5 @@
 import { Catch, CallHandler, ExecutionContext, Injectable, NestInterceptor, RpcExceptionFilter } from '@nestjs/common';
-import { GRPC_STATUS_BY_CODE, requestContextFromMetadata, safeGrpcError } from '@flight-platform/shared';
+import { GRPC_STATUS_BY_CODE, requestContextFromMetadata, rpcLogFields, safeGrpcError } from '@flight-platform/shared';
 import { Logger as PinoLogger } from 'pino';
 import { Observable, tap, throwError } from 'rxjs';
 @Catch()
@@ -24,8 +24,8 @@ export class TicketingLoggingInterceptor implements NestInterceptor {
     const started = Date.now();
     this.log.debug({ rpc, correlationId: ctx?.correlationId, request: context.switchToRpc().getData() }, 'rpc request');
     return next.handle().pipe(tap({
-      next: () => this.log.info({ rpc, correlationId: ctx?.correlationId, ms: Date.now() - started }, 'rpc ok'),
-      error: (error: unknown) => this.log.warn({ rpc, correlationId: ctx?.correlationId, ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error')
+      next: () => this.log.info({ rpc, ...rpcLogFields(metadata, ctx?.correlationId), ms: Date.now() - started }, 'rpc ok'),
+      error: (error: unknown) => this.log.warn({ rpc, ...rpcLogFields(metadata, ctx?.correlationId, safeGrpcError(error).code), ms: Date.now() - started, error: safeGrpcError(error).details }, 'rpc error')
     }));
   }
 }

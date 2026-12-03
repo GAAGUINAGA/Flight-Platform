@@ -510,8 +510,11 @@ describeReal('Gateway: composición gRPC real en proceso', () => {
           let created = await reservationDb.reservation.findFirst({ where: { ownerId: owner, idempotencyKey: bookingKey } });
           for (let attempt = 0; attempt < 50 && created?.status !== 'CONFIRMED'; attempt++) { await delay(100); created = await reservationDb.reservation.findFirst({ where: { ownerId: owner, idempotencyKey: bookingKey } }); }
           expect(created?.status).toBe('CONFIRMED');
+          // audit-61 H3 (TEL-I4): la emisión de boletos es asíncrona a la confirmación; sin esta espera la respuesta repetida de abajo llegaba con `tickets` vacía
+          // o completa según la carrera, aun sin telemetría. Sondeo acotado (tope 50 intentos × 100 ms = 5 s); no cambia ninguna aserción.
+          for (let attempt = 0; attempt < 50 && created && await ticketingDb.ticket.count({ where: { bookingId: created.id, ownerId: owner, status: 'ISSUED' } }) === 0; attempt++) await delay(100);
         }
-        const booking = await request(server).post('/flights/v1/bookings').set('Authorization', token('flights:book', owner)).set('Idempotency-Key', bookingKey).send(bookingPayload);
+        const booking =await request(server).post('/flights/v1/bookings').set('Authorization', token('flights:book', owner)).set('Idempotency-Key', bookingKey).send(bookingPayload);
         expect(booking.status).toBe(paymentKind === 'ok' ? 201 : 202);
         validate('BookingDetail', booking.body);
         expect(booking.body.status).toBe(paymentKind === 'ok' ? 'CONFIRMED' : 'PENDING_PAYMENT');

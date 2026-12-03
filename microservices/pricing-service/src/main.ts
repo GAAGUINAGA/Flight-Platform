@@ -1,3 +1,4 @@
+import '@flight-platform/shared/dist/src/telemetry/start';
 import { grpcBindUrl } from './bind-host';
 import 'reflect-metadata';
 import process from 'node:process';
