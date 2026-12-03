@@ -1,4 +1,4 @@
-import { DomainError } from '@flight-platform/shared';
+import { DomainError, withSpan } from '@flight-platform/shared';
 import { changeableCabinBySegment } from './confirm-date-change';
 import { allocationOf,deterministicEventId, eventExtra, isV2Reservation, refundIdFor, seatsOf, ticketSummary, translateDependencyError } from './allocation';
 import { AncillariesPort, EventPublisher, InventoryPort, PaymentVerifier, PricingPort, TicketingPort } from './ports';
@@ -11,7 +11,7 @@ export class ResumePending {
 
   async execute(input: { limit?: number }): Promise<{ resumedCount: number }> {
     let resumedCount = 0;
-    for (const reservation of await this.store.findPending(input.limit ?? 50)) if (await this.process(reservation)) resumedCount += 1;
+    for (const reservation of await this.store.findPending(input.limit ?? 50)) if (await this.resume(reservation)) resumedCount += 1;
     return { resumedCount };
   }
 
@@ -19,8 +19,11 @@ export class ResumePending {
   async resumeOne(input: { bookingId: string; ownerId: string }): Promise<void> {
     const reservation = await this.store.findById(input.ownerId, input.bookingId);
     if (!reservation) throw new DomainError('NOT_FOUND');
-    if (PENDING_STATUSES.includes(reservation.status)) await this.process(reservation);
+    if (PENDING_STATUSES.includes(reservation.status)) await this.resume(reservation);
   }
+
+  /** Span `reserva.reanudar_pendiente` (F12d2 T6): uno por reserva reintentada, sin identificadores en el nombre. */
+  private resume(reservation: StoredReservation): Promise<boolean> { return withSpan('reserva.reanudar_pendiente', {}, () => this.process(reservation)); }
 
   /** Devuelve true si la reserva avanzó (cuenta en `resumedCount`). */
   private async process(reservation: StoredReservation): Promise<boolean> {

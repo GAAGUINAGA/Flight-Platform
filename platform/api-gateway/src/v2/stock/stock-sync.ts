@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Logger } from '@nestjs/common';
-import { flightLocalDay, flightLocalTime, withoutTracePropagation } from '@flight-platform/shared';
+import { flightLocalDay, flightLocalTime, withoutTracePropagation, withSpan, type TraceSpan } from '@flight-platform/shared';
 import { credentials, loadPackageDefinition, Metadata, type ChannelCredentials } from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
 import type { GatewayConfig } from '../../config';
@@ -88,8 +88,10 @@ export class StockSync {
     this.flushing ??= this.run().finally(() => { this.flushing = undefined; });
     return this.flushing;
   }
-  private async run(): Promise<void> {
-    const rows = await this.store.claimDue(this.clock(), 100); const byFlight = new Map<string, typeof rows>();
+  /** Span `stock.sync` (F12d2 T6): una corrida de envío de stock; `fp.batch_size` es el número de filas vencidas que reclamó. */
+  private run(): Promise<void> { return withSpan('stock.sync', {}, (span) => this.runBatch(span)); }
+  private async runBatch(span: TraceSpan): Promise<void> {
+    const rows = await this.store.claimDue(this.clock(), 100); const byFlight = new Map<string, typeof rows>(); span.setAttribute('fp.batch_size', rows.length);
     for (const row of rows) byFlight.set(row.flightInstanceId, [...(byFlight.get(row.flightInstanceId) ?? []), row]);
     for (const [flightId, group] of byFlight) {
       const ids = group.map((row) => row.id); const correlationId = group[0].correlationId ?? 'gateway-stock';

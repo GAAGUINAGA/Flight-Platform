@@ -1,7 +1,7 @@
 import process from 'node:process';
 import type { Request, Response } from 'express';
 import { Logger } from '@nestjs/common';
-import { decimalToMinor } from '@flight-platform/shared';
+import { decimalToMinor, withSpan } from '@flight-platform/shared';
 import type { GatewayConfig } from '../config';
 import { callGatewayGrpc } from '../grpc-clients';
 import { GatewayProblemError } from '../web-errors';
@@ -55,10 +55,11 @@ export class V2BookingController {
     // Canal WEB (ADR-F12c-02): interruptor y correo confirmado antes de tocar el hold. Un socio (BOOKING) no pasa por aquí.
     if (channel === 'WEB') assertWebMayPay(this.config, req.auth!);
     const { passengers, internalToExternal } = mapPassengerIds(body.passengers, `${req.auth!.ownerId}:${body.holdId}`);
-    if (!replay) await this.preflight(req, body);
+    // Spans de negocio de la compra (F12d2 T6): `compra.validar` (comprobaciones previas) y `compra.reservar` (la saga en Reservation). Sin identificadores.
+    if (!replay) await withSpan('compra.validar', {}, () => this.preflight(req, body));
     // ADR-F12c-03: los topes por usuario los aplica Reservation al insertar la reserva (con un candado por dueño); aquí solo se envían los valores y se traduce el rechazo.
     // Un reintento con la misma Idempotency-Key devuelve la reserva existente (Reservation busca primero por clave): no crea otra ni cuenta de nuevo.
-    const created = await this.call(req, 'reservation', 'createReservation', { holdId: body.holdId, passengers, payment: { paymentReference: body.payment.paymentReference }, idempotencyKey: req.header('idempotency-key'), paymentChannel: channel, deferIssuanceFailure: true, ...(channel === 'WEB' ? webLimitsFor(this.config) : {}) }).catch((error: unknown) => { throw translateWebLimitError(error); }) as { bookingId: string; status: string };
+    const created = await withSpan('compra.reservar', {}, () => this.call(req, 'reservation', 'createReservation', { holdId: body.holdId, passengers, payment: { paymentReference: body.payment.paymentReference }, idempotencyKey: req.header('idempotency-key'), paymentChannel: channel, deferIssuanceFailure: true, ...(channel === 'WEB' ? webLimitsFor(this.config) : {}) }).catch((error: unknown) => { throw translateWebLimitError(error); })) as { bookingId: string; status: string };
     // La fila de v2 se (re)escribe también en los reintentos: una caída entre Reservation y esta tabla se repara con el reintento.
     // Las reservas del canal WEB quedan marcadas como de prueba (`salesChannel.partnerId = WEB_TEST`); el cuerpo del cliente nunca decide esa marca.
     const salesChannel = channel === 'WEB' ? webSalesChannel(body.passengers.length) : body.salesChannel;
@@ -84,7 +85,8 @@ export class V2BookingController {
   }
 
   /** Idempotente por construcción: si ya estaban emitidos devuelve `issued: 0`. En PENDING_PAYMENT o TICKET_ISSUING reintenta antes de responder. */
-  async issueTickets(req: Request, bookingId: string): Promise<Json> {
+  issueTickets(req: Request, bookingId: string): Promise<Json> { return withSpan('compra.emitir', {}, () => this.issueTicketsFlow(req, bookingId)); }
+  private async issueTicketsFlow(req: Request, bookingId: string): Promise<Json> {
     let raw = await this.fetch(req, bookingId); const before = issuedCount(raw);
     if (raw.status === 'PENDING_PAYMENT' || raw.status === 'TICKET_ISSUING') raw = await this.call(req, 'reservation', 'resumeReservation', { bookingId }) as RawBooking;
     if (raw.status === 'PENDING_PAYMENT') throw new GatewayProblemError(422, 'PAYMENT_NOT_AUTHORIZED', 'El pago de Booking aún no está confirmado');

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Clock, RequestContext, requireRole, validate } from '@flight-platform/shared';
+import { Clock, RequestContext, requireRole, validate, withSpan } from '@flight-platform/shared';
 import { CabinClass } from '../domain/cabin';
 import { InventoryError } from '../domain/errors';
 import { InventoryHold } from '../domain/inventory-hold';
@@ -145,8 +145,12 @@ export class HoldUseCases {
     requireRole(ctx, 'system');
     validate(emptyRequest, input);
     const now = this.clock.now();
-    const expired = await this.uow.run((tx) => expireDue(tx, now));
-    await publishExpired(this.events, expired, now, ctx.correlationId);
-    return expired.length;
+    // Span `inventario.expirar_holds` (F12d2 T6): `fp.batch_size` es el número de holds expirados en el barrido.
+    return withSpan('inventario.expirar_holds', {}, async (span) => {
+      const expired = await this.uow.run((tx) => expireDue(tx, now));
+      span.setAttribute('fp.batch_size', expired.length);
+      await publishExpired(this.events, expired, now, ctx.correlationId);
+      return expired.length;
+    });
   }
 }
