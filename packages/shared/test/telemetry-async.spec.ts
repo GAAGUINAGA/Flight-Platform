@@ -1,4 +1,5 @@
 /* global beforeAll, beforeEach, afterEach */
+import { Buffer } from 'node:buffer';
 import { context, ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
@@ -105,6 +106,13 @@ describe('T7: ruta comodín de Nest (`/{*path}`)', () => {
     const span = exported({ 'http.request.method': 'POST', 'http.route': '/{*path}', 'http.response.status_code': 401 });
     expect(span.name).toBe('POST');
     expect(span.attributes).toEqual({ 'http.request.method': 'POST', 'http.response.status_code': 401 });
+    expect(JSON.stringify(span)).not.toContain('{*path}');
+  });
+
+  it('una capa comodín ignorada deja `/{*path}` como prefijo de la ruta del SERVER: se quita y queda la ruta plantilla real', () => {
+    const span = exported({ 'http.request.method': 'POST', 'http.route': '/{*path}/api/v2/vuelos/bookings/:id' });
+    expect(span.attributes['http.route']).toBe('/api/v2/vuelos/bookings/:id');
+    expect(span.name).toBe('POST /api/v2/vuelos/bookings/:id');
     expect(JSON.stringify(span)).not.toContain('{*path}');
   });
 
