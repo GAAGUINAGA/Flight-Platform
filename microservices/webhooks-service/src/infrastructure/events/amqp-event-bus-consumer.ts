@@ -29,6 +29,7 @@ class AmqpBatch implements BusBatch {
     const attemptHeader = delivered.properties.headers?.['x-intento'];
     return {
       body: delivered.content.toString('utf8'), attempt: typeof attemptHeader === 'number' && attemptHeader >= 0 ? attemptHeader : 0,
+      headers: delivered.properties.headers, type: delivered.properties.type, messageId: delivered.properties.messageId,
       ack: async () => { this.channel.ack(delivered); },
       requeue: async () => { this.channel.nack(delivered, false, true); },
       moveTo: async (queue, attempt, reason) => {
@@ -38,6 +39,7 @@ class AmqpBatch implements BusBatch {
           const timer = setTimeout(() => reject(new Error('confirm timeout')), CONFIRM_TIMEOUT_MS);
           this.channel.sendToQueue(queue, delivered.content, {
             persistent: true, mandatory: true, contentType: delivered.properties.contentType, messageId: delivered.properties.messageId, type: delivered.properties.type,
+            ...(delivered.properties.correlationId ? { correlationId: delivered.properties.correlationId } : {}),
             headers: { ...delivered.properties.headers, 'x-intento': attempt, ...(reason ? { 'x-motivo': reason } : {}) }
           }, (error) => { clearTimeout(timer); if (error) reject(new Error('publish nack')); else resolve(); });
         });
