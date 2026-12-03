@@ -177,7 +177,7 @@ describe('Contrato de registros v2 §6 regla 4 en los 10 procesos (audit-61 H1/H
     const req = out.lines[0].req as { headers: Record<string, unknown>; remoteAddress: unknown };
     for (const header of ['x-forwarded-for', 'x-real-ip', 'true-client-ip', 'cf-connecting-ip', 'forwarded']) expect(req.headers[header]).toBe('[REDACTED]');
     expect(req.remoteAddress).toBe('[REDACTED]');
-    expect(JSON.stringify(out.lines)).not.toMatch(/203\.0\.113\.|127\.0\.0\.1/);
+    expect(JSON.stringify(out.lines)).not.toMatch(/203\.0\.113\./); // `host` (127.0.0.1:puerto) es la dirección del servidor, no del cliente
     expect(req.headers['user-agent']).toBe('prueba-ip'); // solo se redactan las IP: el resto del registro no cambia
   });
 
