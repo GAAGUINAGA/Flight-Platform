@@ -146,6 +146,7 @@
 ## Observaciones de F12b-2 (bus de eventos)
 - (B-086) `booking.ticket_issuing` está en la lista permitida y en los contratos v1/v2 (el v2 lo conserva "por compatibilidad con v1", no exige emitirlo), pero ningún servicio lo emite desde antes de F12b-2. No se resuelve en esta entrega; decidir en F12b-3 (emisión como paso separado, `BOOKED` frente a `TICKETED`). **[2026-11-22: Booking no lo pidió; NO se quita (podría cambiar lo que observan); solo registrado. Emitirlo cambiaría lo que Booking recibe: sujeto a la regla A.]**
 - (B-087) Herramienta de reproceso de la cola de fallidos `q.webhooks.entrega.fallidos` (hoy manual desde la consola de RabbitMQ), con alarma por tamaño de la cola (ADR-F12b-05).
+- [contrato v2 §6] fijar la propiedad AMQP `correlation_id` en los mensajes del bus, independiente de la telemetría (decisión del humano en F12d2; ADR-F12d2-01).
 
 ## Observaciones de la verificación de pagos de Booking (audit-13)
 - (B-088) La segunda corrida completa del Gateway tuvo 1 fallo intermitente en `p1-security.e2e.spec.ts`, sin `ENOBUFS`; el archivo pasó aislado (49/49) y las dos corridas completas siguientes pasaron (868/868, 1 `todo`).

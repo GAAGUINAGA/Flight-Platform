@@ -65,8 +65,7 @@ export class AmqpSession implements BusSession {
       try {
         this.channel.publish(this.exchange, row.routingKey, Buffer.from(JSON.stringify(row.envelope), 'utf8'), {
           persistent: true, mandatory: true, messageId: row.eventId, type: row.routingKey, contentType: 'application/cloudevents+json',
-          // `correlation_id` (contrato v2 §6) solo viaja con el contexto de traza: con la telemetría apagada el mensaje es idéntico al de `main` (ADR-F12d2-01).
-          ...(injected ? { correlationId: row.envelope.correlationid } : {}),
+          // La propiedad AMQP `correlation_id` no se fija (fuera de F12d2: BACKLOG, contrato v2 §6; ADR-F12d2-01). Con la telemetría apagada el mensaje es el de `main`.
           headers: { 'x-correlation-id': row.envelope.correlationid, 'x-intento': 0, ...(injected ? { traceparent: injected.traceparent, ...(injected.tracestate ? { tracestate: injected.tracestate } : {}) } : {}) }
         }, (error) => finish(error ? 'CONFIRM_NACK' : undefined));
       } catch { finish('BROKER_UNAVAILABLE'); }

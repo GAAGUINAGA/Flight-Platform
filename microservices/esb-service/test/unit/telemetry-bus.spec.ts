@@ -123,7 +123,9 @@ describe('Publicación con contexto guardado (T2)', () => {
     expect(producer.attributes).toEqual({ 'messaging.system': 'rabbitmq', 'messaging.destination.name': 'flight.events', 'messaging.operation.type': 'publish', 'messaging.message.id': ID, 'fp.event_type': 'booking.confirmed' });
     const options = channel.published[0]!.options;
     expect((options.headers as Record<string, unknown>).traceparent).toBe(`00-${producer.spanContext().traceId}-${producer.spanContext().spanId}-01`);
-    expect(options.correlationId).toBe(stored.envelope.correlationid);
+    expect(options).not.toHaveProperty('correlationId'); // decisión del humano: la propiedad AMQP no se fija nunca (ADR-F12d2-01)
+    // Con telemetría la única diferencia respecto de `main` son las cabeceras de traza.
+    expect(Object.keys(options.headers as object)).toEqual(['x-correlation-id', 'x-intento', 'traceparent']);
     // El cuerpo es el sobre interno guardado, sin tocar.
     expect(JSON.parse(channel.published[0]!.body.toString('utf8'))).toEqual(stored.envelope);
   });
