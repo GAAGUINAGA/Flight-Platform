@@ -257,7 +257,10 @@
 - [F12d1] `journey.cjs` por la rama real de pagos no puede confirmar la reserva cuando el perfil tiene `BOOKING_EVENTS_CLIENT_ID` de Booking: el cliente `journey-...` que crea no coincide y `booking-events` (`locate`, linea 61) responde 404 (aislamiento correcto). Opcion: que el recorrido use el cliente configurado o un perfil sin esa variable. Fuera de alcance de F12d1.
 
 ## Observaciones de docs/audit/audits/F12/audit-58.md (F12d1)
-- [F12d2] Los spans `request handler - /{*path}` del Gateway (instrumentacion de express) no llevan la ruta plantilla; revisar su nombre y atributos en F12d2. Fuera de alcance de F12d1.
+- [F12d2] Los spans `request handler - /{*path}` del Gateway (instrumentacion de express) no llevan la ruta plantilla; revisar su nombre y atributos en F12d2. Fuera de alcance de F12d1. **Resuelto en F12d2 (T7):** las capas de Express sin ruta plantilla dejan de generar spans; ningún span se llama `/{*path}`.
+
+## Observaciones de docs/audit/audits/F12/audit-64.md (F12d1)
+- [F12d2] **Resuelto en F12d2 (T8):** la IP del cliente aparecía en los registros del Gateway (cabeceras `x-forwarded-for`, `x-real-ip`, `true-client-ip`, `cf-connecting-ip`, `forwarded` y `req.remoteAddress`). Ahora están en `REDACTED_LOG_PATHS` (`packages/shared/src/logger.ts`) y `scripts/ci/log-contract.spec.ts` lo comprueba con el registrador real del Gateway.
 
 ## Observaciones de docs/audit/audits/F12/audit-60.md (F12d1)
 - [F12d1, TEL-I4] La respuesta de `POST /flights/v1/bookings` (v1) depende de la carrera de emisión del boleto: `tickets` llega vacía o completa según el momento, aun sin telemetría (medido apagada contra apagada en tres pruebas: PLT-A/B, PLT-I5 cambio de fecha y PLT-I5 cancelación). El comparador la cubre con la exclusión de clase X-2 y su verificación compensatoria (ADR-F12d1-06). v1 está deprecada: candidata a hacerse determinista (esperar la emisión dentro del POST) o a retirarse, y entonces se elimina X-2.

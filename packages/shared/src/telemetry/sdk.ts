@@ -15,7 +15,7 @@ import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import type { TelemetryConfig } from './config';
 import { createOriginMatcher } from './origins';
-import { AllowlistSpanProcessor, EdgeSpanProcessor } from './processors';
+import { AllowlistSpanProcessor, CATCH_ALL_ROUTE, EdgeSpanProcessor } from './processors';
 import { FpPropagator } from './propagator';
 import { createFpSampler } from './sampler';
 
@@ -55,7 +55,8 @@ export function startSdk(config: TelemetryConfig): SdkHandle {
           if (typeof value === 'string' && value) span.setAttribute('fp.correlation_id', value);
         }
       }),
-      new ExpressInstrumentation({ ignoreLayersType: ['middleware', 'router'] as never }),
+      // F12d2 T7: las capas comodín de Nest (`request handler - /{*path}`) no generan spans; solo la ruta plantilla real.
+      new ExpressInstrumentation({ ignoreLayersType: ['middleware', 'router'] as never, ignoreLayers: [CATCH_ALL_ROUTE] }),
       new UndiciInstrumentation({ requireParentforSpans: true }),
       new GrpcInstrumentation({ ignoreGrpcMethods: ['Check', 'Watch'] }),
       new PrismaInstrumentation({ ignoreSpanTypes: PRISMA_IGNORED }),

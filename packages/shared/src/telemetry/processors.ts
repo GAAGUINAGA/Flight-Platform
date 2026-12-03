@@ -13,10 +13,18 @@ export const ALLOWED_ATTRIBUTES: ReadonlySet<string> = new Set([
   'fp.correlation_id', 'fp.operation', 'fp.domain', 'fp.outcome', 'fp.catalog_code', 'fp.event_type', 'fp.task', 'fp.batch_size', 'fp.cabin_class', 'fp.api_version', 'fp.cold_start'
 ]);
 
+/**
+ * Ruta comodín de Nest/Express 5 (`/{*path}`): Nest registra así su middleware con `forRoutes('*')`, y no es una ruta plantilla real.
+ * La instrumentación de Express no genera spans para esas capas (F12d2 T7) y, si una respuesta se produce dentro de una de ellas, la ruta
+ * del SERVER no se exporta (el nombre queda en el método).
+ */
+export const CATCH_ALL_ROUTE = /\{\*[^}]*\}/;
+
 export function sanitizeAttributes(attributes: Attributes | undefined, isOwnOrigin: (host: unknown, port: unknown) => boolean): Attributes {
   const clean: Attributes = {};
   if (!attributes) return clean;
   for (const [key, value] of Object.entries(attributes)) if (ALLOWED_ATTRIBUTES.has(key) && value !== undefined) clean[key] = value;
+  if (typeof clean['http.route'] === 'string' && CATCH_ALL_ROUTE.test(clean['http.route'])) delete clean['http.route'];
   // server.address y server.port solo de orígenes propios (Booking, Supabase y otros externos no salen).
   if (!isOwnOrigin(attributes['server.address'], attributes['server.port'])) { delete clean['server.address']; delete clean['server.port']; }
   return clean;
