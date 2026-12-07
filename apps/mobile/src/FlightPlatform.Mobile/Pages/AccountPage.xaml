@@ -5,11 +5,12 @@
              xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
              x:Class="FlightPlatform.Mobile.AccountPage"
              x:DataType="vm:AccountViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
              Title="Cuenta">
     <Grid>
         <Grid RowDefinitions="Auto,*">
             <controls:BrandHeader />
-            <ScrollView Grid.Row="1">
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
                 <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
                     <Label Text="Mi cuenta" Style="{StaticResource Heading}" />
                     <Label Text="{Binding Name}" IsVisible="{Binding HasName}" />

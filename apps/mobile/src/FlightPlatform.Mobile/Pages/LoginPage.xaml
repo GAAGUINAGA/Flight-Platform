@@ -5,15 +5,16 @@
              xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
              x:Class="FlightPlatform.Mobile.LoginPage"
              x:DataType="vm:LoginViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
              Title="Acceso">
     <Grid>
         <Grid RowDefinitions="Auto,*">
             <!-- Cabecera de la marca, la misma de todas las pantallas (la web la repite en cada página) -->
             <controls:BrandHeader />
-            <ScrollView Grid.Row="1">
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
                 <VerticalStackLayout Padding="{StaticResource PadS6}" Spacing="{StaticResource SpaceS4}">
-                    <Label Text="Accede a tu cuenta" Style="{StaticResource Heading}" />
-                    <Label Text="Inicia sesión para buscar y reservar vuelos." Style="{StaticResource Muted}" />
+                    <Label Text="{Binding Heading}" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding Subheading}" Style="{StaticResource Muted}" />
 
                     <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
                         <Label Text="Correo electrónico" Style="{StaticResource FieldLabel}" />
@@ -22,7 +23,7 @@
                         </Border>
                     </VerticalStackLayout>
 
-                    <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                    <VerticalStackLayout Spacing="{StaticResource SpaceS1}" IsVisible="{Binding ShowPassword}">
                         <Label Text="Contraseña" Style="{StaticResource FieldLabel}" />
                         <Border Style="{StaticResource FieldBox}">
                             <Entry Text="{Binding Password}" IsPassword="True" Placeholder="Contraseña" AutomationId="password" SemanticProperties.Description="Contraseña" />
@@ -43,8 +44,8 @@
                     <Button Text="{Binding SubmitText}" Command="{Binding SubmitCommand}" IsEnabled="{Binding IsNotBusy}" AutomationId="submit" />
                     <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
                     <Button Text="{Binding ToggleText}" Command="{Binding ToggleModeCommand}" Style="{StaticResource Secondary}" />
-                    <Button Text="Olvidé mi contraseña" Command="{Binding RecoverCommand}" Style="{StaticResource LinkButton}" />
-                    <Button Text="Reenviar correo de confirmación" Command="{Binding ResendCommand}" Style="{StaticResource LinkButton}" />
+                    <Button Text="Olvidé mi contraseña" Command="{Binding RecoverCommand}" Style="{StaticResource LinkButton}" IsVisible="{Binding ShowPassword}" />
+                    <Button Text="Reenviar correo de confirmación" Command="{Binding ResendCommand}" Style="{StaticResource LinkButton}" IsVisible="{Binding ShowPassword}" />
                 </VerticalStackLayout>
             </ScrollView>
         </Grid>

@@ -38,6 +38,10 @@
                     <Label Text="Crear cuenta" Style="{StaticResource DrawerItemText}" />
                     <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnSignUpTapped" /></Border.GestureRecognizers>
                 </Border>
+                <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedOut}">
+                    <Label Text="Recuperar contraseña" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnRecoverTapped" /></Border.GestureRecognizers>
+                </Border>
             </VerticalStackLayout>
         </Border>
     </Grid>

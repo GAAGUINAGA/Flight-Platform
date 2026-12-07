@@ -71,6 +71,16 @@ public class RepoRulesTests
     }
 
     [Fact]
+    public void RecoverPasswordOpensRecoveryAndThereIsNoFlightStatusLinkUntilM3()
+    {
+        var nav = File.ReadAllText(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "AppNav.cs"));
+        Assert.Contains("\"/recuperar\" => ToRecoverAsync", nav);
+        Assert.DoesNotContain("\"/estado\"", nav); // sin pantalla no hay enlace (el pie omite las rutas sin acción); «Estado de un vuelo» llega en M3
+        var menu = File.ReadAllText(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Controls", "MenuDrawer.xaml"));
+        Assert.Contains("Recuperar contraseña", menu); Assert.DoesNotContain("Estado de un vuelo", menu);
+    }
+
+    [Fact]
     public void TheLightThemeOnlyIsForced()
     {
         var app = File.ReadAllText(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "App.xaml.cs"));

@@ -8,6 +8,7 @@ public static class AppNav
 {
 	public static Task ToSearchAsync() => GoAsync("//main");
 	public static Task ToLoginAsync(bool signUp = false) => GoAsync($"//login?mode={(signUp ? "signup" : "signin")}");
+	public static Task ToRecoverAsync() => GoAsync("//login?mode=recover");
 	public static Task ToAccountAsync() => GoAsync("//account");
 
 	/// <summary>La acción de una ruta de la web, o null si la app todavía no tiene esa pantalla (p. ej. «/estado» llega en M3).</summary>
@@ -16,8 +17,8 @@ public static class AppNav
 		"/" => ToSearchAsync,
 		"/acceso" => () => ToLoginAsync(false),
 		"/registro" => () => ToLoginAsync(true),
-		// «Recuperar contraseña»: la pantalla de acceso tiene «Olvidé mi contraseña» (la web usa otra página para lo mismo).
-		"/recuperar" => () => ToLoginAsync(false),
+		// «Recuperar contraseña» abre el acceso directamente en el modo de recuperación (la web usa otra página para lo mismo).
+		"/recuperar" => ToRecoverAsync,
 		_ => null
 	};
 
