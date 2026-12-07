@@ -25,7 +25,7 @@ public class MainActivity : MauiAppCompatActivity
     protected override void OnResume()
     {
         base.OnResume();
-        // La barra de estado lleva el azul de la marca (ColorPrimary de los tokens) con iconos claros, como la cabecera de la web.
+        // Iconos claros sobre el azul de la marca (el color de fondo de la barra lo da el fondo de la página, ya que desde la API 35 la barra es transparente).
         if (Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue("ColorPrimary", out var value) == true && value is Microsoft.Maui.Graphics.Color primary && Window is { } window)
         {
 #pragma warning disable CA1422 // obsoleto desde la API 35, pero sigue siendo la forma de colorearla en las anteriores (mínima 26)

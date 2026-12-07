@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <!-- Estilos base escritos a mano SOLO con StaticResource de Tokens.xaml (una prueba rechaza colores y tamaños de letra literales).
      Objetivo (§3.5, cambio de decisión 2026-11-29): que la app LUZCA COMO LA WEB (platform/web/src/components/ui/ui.module.css).
      Cada pantalla de M2 a M4 usa ESTOS estilos; no define los suyos. -->
@@ -11,8 +11,8 @@
          y se expresan con los mismos números (dp = px CSS). Los colores y las letras SIEMPRE vienen de Tokens.xaml. -->
     <Thickness x:Key="PillPadding">16,8</Thickness>                 <!-- .pill / .account: space-s2 space-s4 -->
     <x:Double x:Key="SizeRadio">16</x:Double>                        <!-- .pill input: 16 × 16 -->
-    <x:Double x:Key="SizeHalfControl">24</x:Double>                  <!-- .swap: radius-pill sobre 48 -->
-    <x:Double x:Key="SizeHalfControlSmall">20</x:Double>             <!-- .account: radius-pill sobre 40 -->
+    <x:Int32 x:Key="SizeHalfControl">24</x:Int32>                  <!-- .swap: radius-pill sobre 48 -->
+    <x:Int32 x:Key="SizeHalfControlSmall">20</x:Int32>             <!-- .account: radius-pill sobre 40 -->
     <Thickness x:Key="IconPadding">15</Thickness>                    <!-- icono de 18 centrado en 48 -->
     <x:Double x:Key="SizeChevron">16</x:Double>
     <Thickness x:Key="HeaderPadding">16,0</Thickness>                <!-- .headerInner: calc(100% - space-s8) -->
@@ -198,7 +198,9 @@
         <Setter Property="VerticalOptions" Value="Start" />
     </Style>
     <!-- Botón cuadrado para quitar un tramo (.remove): borde fuerte, icono de papelera en el rojo de error. -->
+    <Thickness x:Key="RemoveMargin">12,0,0,0</Thickness>                <!-- separación (space-s3) del botón de quitar; va como margen para que, oculto, no deje un hueco -->
     <Style x:Key="RemoveButton" TargetType="ImageButton">
+        <Setter Property="Margin" Value="{StaticResource RemoveMargin}" />
         <Setter Property="WidthRequest" Value="{StaticResource SizeControl}" />
         <Setter Property="HeightRequest" Value="{StaticResource SizeControl}" />
         <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />

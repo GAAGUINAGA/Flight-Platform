@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<!-- Valores locales NO versionados (URL del BFF, URL de Supabase y anon key): ver local.build.props.example y el README. En CI llegan con -p: desde variables públicas. -->
 	<Import Project="..\..\local.build.props" Condition="Exists('..\..\local.build.props')" />
@@ -43,7 +43,9 @@
 		<MauiImage Include="Resources\Images\logo_dark.svg" BaseSize="184,40" />
 		<MauiImage Include="Resources\Images\logo_light.svg" BaseSize="184,40" />
 		<!-- Iconos de Lucide (ISC) con el trazo en el color de su token: los mismos de la web (el comentario de cada .svg dice cuál). -->
-		<MauiImage Include="Resources\Images\icon_*.svg" BaseSize="32,32" />
+		<MauiImage Include="Resources\Images\icon_*.svg" Exclude="Resources\Images\icon_plane.svg" BaseSize="32,32" />
+		<!-- El avión del botón «Buscar vuelos» mide 18 dp, como en la web. -->
+		<MauiImage Include="Resources\Images\icon_plane.svg" BaseSize="18,18" />
 		<!-- Fotografías de la marca redimensionadas desde packages/brand (apps/mobile/tools/resize-photos.py): se copian tal cual, sin volver a escalarlas. -->
 		<MauiImage Include="Resources\Images\photo_*.jpg" Resize="false" />
 		<MauiFont Include="Resources\Fonts\*.ttf" />

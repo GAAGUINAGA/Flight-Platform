@@ -9,10 +9,11 @@
              xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
              x:Class="FlightPlatform.Mobile.SearchPage"
              x:DataType="vm:SearchViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
              Title="Buscar vuelos">
     <Grid>
         <ScrollView x:Name="Scroller">
-            <VerticalStackLayout Spacing="0">
+            <VerticalStackLayout Spacing="0" BackgroundColor="{StaticResource ColorBackground}">
                 <controls:BrandHeader />
 
                 <!-- Encabezado (.hero): foto con velo azul; encima, el rótulo y la tarjeta del buscador -->
@@ -90,7 +91,7 @@
                                                                 </Grid>
                                                             </Border>
                                                         </VerticalStackLayout>
-                                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpaceS3}">
+                                                        <Grid ColumnDefinitions="*,Auto">
                                                             <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
                                                                 <Label Text="{Binding DateLabel}" Style="{StaticResource FieldLabel}" />
                                                                 <Border Style="{StaticResource FieldBox}">
