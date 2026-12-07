@@ -24,7 +24,9 @@ const messageOf = (code: string): string => graphql.messageFor(code, 'VALIDATION
 /** Códigos que SOLO tiene el BFF (capa HTTP propia del BFF; GraphQL usa GRAPHQL_BAD_REQUEST para lo mismo). */
 const BFF_ONLY: Record<string, string> = {
   MALFORMED_REQUEST: 'JSON mal formado, método no permitido o petición por HTTP sin cifrar (GraphQL: GRAPHQL_BAD_REQUEST, mismo texto «La petición no es válida.»)',
-  UNSUPPORTED_MEDIA_TYPE: 'el cuerpo no es application/json (GraphQL no lo distingue)'
+  UNSUPPORTED_MEDIA_TYPE: 'el cuerpo no es application/json (GraphQL no lo distingue)',
+  GATEWAY_TIMEOUT: 'traducción cerrada del BFF (decisión del humano, MOVIL #3): 408/504 del Gateway y plazo agotado → 504; GraphQL reenvía el estado del Gateway',
+  BAD_GATEWAY: 'traducción cerrada del BFF (decisión del humano, MOVIL #3): cualquier otro estado inesperado del Gateway → 502 sin cuerpo; GraphQL reenvía el estado del Gateway'
 };
 /** Códigos de GraphQL que el BFF todavía no necesita, y por qué. Al llegar la pantalla que los usa, pasan al catálogo del BFF (y salen de esta tabla). */
 const NOT_YET_IN_BFF: Record<string, string> = {
@@ -66,7 +68,8 @@ describe('catálogo de errores del BFF frente al de GraphQL (H5)', () => {
   it('la traducción de una respuesta del Gateway es la misma (código, categoría, mensaje, estado y Retry-After) para los códigos que comparten', () => {
     const shared = knownCodes().filter((code) => graphqlCodes.includes(code));
     const types = ['https://flight-platform.dev/problems/email-not-verified', 'https://flight-platform.dev/problems/web-payments-disabled', 'https://evil.example/web-payments-disabled', undefined];
-    for (const status of [400, 401, 403, 404, 409, 410, 422, 429, 500, 502, 503, 504]) {
+    // Solo los estados que el BFF CONSERVA (traducción cerrada, MOVIL #3). Los demás se traducen distinto a propósito: ver la prueba siguiente.
+    for (const status of [400, 401, 403, 404, 409, 410, 413, 422, 429]) {
       const bodies: unknown[] = [undefined, {}, { code: 'CODIGO_RARO' }, { code: 'UNAUTHORIZED' }, ...shared.map((code) => ({ code })), ...types.map((type) => ({ type }))];
       for (const body of bodies) for (const retryAfter of [null, '7']) {
         const failure: GatewayFailure = { status, body, retryAfter };
@@ -75,7 +78,13 @@ describe('catálogo de errores del BFF frente al de GraphQL (H5)', () => {
       }
     }
     // Un cuerpo no válido del Gateway nunca filtra un código ni un texto propio de GraphQL en ninguno de los dos.
-    expect(pick(fromGatewayFailure({ status: 502, body: { code: 'HOLD_EXPIRED' }, invalidBody: true }))).toEqual(pick(graphql.fromGatewayFailure({ status: 502, body: { code: 'HOLD_EXPIRED' }, invalidBody: true })));
+    expect(pick(fromGatewayFailure({ status: 409, body: { code: 'HOLD_EXPIRED' }, invalidBody: true }))).toEqual(pick(graphql.fromGatewayFailure({ status: 409, body: { code: 'HOLD_EXPIRED' }, invalidBody: true })));
+  });
+  it('diferencia intencional (traducción cerrada): 408/504 → 504 GATEWAY_TIMEOUT, 503 → 503 y todo lo demás → 502 BAD_GATEWAY, sin cuerpo; GraphQL reenvía el estado del Gateway', () => {
+    for (const status of [408, 504]) expect(pick(fromGatewayFailure({ status, body: { code: 'HOLD_EXPIRED' } }))).toMatchObject({ code: 'GATEWAY_TIMEOUT', httpStatus: 504, category: 'UNAVAILABLE' });
+    expect(pick(fromGatewayFailure({ status: 503, body: {} }))).toMatchObject({ code: 'GATEWAY_UNAVAILABLE', httpStatus: 503 });
+    for (const status of [100, 301, 405, 500, 501, 502, 505, 599]) expect(pick(fromGatewayFailure({ status, body: { code: 'SEAT_TAKEN', detail: 'interno' } }))).toMatchObject({ code: 'BAD_GATEWAY', httpStatus: 502, message: 'El servicio respondió algo inesperado. Inténtalo en unos segundos.' });
+    expect(graphql.fromGatewayFailure({ status: 501, body: {} }).httpStatus).toBe(501); // lo que el BFF ya NO hace
   });
   it('diferencia intencional comprobada: un código de compra que el BFF aún no tiene cae al genérico, no al texto de GraphQL', () => {
     expect(fromGatewayFailure({ status: 409, body: { code: 'HOLD_EXPIRED' } })).toMatchObject({ code: 'UNKNOWN_GATEWAY_ERROR', message: 'No pudimos completar la operación.' });

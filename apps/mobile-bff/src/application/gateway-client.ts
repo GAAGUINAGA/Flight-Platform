@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { fromGatewayFailure, gatewayUnavailable, safeInvalidParams } from '../domain/errors';
+import { classifyGatewayStatus, fromGatewayFailure, gatewayTimeout, gatewayUnavailable, safeInvalidParams, WAKING_GATEWAY_STATUSES } from '../domain/errors';
 import { fieldsFromInvalidParams } from '../domain/fields';
 import { isValidTracestate, isValidTraceparent } from '../domain/correlation';
 import { GatewayNetworkError, type Clock, type GatewayPort, type GatewayResponse, type RequestContext, type Telemetry } from './ports';
@@ -56,10 +56,10 @@ export class GatewayClient {
       // Cualquier respuesta que no sea de arranque o caída demuestra que el Gateway está despierto (un 4xx también).
       // El `/health` responde 503 CON cuerpo JSON cuando un nodo interno está DOWN: eso también prueba que el Gateway está despierto (el 503 de Render al arrancar no trae JSON).
       const isHealth = call.path === `${V2}/health`;
-      if (response.status < 500 || (isHealth && response.status === 503 && typeof response.body === 'object' && response.body !== null)) this.lastOkAt = this.clock.now();
+      if ((response.status < 500 && response.status !== 408) || (isHealth && response.status === 503 && typeof response.body === 'object' && response.body !== null)) this.lastOkAt = this.clock.now();
       return response;
     } catch (error) {
-      if (error instanceof GatewayNetworkError) { this.telemetry.recordError(error); throw gatewayUnavailable(warmingOnFailure); }
+      if (error instanceof GatewayNetworkError) { this.telemetry.recordError(error); throw warmingOnFailure ? gatewayUnavailable(true) : error.timedOut ? gatewayTimeout() : gatewayUnavailable(false); }
       throw error;
     } finally { span.end(); }
   }
@@ -67,9 +67,9 @@ export class GatewayClient {
   private failure(response: GatewayResponse, ctx: RequestContext, warming: boolean): never {
     const passengers = ctx.passengerIds ?? [];
     const params = typeof response.body === 'object' && response.body !== null ? safeInvalidParams((response.body as { invalidParams?: unknown }).invalidParams) : [];
-    const error = fromGatewayFailure({ status: response.status < 400 ? 502 : response.status, body: response.body, retryAfter: response.retryAfter, invalidBody: response.invalidBody }, fieldsFromInvalidParams(params, passengers));
-    // Un 502/503/504 con el Gateway posiblemente frío es «despertando», no un error.
-    if (error.category === 'UNAVAILABLE' && warming) throw gatewayUnavailable(true);
+    const error = fromGatewayFailure({ status: response.status, body: response.body, retryAfter: response.retryAfter, invalidBody: response.invalidBody }, fieldsFromInvalidParams(params, passengers));
+    // Con el Gateway posiblemente frío, 408/502/503/504 es «despertando», no un error (excepción de la traducción cerrada, §2.8).
+    if (warming && WAKING_GATEWAY_STATUSES.has(response.status)) throw gatewayUnavailable(true);
     throw error;
   }
 
@@ -77,7 +77,7 @@ export class GatewayClient {
   async read(ctx: RequestContext, call: GatewayCall): Promise<GatewayResponse> {
     const cold = this.possiblyCold();
     const response = await this.send(ctx, call, cold ? this.policy.coldTimeoutMs : this.policy.timeoutMs, cold);
-    const accepted = call.accept ? call.accept.includes(response.status) : response.status < 400;
+    const accepted = call.accept ? call.accept.includes(response.status) : classifyGatewayStatus(response.status) === 'success';
     if (!accepted || (response.invalidBody && response.status !== 204)) this.failure(response, ctx, cold);
     return response;
   }
@@ -89,7 +89,7 @@ export class GatewayClient {
       if (this.possiblyCold()) throw gatewayUnavailable(true); // no despertó: no se envía nada
     }
     const response = await this.send(ctx, call, this.policy.timeoutMs, false);
-    const accepted = call.accept ? call.accept.includes(response.status) : response.status < 400;
+    const accepted = call.accept ? call.accept.includes(response.status) : classifyGatewayStatus(response.status) === 'success';
     if (!accepted || (response.invalidBody && response.status !== 204)) this.failure(response, ctx, false);
     return response;
   }

@@ -17,7 +17,7 @@ export const baseConfig: BffConfig = {
 
 export class FakeClock implements Clock { constructor(public time = Date.parse('2026-12-01T12:00:00Z')) {} now(): number { return this.time; } advance(ms: number): void { this.time += ms; } }
 
-export type Handler = (request: GatewayRequest) => GatewayResponse | 'network-error';
+export type Handler = (request: GatewayRequest) => GatewayResponse | 'network-error' | 'timeout';
 /** Gateway falso: registra cada petición saliente y responde con el manejador. */
 export class FakeGateway implements GatewayPort {
   readonly sent: GatewayRequest[] = [];
@@ -26,6 +26,7 @@ export class FakeGateway implements GatewayPort {
     this.sent.push(request);
     const result = this.handler(request);
     if (result === 'network-error') throw new GatewayNetworkError();
+    if (result === 'timeout') throw new GatewayNetworkError(true);
     return result;
   }
 }

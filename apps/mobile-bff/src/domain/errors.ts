@@ -41,7 +41,9 @@ const MESSAGES: Record<string, string> = {
   UNKNOWN_GATEWAY_ERROR: 'No pudimos completar la operación.',
   PAYLOAD_TOO_LARGE: 'La petición es demasiado grande.',
   UNSUPPORTED_MEDIA_TYPE: 'La petición debe ser JSON.',
-  MALFORMED_REQUEST: 'La petición no es válida.'
+  MALFORMED_REQUEST: 'La petición no es válida.',
+  GATEWAY_TIMEOUT: 'El servicio tardó demasiado en responder. Inténtalo en unos segundos.',
+  BAD_GATEWAY: 'El servicio respondió algo inesperado. Inténtalo en unos segundos.'
 };
 export function messageFor(code: string, category: ErrorCategory): string {
   return MESSAGES[code] ?? (category === 'INTERNAL' ? MESSAGES.INTERNAL_ERROR : category === 'UNAVAILABLE' ? MESSAGES.PROVIDER_UNAVAILABLE : MESSAGES.UNKNOWN_GATEWAY_ERROR);
@@ -83,9 +85,34 @@ const WEB_CHANNEL_CODES: ReadonlyMap<string, string> = new Map([
   ['https://flight-platform.dev/problems/web-payments-disabled', 'WEB_PAYMENTS_DISABLED']
 ]);
 
+/**
+ * TRADUCCIÓN CERRADA de los estados del Gateway (decisión del humano, auditoría MOVIL #3): NINGÚN estado del Gateway se reenvía tal cual; la app no depende de su semántica interna
+ * y el contrato no crece con cada código nuevo. Esta tabla es la única y la usan todas las operaciones que llaman al Gateway.
+ *   - 2xx (200–299): respuesta correcta (lo acepta cada operación; un 2xx que la operación no espera cae en 502).
+ *   - 400, 401, 403, 404, 409, 410, 413, 422, 429: tienen significado para la app; se conservan, con el código del catálogo.
+ *   - 408 y 504 (y el plazo agotado del propio BFF)  → 504 GATEWAY_TIMEOUT.
+ *   - 503 (y no poder conectar)                      → 503 GATEWAY_UNAVAILABLE.
+ *   - cualquier otro (1xx, 3xx, otros 4xx, 500, 501, 502, otros 5xx…) → 502 BAD_GATEWAY, sin cuerpo ni detalle del Gateway.
+ * Excepción declarada (diseño §2.8): con el Gateway posiblemente FRÍO, 408/502/503/504, el plazo agotado y no poder conectar se responden como 503 con `warming` (una espera, no un error).
+ */
+export const PRESERVED_GATEWAY_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 409, 410, 413, 422, 429]);
+export const WAKING_GATEWAY_STATUSES: ReadonlySet<number> = new Set([408, 502, 503, 504]);
+export type GatewayStatusClass = 'success' | 'preserved' | 'timeout' | 'unavailable' | 'bad-gateway';
+export function classifyGatewayStatus(status: number): GatewayStatusClass {
+  if (status >= 200 && status < 300) return 'success';
+  if (PRESERVED_GATEWAY_STATUSES.has(status)) return 'preserved';
+  if (status === 408 || status === 504) return 'timeout';
+  if (status === 503) return 'unavailable';
+  return 'bad-gateway';
+}
+
 export interface GatewayFailure { status: number; body?: unknown; retryAfter?: string | null; invalidBody?: boolean }
 /** Traduce una respuesta de error del Gateway (ProblemDetails v2) a un error público. `fields` los arma `fieldsFromInvalidParams` (fields.ts). */
 export function fromGatewayFailure(failure: GatewayFailure, fields: FieldError[] = []): PublicError {
+  const klass = classifyGatewayStatus(failure.status);
+  if (klass === 'timeout') return gatewayTimeout();
+  if (klass === 'unavailable') return gatewayUnavailable();
+  if (klass !== 'preserved') return badGateway(); // sin reenviar el cuerpo ni el detalle del Gateway
   const problem = typeof failure.body === 'object' && failure.body !== null ? failure.body as { code?: unknown; type?: unknown } : {};
   const webCode = failure.invalidBody || typeof problem.type !== 'string' ? undefined : WEB_CHANNEL_CODES.get(problem.type);
   const rawCode = webCode ?? (typeof problem.code === 'string' ? problem.code : undefined);
@@ -103,4 +130,6 @@ export const validationFailed = (fields: FieldError[] = []): PublicError => new 
 export const unauthenticated = (): PublicError => new PublicError({ code: 'UNAUTHENTICATED', category: 'UNAUTHENTICATED', httpStatus: 401 });
 export const rateLimited = (retryAfterSeconds: number): PublicError => new PublicError({ code: 'RATE_LIMIT_EXCEEDED', category: 'RATE_LIMITED', httpStatus: 429, retryAfterSeconds });
 export const gatewayUnavailable = (warming = false): PublicError => new PublicError({ code: 'GATEWAY_UNAVAILABLE', category: 'UNAVAILABLE', httpStatus: 503, retryAfterSeconds: warming ? 5 : null, warming });
+export const gatewayTimeout = (): PublicError => new PublicError({ code: 'GATEWAY_TIMEOUT', category: 'UNAVAILABLE', httpStatus: 504 });
+export const badGateway = (): PublicError => new PublicError({ code: 'BAD_GATEWAY', category: 'UNAVAILABLE', httpStatus: 502 });
 export const notFound = (): PublicError => new PublicError({ code: 'NOT_FOUND', category: 'NOT_FOUND', httpStatus: 404 });

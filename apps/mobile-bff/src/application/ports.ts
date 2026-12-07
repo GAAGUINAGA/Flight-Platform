@@ -10,7 +10,8 @@ export interface GatewayRequest {
 export interface GatewayResponse { status: number; body: unknown; retryAfter: string | null; invalidBody: boolean }
 export interface GatewayPort { send(request: GatewayRequest): Promise<GatewayResponse> }
 /** Fallo de red o de plazo al llamar al Gateway (el adaptador lo lanza; el cliente lo traduce a GATEWAY_UNAVAILABLE). */
-export class GatewayNetworkError extends Error { constructor() { super('gateway network error'); this.name = 'GatewayNetworkError'; } }
+/** El Gateway no respondió: `timedOut` = se agotó el plazo (→ 504); si no, no se pudo conectar (→ 503). */
+export class GatewayNetworkError extends Error { constructor(readonly timedOut = false) { super('gateway network error'); this.name = 'GatewayNetworkError'; } }
 
 export interface Viewer { userId: string; emailVerified: boolean; name: string | null }
 export interface TokenVerifier { verify(token: string): Promise<Viewer | undefined> }

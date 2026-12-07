@@ -207,9 +207,9 @@
     },
     "502": {
       "error": {
-        "code": "PROVIDER_UNAVAILABLE",
+        "code": "BAD_GATEWAY",
         "category": "UNAVAILABLE",
-        "message": "El servicio no está disponible por ahora. Inténtalo en unos segundos.",
+        "message": "El servicio respondió algo inesperado. Inténtalo en unos segundos.",
         "retryable": true,
         "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
         "fields": []
@@ -229,9 +229,9 @@
     },
     "504": {
       "error": {
-        "code": "PROVIDER_UNAVAILABLE",
+        "code": "GATEWAY_TIMEOUT",
         "category": "UNAVAILABLE",
-        "message": "El servicio no está disponible por ahora. Inténtalo en unos segundos.",
+        "message": "El servicio tardó demasiado en responder. Inténtalo en unos segundos.",
         "retryable": true,
         "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
         "fields": []

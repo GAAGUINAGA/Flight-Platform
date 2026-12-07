@@ -107,9 +107,10 @@ const CONDITIONS: Condition[] = [
   { name: 'límite de ritmo', run: async (r) => { const h = await make({ config: { rateLimitPublicPerMin: 1, rateLimitAuthPerMin: 1, rateLimitValidatePerMin: 1 } }); await send(h, r, 'primera'); return [await send(h, r, 'segunda')]; } },
   // Gateway: cada falla se prueba con el Gateway FRÍO (instancia nueva: el BFF lo trata como «despertando») y con el Gateway ACTIVO (ya respondió bien antes: el error se reenvía tal cual).
   { name: 'Gateway devuelve 4xx', run: (r) => gatewayFailures(r, [400, 401, 403, 404, 409, 410, 413, 422, 429]) },
-  { name: 'Gateway devuelve 5xx', run: (r) => gatewayFailures(r, [500, 502, 504]) },
+  { name: 'Gateway devuelve 5xx', run: (r) => gatewayFailures(r, [408, 500, 501, 502, 504, 505]) },
   { name: 'Gateway no disponible (503)', run: (r) => gatewayFailures(r, [503]) },
-  { name: 'Gateway no responde a tiempo', run: async (r) => { const cold = await make({ handler: () => 'network-error' }); const warm = await make(); await send(warm, r, 'calentar'); warm.gateway.handler = () => 'network-error'; return [await send(cold, r, 'sin respuesta (frío)'), await send(warm, r, 'sin respuesta (activo)')]; } },
+  { name: 'Gateway no responde a tiempo', run: async (r) => { const cold = await make({ handler: () => 'timeout' }); const warm = await make(); await send(warm, r, 'calentar'); warm.gateway.handler = () => 'timeout'; return [await send(cold, r, 'plazo agotado (frío)'), await send(warm, r, 'plazo agotado (activo)')]; } },
+  { name: 'Gateway no se puede conectar', run: async (r) => { const cold = await make({ handler: () => 'network-error' }); const warm = await make(); await send(warm, r, 'calentar'); warm.gateway.handler = () => 'network-error'; return [await send(cold, r, 'sin conexión (frío)'), await send(warm, r, 'sin conexión (activo)')]; } },
   { name: 'error interno inesperado', run: async (r) => [await send(await make({ handler: () => { throw new Error('boom'); } }), r, 'excepción')] }
 ];
 async function gatewayFailures(route: Route, statuses: number[]): Promise<Seen[]> {
@@ -130,7 +131,8 @@ const NOT_APPLICABLE: Array<{ condition: string; routes: (route: Route) => boole
   { condition: 'Gateway devuelve 4xx', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
   { condition: 'Gateway devuelve 5xx', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
   { condition: 'Gateway no disponible (503)', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
-  { condition: 'Gateway no responde a tiempo', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' }
+  { condition: 'Gateway no responde a tiempo', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
+  { condition: 'Gateway no se puede conectar', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' }
 ];
 const notApplicable = (route: Route, condition: string): string | undefined => NOT_APPLICABLE.find((entry) => entry.condition === condition && entry.routes(route))?.reason;
 
@@ -177,6 +179,42 @@ describe('H3: matriz ruta × condición', () => {
     const route = ROUTES.find((r) => r.key === 'POST /mobile/v1/flights/search')!; const h = await make({ config: { maxBodyBytes: 64 } });
     expect((await send(h, route, 'grande', { contentType: 'application/json', raw: JSON.stringify(BIG) })).status).toBe(413);
     expect((await send(h, route, 'tipo', { contentType: 'text/plain', raw: 'hola' })).status).toBe(415);
+  });
+  it('EXHAUSTIVA: el Gateway responde CADA estado del 100 al 599 (frío y activo) y el BFF emite solo estados declarados, con la traducción cerrada', async () => {
+    const emitted = new Map<string, Set<number>>();
+    for (const route of ROUTES.filter((r) => r.gateway)) {
+      const { op } = operations.find((o) => o.key === route.key)!;
+      const h = await make({ config: { rateLimitPublicPerMin: 100000 } });
+      for (const mode of ['frío', 'activo'] as const) for (let status = 100; status <= 599; status++) {
+        h.gateway.handler = (request) => ({ status, body: status >= 200 && status < 300 ? (okHandler(request) as { body: unknown }).body : request.path.endsWith('/health') ? { status: 'X' } : { code: 'SEAT_TAKEN', detail: 'interno', type: 'https://interno', status }, retryAfter: null, invalidBody: false });
+        if (mode === 'activo') { h.gateway.handler = okHandler; await send(h, route, 'calentar'); h.gateway.handler = (request) => ({ status, body: status >= 200 && status < 300 ? (okHandler(request) as { body: unknown }).body : request.path.endsWith('/health') ? { status: 'X' } : { code: 'SEAT_TAKEN', detail: 'interno', type: 'https://interno', status }, retryAfter: null, invalidBody: false }); }
+        else h.clock.advance(700_000); // pasó más de GATEWAY_COLD_AFTER_MS sin un éxito: «posiblemente frío»
+        const seen = await send(h, route, `Gateway ${status} (${mode})`);
+        const set = emitted.get(route.key) ?? new Set<number>(); set.add(seen.status); emitted.set(route.key, set);
+        expect({ route: route.key, gateway: status, mode, emitted: seen.status, declared: Boolean(op.responses[String(seen.status)]) }).toEqual({ route: route.key, gateway: status, mode, emitted: seen.status, declared: true });
+        const schema = responseSchema(op, seen.status); const validate = schemaOf(schema!)!;
+        expect({ route: route.key, gateway: status, mode, valid: validate(seen.body) }).toEqual({ route: route.key, gateway: status, mode, valid: true });
+        // Traducción cerrada: ningún estado del Gateway se reenvía fuera de la tabla, y el cuerpo nunca trae el detalle del Gateway.
+        if (route.key !== 'GET /mobile/v1/health' && !(seen.status >= 200 && seen.status < 300)) {
+          expect([400, 401, 403, 404, 409, 410, 413, 422, 429, 502, 503, 504]).toContain(seen.status);
+          expect(JSON.stringify(seen.body)).not.toMatch(/interno|SEAT_TAKEN|https:\/\/interno/);
+        }
+      }
+    }
+    // Lo que el informe audit-3 encontró: el Gateway activo responde 408 o 501.
+    expect([...emitted.get('POST /mobile/v1/flights/search')!].sort()).toEqual(expect.arrayContaining([200, 502, 503, 504]));
+    expect(emitted.get('POST /mobile/v1/flights/search')!.has(408)).toBe(false); expect(emitted.get('POST /mobile/v1/flights/search')!.has(501)).toBe(false);
+  }, 300_000);
+  it('traducción puntual: activo 408/504 → 504 GATEWAY_TIMEOUT, 503 → 503, 501 y 500 → 502 BAD_GATEWAY; frío → 503 warming', async () => {
+    const route = ROUTES.find((r) => r.key === 'POST /mobile/v1/flights/search')!;
+    const code = (seen: Seen): string => (seen.body as { error: { code: string } }).error.code;
+    for (const [gw, status, name] of [[408, 504, 'GATEWAY_TIMEOUT'], [504, 504, 'GATEWAY_TIMEOUT'], [503, 503, 'GATEWAY_UNAVAILABLE'], [501, 502, 'BAD_GATEWAY'], [500, 502, 'BAD_GATEWAY'], [302, 502, 'BAD_GATEWAY']] as const) {
+      const warm = await make(); await send(warm, route, 'calentar'); warm.gateway.handler = failing(gw);
+      const seen = await send(warm, route, `Gateway ${gw} (activo)`); expect({ gw, status: seen.status, code: code(seen) }).toEqual({ gw, status, code: name });
+    }
+    for (const gw of [408, 502, 503, 504]) { const seen = await send(await make({ handler: failing(gw) }), route, `Gateway ${gw} (frío)`); expect({ gw, status: seen.status, code: code(seen), warming: (seen.body as { error: { warming: boolean } }).error.warming }).toEqual({ gw, status: 503, code: 'GATEWAY_UNAVAILABLE', warming: true }); }
+    const timeout = await send(await make({ handler: () => 'timeout' }), route, 'plazo'); expect(timeout.status).toBe(503); // frío: despertando
+    const warm = await make(); await send(warm, route, 'calentar'); warm.gateway.handler = () => 'timeout'; expect((await send(warm, route, 'plazo')).status).toBe(504);
   });
   it('los estados declarados son los de la lista cerrada', () => {
     for (const { op } of operations) for (const status of Object.keys(op.responses)) expect(['200', '400', '401', '403', '404', '409', '410', '413', '415', '422', '429', '500', '502', '503', '504']).toContain(status);

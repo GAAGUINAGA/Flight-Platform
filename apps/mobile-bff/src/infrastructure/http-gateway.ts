@@ -13,7 +13,7 @@ export class HttpGateway implements GatewayPort {
     let response: Response;
     try {
       response = await this.fetchImpl(url, { method: request.method, headers, ...(request.body !== undefined ? { body: JSON.stringify(request.body) } : {}), signal: AbortSignal.timeout(request.timeoutMs), redirect: 'error' });
-    } catch { throw new GatewayNetworkError(); }
+    } catch (error) { throw new GatewayNetworkError((error as { name?: string } | undefined)?.name === 'TimeoutError'); }
     const retryAfter = response.headers.get('retry-after');
     if (response.status === 204) return { status: 204, body: undefined, retryAfter, invalidBody: false };
     const text = await response.text().catch(() => '');

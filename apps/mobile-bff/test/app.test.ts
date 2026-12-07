@@ -217,7 +217,7 @@ describe('transporte y seguridad', () => {
 
 describe('errores: tabla de traducción', () => {
   it('categoría por estado HTTP primero, luego por código', () => {
-    const cases: Array<[number, string | undefined, string]> = [[400, undefined, 'VALIDATION'], [401, 'VALIDATION_FAILED', 'UNAUTHENTICATED'], [403, undefined, 'FORBIDDEN'], [404, undefined, 'NOT_FOUND'], [409, undefined, 'CONFLICT'], [410, undefined, 'GONE'], [422, undefined, 'UNPROCESSABLE'], [429, undefined, 'RATE_LIMITED'], [502, undefined, 'UNAVAILABLE'], [503, undefined, 'UNAVAILABLE'], [504, undefined, 'UNAVAILABLE'], [500, undefined, 'INTERNAL']];
+    const cases: Array<[number, string | undefined, string]> = [[400, undefined, 'VALIDATION'], [401, 'VALIDATION_FAILED', 'UNAUTHENTICATED'], [403, undefined, 'FORBIDDEN'], [404, undefined, 'NOT_FOUND'], [409, undefined, 'CONFLICT'], [410, undefined, 'GONE'], [422, undefined, 'UNPROCESSABLE'], [429, undefined, 'RATE_LIMITED'], [502, undefined, 'UNAVAILABLE'], [503, undefined, 'UNAVAILABLE'], [504, undefined, 'UNAVAILABLE'], [500, undefined, 'UNAVAILABLE'], [501, undefined, 'UNAVAILABLE'], [408, undefined, 'UNAVAILABLE']];  // traducción cerrada: 500/501/408 ya no se reenvían (BAD_GATEWAY / GATEWAY_TIMEOUT, categoría UNAVAILABLE)
     for (const [status, code, category] of cases) expect(fromGatewayFailure({ status, body: code ? { code } : undefined }).category).toBe(category);
   });
   it('solo los 4 type del canal WEB se traducen; cualquier otro se ignora', () => {
