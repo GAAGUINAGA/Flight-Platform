@@ -64,7 +64,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { global-json-file: apps/mobile/global.json }
-      - run: dotnet test apps/mobile/tests/FlightPlatform.Mobile.Core.Tests -c Release
+      # Con `working-directory: apps/mobile` rige su global.json (SDK 10.0.203). Desde la raíz, el runner usaba su SDK 11.0.100 preinstalado (y la banda de cargas 11.x).
+      - run: dotnet test tests/FlightPlatform.Mobile.Core.Tests -c Release
+        working-directory: apps/mobile
 
   apk:
     name: APK de Release SIN FIRMAR
@@ -78,13 +80,16 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       # Versiones fijas de los manifiestos de MAUI y Android (las de la máquina de desarrollo: maui-android 10.0.20/10.0.100, conjunto 10.0.204.1; ver apps/mobile/workload-rollback.json);
       # MauiVersion del csproj debe coincidir. Sin fijarlas, el runner instala las últimas y el Resizetizer cambia entre local y CI (MAUIR0001).
-      # No se usa `--version 10.0.204.1` (conjunto completo): en el runner choca con los manifiestos de emscripten de la banda 11.0.100 preinstalada.
-      - run: dotnet workload install maui-android --from-rollback-file apps/mobile/workload-rollback.json
+      # No se usa `--version 10.0.204.1` (conjunto completo): chocaba con los manifiestos de la banda 11.0.100 del SDK preinstalado en el runner.
+      - run: dotnet --version && dotnet workload install maui-android --from-rollback-file workload-rollback.json
+        working-directory: apps/mobile
       - run: dotnet workload list
+        working-directory: apps/mobile
       - name: Compilar el APK de Release
+        working-directory: apps/mobile
         # URLs públicas y anon key (pública por diseño) desde VARIABLES del repositorio, nunca secretos ni la service_role.
         run: >
-          dotnet build apps/mobile/src/FlightPlatform.Mobile -c Release -f net10.0-android -m:1
+          dotnet build src/FlightPlatform.Mobile -c Release -f net10.0-android -m:1
           -t:Build -p:AcceptAndroidSDKLicenses=True -p:AndroidSdkDirectory="$ANDROID_HOME"
           -p:BffBaseUrl="${{ vars.MOBILE_BFF_URL }}" -p:SupabaseUrl="${{ vars.MOBILE_SUPABASE_URL }}" -p:SupabaseAnonKey="${{ vars.MOBILE_SUPABASE_ANON_KEY }}"
       - name: El artefacto NO está firmado (criterio de aceptación de M1)
