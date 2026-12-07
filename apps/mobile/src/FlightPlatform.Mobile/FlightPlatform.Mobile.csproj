@@ -13,6 +13,8 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<MauiXamlInflator>SourceGen</MauiXamlInflator>
+		<!-- Misma versión de MAUI (Controls, Resizetizer...) en local y en CI: la que trae el conjunto de cargas de trabajo 10.0.204.1 (manifiesto maui-android 10.0.20). Sin esto, CI tomaba la última (10.0.110) y el Resizetizer fallaba. Subirla es una decisión: cambiar aquí y en mobile-ci.yml a la vez. -->
+		<MauiVersion>10.0.20</MauiVersion>
 
 		<ApplicationTitle>GabatAIR</ApplicationTitle>
 		<ApplicationId>app.gabatair.mobile</ApplicationId>

@@ -76,7 +76,10 @@ jobs:
         with: { global-json-file: apps/mobile/global.json }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
-      - run: dotnet workload install maui-android
+      # Versión fija del conjunto de cargas de trabajo (la de la máquina de desarrollo: maui-android 10.0.20/10.0.100, conjunto 10.0.204.1); debe coincidir con MauiVersion del csproj.
+      # Sin fijarla, el runner instala la última y el Resizetizer cambia entre local y CI (MAUIR0001).
+      - run: dotnet workload install maui-android --version 10.0.204.1
+      - run: dotnet workload list
       - name: Compilar el APK de Release
         # URLs públicas y anon key (pública por diseño) desde VARIABLES del repositorio, nunca secretos ni la service_role.
         run: >

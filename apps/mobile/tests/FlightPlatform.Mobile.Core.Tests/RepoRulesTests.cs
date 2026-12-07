@@ -34,15 +34,22 @@ public class RepoRulesTests
     }
 
     [Fact]
-    public void TheLogosAreTheBrandLogosOfThePackageAndNoScreenOrControlDefinesItsOwnStyles()
+    public void TheLogosAreGeneratedFromTheBrandLogosWithoutTextAndNoScreenOrControlDefinesItsOwnStyles()
     {
-        // Los logotipos de la app son copias (MAUI exige un nombre con guion bajo) de los de packages/brand: si la marca cambia, esta prueba obliga a recopiarlos.
+        // Los logotipos de la app los genera apps/mobile/tools/logo-to-paths.py desde los de packages/brand (el texto va como trazos: ver ADR-M0-05).
+        // Si la marca cambia, el SHA-256 de origen deja de coincidir y esta prueba obliga a regenerarlos.
         foreach (var (brandFile, appFile) in new[] { ("logo-dark.svg", "logo_dark.svg"), ("logo.svg", "logo_light.svg") })
         {
             var brand = Path.GetFullPath(Path.Combine(AppRoot(), "..", "..", "packages", "brand", "assets", brandFile));
-            var copy = Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Resources", "Images", appFile);
+            var generated = File.ReadAllText(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Resources", "Images", appFile));
             Assert.True(File.Exists(brand), $"no se encontró packages/brand/assets/{brandFile}");
-            Assert.Equal(Normalize(File.ReadAllText(brand)), Normalize(File.ReadAllText(copy)));
+            var source = File.ReadAllText(brand);
+            var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Normalize(source)))).ToLowerInvariant();
+            Assert.Contains($"source-sha256: {sha}", generated);
+            Assert.DoesNotContain("<text", generated);
+            Assert.Equal(Regex.Match(source, "viewBox=\"([^\"]+)\"").Groups[1].Value, Regex.Match(generated, "viewBox=\"([^\"]+)\"").Groups[1].Value);
+            var colors = (string text) => Regex.Matches(text, "fill=\"(#[0-9A-Fa-f]{6})\"").Select(m => m.Groups[1].Value.ToUpperInvariant()).ToHashSet();
+            Assert.Equal(colors(source).OrderBy(c => c), colors(generated).OrderBy(c => c));
         }
 
         // §3.5: las pantallas y los controles usan los estilos base de Styles.xaml; no definen botones, campos ni tarjetas propios.
@@ -53,6 +60,16 @@ public class RepoRulesTests
                 Assert.DoesNotContain("<Style ", text);
                 Assert.DoesNotContain("<Style.", text);
             }
+    }
+
+    [Fact]
+    public void NoSvgOfTheAppResourcesContainsText()
+    {
+        // El Resizetizer de MAUI (Svg.Skia) falla con <text> según la versión de SkiaSharp (MAUIR0001 en CI): el texto de un SVG va siempre convertido en trazos.
+        var resources = Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Resources");
+        var svgs = Directory.EnumerateFiles(resources, "*.svg", SearchOption.AllDirectories).ToList();
+        Assert.NotEmpty(svgs);
+        foreach (var svg in svgs) Assert.False(Regex.IsMatch(File.ReadAllText(svg), "<text[ >]"), $"{Path.GetFileName(svg)} contiene <text>: conviértelo en trazos");
     }
 
     [Fact]
