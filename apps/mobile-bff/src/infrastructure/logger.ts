@@ -14,7 +14,7 @@ export class JsonLogger implements Logger {
       timestamp: new Date().toISOString(), level: entry.outcome === 'error' ? 'error' : 'info', service: this.service,
       correlation_id: entry.correlationId, correlationId: entry.correlationId, request_id: entry.requestId,
       ...(entry.traceId ? { trace_id: entry.traceId } : {}), ...(entry.spanId ? { span_id: entry.spanId } : {}),
-      operation: entry.operation, outcome: entry.outcome, status: entry.status, ms: entry.ms, gatewayCalls: entry.gatewayCalls,
+      operation: entry.operation, outcome: entry.outcome, status: entry.status, latency_ms: entry.ms, ms: entry.ms, gatewayCalls: entry.gatewayCalls,
       ...(entry.errorCode ? { errorCode: entry.errorCode } : {}), ...(entry.ownerId ? { ownerId: entry.ownerId } : {})
     }));
   }
