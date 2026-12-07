@@ -44,9 +44,10 @@ export function tokensToXaml(): string {
     add(`<x:Double x:Key="Radius${pascal(name)}">${value}</x:Double>`);
     add(`<CornerRadius x:Key="Corner${pascal(name)}">${value}</CornerRadius>`);
   }
-  section('Tamaños de control');
+  section('Tamaños (control y cabecera)');
   add(`<x:Double x:Key="SizeControl">${tokens.size.control}</x:Double>`);
   add(`<x:Double x:Key="SizeControlSmall">${tokens.size.controlSmall}</x:Double>`);
+  add(`<x:Double x:Key="SizeHeader">${tokens.size.header}</x:Double>`);
 
   return [
     '<?xml version="1.0" encoding="UTF-8" ?>',

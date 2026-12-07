@@ -115,7 +115,8 @@
   <x:Double x:Key="RadiusPill">999</x:Double>
   <CornerRadius x:Key="CornerPill">999</CornerRadius>
 
-  <!-- Tamaños de control -->
+  <!-- Tamaños (control y cabecera) -->
   <x:Double x:Key="SizeControl">48</x:Double>
   <x:Double x:Key="SizeControlSmall">40</x:Double>
+  <x:Double x:Key="SizeHeader">72</x:Double>
 </ResourceDictionary>

@@ -2,7 +2,9 @@
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
+using AndroidX.Core.View;
 using FlightPlatform.Mobile.Core.Auth;
+using Microsoft.Maui.Platform;
 
 namespace FlightPlatform.Mobile;
 
@@ -18,6 +20,20 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnCreate(savedInstanceState);
         Forward(Intent);
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        // La barra de estado lleva el azul de la marca (ColorPrimary de los tokens) con iconos claros, como la cabecera de la web.
+        if (Microsoft.Maui.Controls.Application.Current?.Resources.TryGetValue("ColorPrimary", out var value) == true && value is Microsoft.Maui.Graphics.Color primary && Window is { } window)
+        {
+#pragma warning disable CA1422 // obsoleto desde la API 35, pero sigue siendo la forma de colorearla en las anteriores (mínima 26)
+            window.SetStatusBarColor(primary.ToPlatform());
+#pragma warning restore CA1422
+            var controller = WindowCompat.GetInsetsController(window, window.DecorView);
+            if (controller is not null) controller.AppearanceLightStatusBars = false;
+        }
     }
 
     protected override void OnNewIntent(Intent? intent)

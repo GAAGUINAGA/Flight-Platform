@@ -15,6 +15,8 @@ on:
       - 'packages/format/src/airports.ts'
       - 'packages/format/src/datetime.ts'
       - 'packages/design-tokens/src/**'
+      - 'packages/brand/src/**'
+      - 'packages/brand/assets/**'
   push:
     branches: [main]
     paths:
@@ -27,6 +29,8 @@ on:
       - 'packages/format/src/airports.ts'
       - 'packages/format/src/datetime.ts'
       - 'packages/design-tokens/src/**'
+      - 'packages/brand/src/**'
+      - 'packages/brand/assets/**'
 
 permissions:
   contents: read
@@ -42,7 +46,7 @@ jobs:
       # Raíz: solo para el lint (eslint, verify-workspace-dist, check-raw-sql, check-deploy-env). Sin scripts: no hace falta generar Prisma.
       - run: npm ci --ignore-scripts
       - run: npm run lint
-      # Tokens de diseño → Tokens.xaml (D4): el archivo versionado debe coincidir con la salida del generador.
+      # Tokens de diseño → Tokens.xaml (D4) y marca → BrandContent.g.cs: los archivos versionados deben coincidir con la salida de sus generadores (y las fotos, estar empaquetadas).
       - run: npx jest -c apps/mobile/tools/jest.config.cjs
       # BFF: lock propio, fuera de los workspaces de la raíz. `pretest`/`prebuild` generan la copia de las reglas desde packages/shared.
       - run: npm ci --prefix apps/mobile-bff

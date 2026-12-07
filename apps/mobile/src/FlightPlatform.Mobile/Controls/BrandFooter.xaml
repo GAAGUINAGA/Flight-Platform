@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Pie de página de la web (.footer): logotipo, texto, enlaces (que abren las pantallas de la app), créditos de fotografías desplegables y el aviso legal. Los textos salen de la marca (BrandContent). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.Controls.BrandFooter">
+    <VerticalStackLayout x:Name="Root" x:DataType="local:BrandFooter" Style="{StaticResource FooterBox}">
+        <BoxView Style="{StaticResource Divider}" />
+        <VerticalStackLayout Padding="16,32,16,24" Spacing="{StaticResource SpaceS6}">
+            <VerticalStackLayout>
+                <Image Source="logo_light.png" HeightRequest="32" Aspect="AspectFit" HorizontalOptions="Start" SemanticProperties.Description="GabatAIR" />
+                <Label Text="{Binding About}" Style="{StaticResource Muted}" Margin="0,12,0,0" />
+            </VerticalStackLayout>
+
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Columns}" Spacing="{StaticResource SpaceS6}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="local:FooterColumnView">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                            <Label Text="{Binding Title}" Style="{StaticResource FooterHeading}" Margin="0,0,0,8" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Links}" Spacing="{StaticResource SpaceS1}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="local:FooterLinkView">
+                                        <Label Text="{Binding Label}" Style="{StaticResource FooterLink}" SemanticProperties.Description="{Binding Label}">
+                                            <Label.GestureRecognizers>
+                                                <TapGestureRecognizer Tapped="OnLinkTapped" />
+                                            </Label.GestureRecognizers>
+                                        </Label>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+
+            <!-- Créditos de fotografías (<details> de la web): los textos de cada foto se arman en el código porque cada autor y licencia es un enlace -->
+            <VerticalStackLayout Spacing="{StaticResource SpaceS2}">
+                <Label x:Name="CreditsToggle" Style="{StaticResource Hint}" MinimumHeightRequest="24" VerticalTextAlignment="Center" SemanticProperties.Description="Créditos de fotografías, mostrar u ocultar">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnCreditsTapped" />
+                    </Label.GestureRecognizers>
+                </Label>
+                <VerticalStackLayout x:Name="CreditsList" IsVisible="False" Spacing="{StaticResource SpaceS1}" Margin="16,0,0,0" />
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="{StaticResource SpaceS4}">
+                <BoxView Style="{StaticResource Divider}" />
+                <Label Text="{Binding Copyright}" Style="{StaticResource Hint}" />
+                <Label Text="{Binding Legal}" Style="{StaticResource Hint}" />
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </VerticalStackLayout>
+</ContentView>

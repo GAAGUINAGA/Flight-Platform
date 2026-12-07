@@ -7,6 +7,25 @@
     <!-- Relleno horizontal de los campos: la web usa space-s3 a los lados y el alto lo da el control de 48. -->
     <Thickness x:Key="FieldPaddingH">12,0</Thickness>
 
+    <!-- Medidas de la web que no son un token de tokens.ts: salen de las hojas de estilo de platform/web (ui.module.css, search.module.css, layout.module.css)
+         y se expresan con los mismos números (dp = px CSS). Los colores y las letras SIEMPRE vienen de Tokens.xaml. -->
+    <Thickness x:Key="PillPadding">16,8</Thickness>                 <!-- .pill / .account: space-s2 space-s4 -->
+    <x:Double x:Key="SizeRadio">16</x:Double>                        <!-- .pill input: 16 × 16 -->
+    <x:Double x:Key="SizeHalfControl">24</x:Double>                  <!-- .swap: radius-pill sobre 48 -->
+    <x:Double x:Key="SizeHalfControlSmall">20</x:Double>             <!-- .account: radius-pill sobre 40 -->
+    <Thickness x:Key="IconPadding">15</Thickness>                    <!-- icono de 18 centrado en 48 -->
+    <x:Double x:Key="SizeChevron">16</x:Double>
+    <Thickness x:Key="HeaderPadding">16,0</Thickness>                <!-- .headerInner: calc(100% - space-s8) -->
+    <Thickness x:Key="DrawerItemPadding">12,8</Thickness>            <!-- .drawerLink: space-s2 space-s3 -->
+    <Thickness x:Key="HeroTextPadding">24,16</Thickness>             <!-- .heroText: space-s4 space-s6 -->
+    <Thickness x:Key="FieldsetPadding">16,12,16,16</Thickness>       <!-- .passengers / .leg: space-s3 space-s4 space-s4 -->
+    <Thickness x:Key="FieldsetMargin">0,9,0,0</Thickness>            <!-- la leyenda (18 de alto) queda centrada sobre el borde -->
+    <Thickness x:Key="LegendPadding">4,0</Thickness>                 <!-- .legTitle: 0 space-s1 -->
+    <Thickness x:Key="LegendMargin">12,0,0,0</Thickness>
+    <x:Double x:Key="EyebrowSpacing">1</x:Double>                    <!-- .eyebrow: 0.08em de 12 -->
+    <Thickness x:Key="TagPadding">8,4</Thickness>                    <!-- .tag: space-s1 space-s2 -->
+    <x:Double x:Key="SizeFooterLink">32</x:Double>                   <!-- .footerLink: min-height 32 -->
+
     <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
         <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
     </Style>
@@ -135,30 +154,67 @@
         <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
         <Setter Property="TextColor" Value="{StaticResource ColorLink}" />
     </Style>
-    <!-- Píldora del tipo de viaje (.pill). La elegida cambia a .pillSelected (fondo suave, borde y texto azules, negrita) con un DataTrigger en la página. -->
-    <Style x:Key="Pill" TargetType="Button">
-        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
-        <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
-        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControlSmall}" />
-        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+    <!-- Botón de texto con símbolo (agregar tramo): enlace azul de la web. -->
+    <!-- Píldora del tipo de viaje (.pill / .pillSelected): la elegida cambia de aspecto con un DataTrigger dentro del control TripPill. -->
+    <Style x:Key="PillBox" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="StrokeThickness" Value="1" />
         <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
-        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
-        <Setter Property="BorderColor" Value="{StaticResource ColorLineStrong}" />
-        <Setter Property="BorderWidth" Value="1" />
+        <Setter Property="Padding" Value="{StaticResource PillPadding}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControlSmall}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusPill}" /></Setter.Value>
+        </Setter>
     </Style>
-    <!-- Botón cuadrado con símbolo (intercambiar, quitar): .swap / .remove de la web. -->
-    <Style x:Key="IconButton" TargetType="Button">
-        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSizeLg}" />
-        <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+    <!-- Círculo de radio de la web (accent-color: primary): anillo de 16 y, si está elegido, el punto central. -->
+    <Style x:Key="RadioRing" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="WidthRequest" Value="{StaticResource SizeRadio}" />
+        <Setter Property="HeightRequest" Value="{StaticResource SizeRadio}" />
+        <Setter Property="VerticalOptions" Value="Center" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="RadioDot" TargetType="BoxView">
+        <Setter Property="Color" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="WidthRequest" Value="{StaticResource RadiusMd}" />
+        <Setter Property="HeightRequest" Value="{StaticResource RadiusMd}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}" />
+        <Setter Property="HorizontalOptions" Value="Center" />
+        <Setter Property="VerticalOptions" Value="Center" />
+    </Style>
+    <!-- Botón redondo para intercambiar origen y destino (.swap): 48, borde fuerte, icono de 18 en el azul de marca. -->
+    <Style x:Key="SwapButton" TargetType="ImageButton">
         <Setter Property="WidthRequest" Value="{StaticResource SizeControl}" />
         <Setter Property="HeightRequest" Value="{StaticResource SizeControl}" />
-        <Setter Property="Padding" Value="{StaticResource PadS1}" />
+        <Setter Property="CornerRadius" Value="{StaticResource SizeHalfControl}" />
+        <Setter Property="Padding" Value="{StaticResource IconPadding}" />
         <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
-        <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
         <Setter Property="BorderColor" Value="{StaticResource ColorLineStrong}" />
         <Setter Property="BorderWidth" Value="1" />
+        <Setter Property="VerticalOptions" Value="Start" />
+    </Style>
+    <!-- Botón cuadrado para quitar un tramo (.remove): borde fuerte, icono de papelera en el rojo de error. -->
+    <Style x:Key="RemoveButton" TargetType="ImageButton">
+        <Setter Property="WidthRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="HeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
+        <Setter Property="Padding" Value="{StaticResource IconPadding}" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="BorderColor" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="BorderWidth" Value="1" />
+        <Setter Property="VerticalOptions" Value="End" />
+    </Style>
+    <!-- Flecha hacia abajo de los campos de lista (la web la dibuja el navegador): no recibe toques, el selector nativo abre con el campo. -->
+    <Style x:Key="FieldChevron" TargetType="Image">
+        <Setter Property="WidthRequest" Value="{StaticResource SizeChevron}" />
+        <Setter Property="HeightRequest" Value="{StaticResource SizeChevron}" />
+        <Setter Property="VerticalOptions" Value="Center" />
+        <Setter Property="InputTransparent" Value="True" />
+        <Setter Property="Aspect" Value="AspectFit" />
     </Style>
 
     <!-- Tarjeta (.card): borde suave y radio lg. -->
@@ -180,10 +236,208 @@
             <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
         </Setter>
     </Style>
-    <!-- Cabecera de la marca: franja azul con el logotipo (la de la web). -->
-    <Style x:Key="BrandBar" TargetType="Grid">
+
+    <!-- ===== Cabecera de la marca (.header): franja azul de 72, logotipo a la izquierda; a la derecha «Iniciar sesión» / «Cerrar sesión» (.account) y el menú ===== -->
+    <Style x:Key="HeaderBar" TargetType="Grid">
         <Setter Property="BackgroundColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeHeader}" />
+        <Setter Property="Padding" Value="{StaticResource HeaderPadding}" />
+    </Style>
+    <Style x:Key="HeaderPill" TargetType="Button">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorPrimarySoft}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorOnPrimary}" />
+        <Setter Property="BorderColor" Value="{StaticResource ColorOnPrimaryMuted}" />
+        <Setter Property="BorderWidth" Value="1" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+        <Setter Property="CornerRadius" Value="{StaticResource SizeHalfControlSmall}" />
+        <Setter Property="HeightRequest" Value="{StaticResource SizeControlSmall}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControlSmall}" />
+        <Setter Property="Padding" Value="{StaticResource PillPadding}" />
+        <Setter Property="ContentLayout" Value="Left,8" />
+        <Setter Property="VerticalOptions" Value="Center" />
+    </Style>
+    <Style x:Key="HeaderIconButton" TargetType="ImageButton">
+        <Setter Property="WidthRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="HeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="Padding" Value="{StaticResource IconPadding}" />
+        <Setter Property="VerticalOptions" Value="Center" />
+    </Style>
+
+    <!-- ===== Menú lateral (.drawer) ===== -->
+    <Style x:Key="Drawer" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="Stroke" Value="{x:Null}" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="Padding" Value="{StaticResource PadS6}" />
+    </Style>
+    <Style x:Key="DrawerItem" TargetType="Border">
+        <Setter Property="Stroke" Value="{x:Null}" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="Padding" Value="{StaticResource DrawerItemPadding}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="DrawerItemText" TargetType="Label">
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeMd}" />
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="VerticalOptions" Value="Center" />
+    </Style>
+
+    <!-- ===== Encabezado del inicio (.hero): la foto con el velo azul, el rótulo sobre la franja translúcida y, encima, la tarjeta del buscador ===== -->
+    <Style x:Key="HeroTitle" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorOnPrimary}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXxl}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightTight}" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
+    </Style>
+    <Style x:Key="HeroSubtitle" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorOnPrimary}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeLg}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightNormal}" />
+    </Style>
+    <Style x:Key="HeroText" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorOverlay}" />
+        <Setter Property="Stroke" Value="{x:Null}" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="Padding" Value="{StaticResource HeroTextPadding}" />
+        <Setter Property="HorizontalOptions" Value="Start" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <!-- Tarjeta del buscador (.form): blanca, radio lg, relleno s4 y la sombra «raised» de los tokens. -->
+    <Style x:Key="SearchCard" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="Stroke" Value="{x:Null}" />
+        <Setter Property="StrokeThickness" Value="0" />
         <Setter Property="Padding" Value="{StaticResource PadS4}" />
+        <Setter Property="Shadow">
+            <Setter.Value><Shadow Brush="{StaticResource BrushText}" Opacity="0.14" Radius="12" Offset="0,8" /></Setter.Value>
+        </Setter>
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusLg}" /></Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Recuadro con leyenda (fieldset: .leg / .passengers): borde suave de radio md; la leyenda (Legend) se superpone al borde superior. -->
+    <Style x:Key="Fieldset" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLine}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="Padding" Value="{StaticResource FieldsetPadding}" />
+        <Setter Property="Margin" Value="{StaticResource FieldsetMargin}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <!-- Un tramo del buscador: sin recuadro (ida / ida y vuelta) o con el aspecto de «Fieldset» (multidestino, por DataTrigger en la página). -->
+    <Style x:Key="LegBox" TargetType="Border">
+        <Setter Property="Stroke" Value="{x:Null}" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Legend" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorTextMuted}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXs}" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="Padding" Value="{StaticResource LegendPadding}" />
+        <Setter Property="Margin" Value="{StaticResource LegendMargin}" />
+        <Setter Property="HorizontalOptions" Value="Start" />
+        <Setter Property="VerticalOptions" Value="Start" />
+    </Style>
+
+    <!-- ===== Secciones (.section, .eyebrow, h2, h3, .hint) ===== -->
+    <Style x:Key="Eyebrow" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorTextMuted}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXs}" />
+        <Setter Property="TextTransform" Value="Uppercase" />
+        <Setter Property="CharacterSpacing" Value="{StaticResource EyebrowSpacing}" />
+    </Style>
+    <Style x:Key="SectionTitle" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXl}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightTight}" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level2" />
+    </Style>
+    <Style x:Key="CardTitle" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeLg}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightTight}" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level3" />
+    </Style>
+    <Style x:Key="Hint" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorTextMuted}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXs}" />
+        <Setter Property="LineHeight" Value="{StaticResource LineHeightNormal}" />
+    </Style>
+    <!-- Tarjeta de ruta destacada (.routeCard): borde suave, radio lg, la foto arriba y el texto debajo. -->
+    <Style x:Key="RouteCard" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLine}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusLg}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <!-- Etiqueta (.tag): fondo suave, texto azul en negrita, radio sm. -->
+    <Style x:Key="TagBox" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+        <Setter Property="Stroke" Value="{x:Null}" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="Padding" Value="{StaticResource TagPadding}" />
+        <Setter Property="HorizontalOptions" Value="Start" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusSm}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="TagText" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXs}" />
+    </Style>
+    <!-- Enlace subrayado de la web (.textButton): color de enlace, semibold. -->
+    <Style x:Key="TextLink" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorLink}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+        <Setter Property="TextDecorations" Value="Underline" />
+        <Setter Property="VerticalOptions" Value="Center" />
+    </Style>
+
+    <!-- ===== Pie de página (.footer) ===== -->
+    <Style x:Key="FooterBox" TargetType="VerticalStackLayout">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorNeutral}" />
+    </Style>
+    <Style x:Key="FooterHeading" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level2" />
+    </Style>
+    <Style x:Key="FooterLink" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorText}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+        <Setter Property="TextDecorations" Value="Underline" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeFooterLink}" />
+        <Setter Property="VerticalTextAlignment" Value="Center" />
+        <Setter Property="HorizontalOptions" Value="Start" />
+    </Style>
+    <Style x:Key="Divider" TargetType="BoxView">
+        <Setter Property="Color" Value="{StaticResource ColorLine}" />
+        <Setter Property="HeightRequest" Value="1" />
     </Style>
 
     <Style x:Key="Skeleton" TargetType="BoxView">

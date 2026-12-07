@@ -39,9 +39,13 @@
 		<MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0B2A5B" />
 		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0B2A5B" BaseSize="128,128" />
 		<!-- Inter (SIL OFL 1.1, ver Resources\Fonts\OFL.txt): TTF estáticos, una familia por peso. -->
-		<!-- Logotipo de la marca (se llama logo_dark en MAUI): copia de packages/brand/assets/logo-dark.svg; una prueba exige que sea idéntica. Icono «plane» de Lucide, como la web. -->
+		<!-- Logotipos de la marca (se llaman logo_dark y logo_light en MAUI): copias de packages/brand/assets/logo-dark.svg y logo.svg; una prueba exige que sean idénticas. -->
 		<MauiImage Include="Resources\Images\logo_dark.svg" BaseSize="184,40" />
-		<MauiImage Include="Resources\Images\icon_plane.svg" BaseSize="24,24" />
+		<MauiImage Include="Resources\Images\logo_light.svg" BaseSize="184,40" />
+		<!-- Iconos de Lucide (ISC) con el trazo en el color de su token: los mismos de la web (el comentario de cada .svg dice cuál). -->
+		<MauiImage Include="Resources\Images\icon_*.svg" BaseSize="32,32" />
+		<!-- Fotografías de la marca redimensionadas desde packages/brand (apps/mobile/tools/resize-photos.py): se copian tal cual, sin volver a escalarlas. -->
+		<MauiImage Include="Resources\Images\photo_*.jpg" Resize="false" />
 		<MauiFont Include="Resources\Fonts\*.ttf" />
 	</ItemGroup>
 

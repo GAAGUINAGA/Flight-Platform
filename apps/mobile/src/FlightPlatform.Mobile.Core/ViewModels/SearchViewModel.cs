@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -14,6 +14,28 @@ public sealed record CabinOption(string? Value, string Label)
 {
     /// <summary>El selector de MAUI muestra <c>ToString()</c>.</summary>
     public override string ToString() => Label;
+}
+
+/// <summary>Origen del selector «Destinos destacados desde»; el selector muestra <c>ToString()</c>.</summary>
+public sealed record OriginOption(string Iata, string City)
+{
+    public override string ToString() => City;
+}
+
+/// <summary>Tarjeta de «Destinos destacados»: foto, etiqueta, ciudad, texto y el enlace «Buscar desde …», que rellena el buscador.</summary>
+public sealed partial class FeaturedCard(BrandRoute route, string originCity, Action<BrandRoute> pick) : ObservableObject
+{
+    public string Photo => $"photo_{route.PhotoKey}.jpg";
+    public string Tag => route.Tag;
+    public string City => route.City;
+    public string Blurb => route.Blurb;
+    public string ActionText => $"Buscar desde {originCity}";
+    /// <summary>El nombre accesible contiene el texto visible y añade el destino (los cuatro enlaces no se llaman igual), como en la web.</summary>
+    public string AccessibleName => $"Buscar desde {originCity} a {route.City}";
+    public string PhotoDescription => BrandContent.Photos.First(p => p.Key == route.PhotoKey).Alt;
+    /// <summary>Alto de la foto: 3/4 del ancho de la tarjeta (la web usa aspect-ratio 4/3 con recorte).</summary>
+    [ObservableProperty] private double imageHeight = 240;
+    [RelayCommand] private void Pick() => pick(route);
 }
 
 public static class Texts
@@ -51,14 +73,15 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
     [ObservableProperty] private string? passengersError;
     [ObservableProperty] private CabinOption selectedCabin = Cabins[0];
 
-    [NotifyPropertyChangedFor(nameof(ShowSkeleton))] [NotifyPropertyChangedFor(nameof(ShowWakingMessage))] [NotifyPropertyChangedFor(nameof(IsLoading))] [NotifyPropertyChangedFor(nameof(IsIdle))]
+    [NotifyPropertyChangedFor(nameof(ShowSkeleton))] [NotifyPropertyChangedFor(nameof(ShowWakingMessage))] [NotifyPropertyChangedFor(nameof(IsLoading))] [NotifyPropertyChangedFor(nameof(IsIdle))] [NotifyPropertyChangedFor(nameof(IsSearching))]
     [ObservableProperty] private LoadStage stage = LoadStage.Idle;
-    [NotifyPropertyChangedFor(nameof(HasError))]
+    [NotifyPropertyChangedFor(nameof(HasError))] [NotifyPropertyChangedFor(nameof(HasOutcome))]
     [ObservableProperty] private string? errorMessage;
+    [NotifyPropertyChangedFor(nameof(HasOutcome))]
     [ObservableProperty] private bool canRetry;
     [NotifyPropertyChangedFor(nameof(HasValidationMessage))]
     [ObservableProperty] private string? validationMessage;
-    [NotifyPropertyChangedFor(nameof(HasEmpty))]
+    [NotifyPropertyChangedFor(nameof(HasEmpty))] [NotifyPropertyChangedFor(nameof(HasOutcome))]
     [ObservableProperty] private string? emptyMessage;
 
     public ObservableCollection<LegViewModel> Legs { get; } = [];
@@ -79,17 +102,97 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
     public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
     public bool HasValidationMessage => !string.IsNullOrEmpty(ValidationMessage);
     public bool HasEmpty => !string.IsNullOrEmpty(EmptyMessage);
+    /// <summary>Hay algo que mostrar tras buscar (error, aviso de sin vuelos, reintento o ofertas): la sección aparece solo entonces.</summary>
+    public bool HasOutcome => HasError || HasEmpty || CanRetry || Results.Count > 0;
+    public bool IsSearching => ShowSkeleton || ShowWakingMessage;
     public string WakingText => Texts.Waking;
     public string PassengersSummary => PassengersLabel(Adults, Youths, Children, Infants);
 
     private CancellationTokenSource? cancel;
     private bool updating;
 
-    partial void OnAdultsChanged(int value) => RefreshPassengers();
-    partial void OnYouthsChanged(int value) => RefreshPassengers();
-    partial void OnChildrenChanged(int value) => RefreshPassengers();
-    partial void OnInfantsChanged(int value) => RefreshPassengers();
-    private void RefreshPassengers() => PassengersError = SearchRules.PassengersError(Adults, Youths, Children, Infants);
+    partial void OnAdultsChanged(int value) { RefreshPassengers(); SyncText(ref adultsText, value, nameof(AdultsText)); }
+    partial void OnYouthsChanged(int value) { RefreshPassengers(); SyncText(ref youthsText, value, nameof(YouthsText)); }
+    partial void OnChildrenChanged(int value) { RefreshPassengers(); SyncText(ref childrenText, value, nameof(ChildrenText)); }
+    partial void OnInfantsChanged(int value) { RefreshPassengers(); SyncText(ref infantsText, value, nameof(InfantsText)); }
+    private void RefreshPassengers() { PassengersError = SearchRules.PassengersError(Adults, Youths, Children, Infants); OnPropertyChanged(nameof(PassengersLine)); }
+    /// <summary>«1 pasajero · Las fechas son las del aeropuerto de salida.» (el total cuenta a los infantes, como en la web).</summary>
+    public string PassengersLine => $"{Adults + Youths + Children + Infants} {(Adults + Youths + Children + Infants == 1 ? "pasajero" : "pasajeros")} · Las fechas son las del aeropuerto de salida.";
+
+    // Los recuadros numéricos de la web (adultos, jóvenes, niños, infantes) son campos de texto: lo escrito se convierte con las reglas de la web y el recuadro se
+    // normaliza al salir de él. El texto no se reescribe mientras se escribe (borrar el 0 para teclear otro número debe poder hacerse).
+    private string adultsText = "1", youthsText = "0", childrenText = "0", infantsText = "0";
+    public string AdultsText { get => adultsText; set { if (SetProperty(ref adultsText, value)) Adults = SearchRules.ParseCount(value); } }
+    public string YouthsText { get => youthsText; set { if (SetProperty(ref youthsText, value)) Youths = SearchRules.ParseCount(value); } }
+    public string ChildrenText { get => childrenText; set { if (SetProperty(ref childrenText, value)) Children = SearchRules.ParseCount(value); } }
+    public string InfantsText { get => infantsText; set { if (SetProperty(ref infantsText, value)) Infants = SearchRules.ParseCount(value); } }
+    private void SyncText(ref string field, int value, string property)
+    {
+        if (SearchRules.ParseCount(field) == value) return;
+        field = value.ToString(CultureInfo.InvariantCulture);
+        OnPropertyChanged(property);
+    }
+    /// <summary>Al salir de un recuadro numérico: «», «007» o «2,5» pasan a ser lo que la web mostraría (0, 7, 2).</summary>
+    public void NormalizeCounts()
+    {
+        AdultsText = Adults.ToString(CultureInfo.InvariantCulture); YouthsText = Youths.ToString(CultureInfo.InvariantCulture);
+        ChildrenText = Children.ToString(CultureInfo.InvariantCulture); InfantsText = Infants.ToString(CultureInfo.InvariantCulture);
+    }
+
+    // ---- Destinos destacados (la fila de la web: rutas por origen, sin precios) ----
+
+    private static readonly IReadOnlyList<OriginOption> origins = BrandContent.FeaturedOrigins.Select(iata => new OriginOption(iata, BrandContent.OriginCities[iata])).ToList();
+    private readonly Dictionary<string, IReadOnlyList<FeaturedCard>> featuredByOrigin = [];
+    [NotifyPropertyChangedFor(nameof(FeaturedCards))]
+    [ObservableProperty] private OriginOption selectedFeaturedOrigin = origins[0];
+    public IReadOnlyList<OriginOption> FeaturedOrigins => origins;
+    public IReadOnlyList<FeaturedCard> FeaturedCards
+    {
+        get
+        {
+            var origin = SelectedFeaturedOrigin ?? origins[0];
+            if (!featuredByOrigin.TryGetValue(origin.Iata, out var cards))
+                featuredByOrigin[origin.Iata] = cards = BrandContent.FeaturedRoutes[origin.Iata].Select(route => new FeaturedCard(route, origin.City, r => Prefill(origin.Iata, r.Destination)) { ImageHeight = featuredImageHeight }).ToList();
+            return cards;
+        }
+    }
+    private double featuredImageHeight = 240;
+    /// <summary>La pantalla informa el ancho útil de una tarjeta: la foto mide 3/4 de él.</summary>
+    public void SetFeaturedCardWidth(double width)
+    {
+        if (width <= 0) return;
+        featuredImageHeight = Math.Round(width * 3 / 4);
+        foreach (var card in featuredByOrigin.Values.SelectMany(list => list)) card.ImageHeight = featuredImageHeight;
+    }
+    /// <summary>La nota bajo las tarjetas, igual que en la web (con el crédito de la foto del encabezado).</summary>
+    public string FeaturedHint { get; } = $"Cada tarjeta abre el buscador con la ruta elegida; elige la fecha para ver vuelos y precios. Foto del encabezado: {BrandContent.Photos.First(p => p.Key == BrandContent.HeroPhoto).Author}, {BrandContent.Photos.First(p => p.Key == BrandContent.HeroPhoto).License}.";
+
+    /// <summary>La pantalla debe llevar al buscador (la tarjeta ya rellenó origen y destino).</summary>
+    public event Action? PrefillApplied;
+    private (string Origin, string Destination)? pendingPrefill;
+
+    /// <summary>
+    /// «Buscar desde …» de una tarjeta: pone origen y destino en el primer tramo (en ida y vuelta el regreso se invierte solo) y conserva las fechas, como en la web.
+    /// No lanza la búsqueda. Si los aeropuertos aún no llegaron, se aplica en cuanto lleguen.
+    /// </summary>
+    public void Prefill(string origin, string destination)
+    {
+        pendingPrefill = (origin, destination);
+        if (!AirportsReady || Legs.Count == 0) { _ = LoadAirportsAsync(); return; }
+        ApplyPrefill();
+    }
+
+    private void ApplyPrefill()
+    {
+        if (pendingPrefill is not { } wanted) return;
+        pendingPrefill = null;
+        var from = Airports.FirstOrDefault(a => a.Iata == wanted.Origin); var to = Airports.FirstOrDefault(a => a.Iata == wanted.Destination);
+        if (from is null || to is null || Legs.Count == 0) return;
+        ValidationMessage = null;
+        var first = Legs[0];
+        first.Origin = from; first.Destination = to; // OnLegChanged invierte el regreso en ida y vuelta y recalcula los mínimos
+        PrefillApplied?.Invoke();
+    }
 
     /// <summary>«2 adultos, 1 niño» (igual que la web).</summary>
     public static string PassengersLabel(int adults, int youths, int children, int infants)
@@ -100,17 +203,24 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
 
     // ---- Aeropuertos (E25) ----
 
-    /// <summary>Carga la lista de aeropuertos del BFF (la misma tabla de la web). Es una lectura: usa la espera por arranque en frío.</summary>
+    private Task? airportsLoad;
+
+    /// <summary>
+    /// Carga la lista de aeropuertos del BFF (la misma tabla de la web). Es una lectura: usa la espera por arranque en frío.
+    /// De un solo vuelo: si ya hay una carga en curso (la pantalla se abre y una tarjeta se toca a la vez), todos esperan la misma.
+    /// </summary>
     [RelayCommand]
-    public async Task LoadAirportsAsync()
+    public Task LoadAirportsAsync() => AirportsReady ? Task.CompletedTask : airportsLoad is { IsCompleted: false } running ? running : airportsLoad = LoadAirportsCoreAsync();
+
+    private async Task LoadAirportsCoreAsync()
     {
-        if (AirportsReady) return;
         AirportsRequested = true; AirportsError = null;
         try
         {
             var response = await runner.RunAsync(ct => bff.AirportsAsync(ct), progress: null, CancellationToken.None).ConfigureAwait(true);
             Airports = response.Airports;
             if (Legs.Count == 0) StartDefaultLegs();
+            ApplyPrefill();
         }
         catch (BffException ex) { AirportsError = ex.Warming ? "El servicio sigue despertando. Intenta de nuevo en unos segundos." : ex.Message; }
     }
@@ -195,6 +305,8 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
         {
             var leg = Legs[i];
             leg.Title = Trip switch { TripType.MultiCity => $"Tramo {i + 1}", TripType.RoundTrip => i == 0 ? "Ida" : "Vuelta", _ => "Ida" };
+            leg.DateLabel = Trip == TripType.MultiCity ? "Fecha" : leg.Title;
+            leg.Grouped = Trip == TripType.MultiCity;
             leg.ShowRoute = !(Trip == TripType.RoundTrip && i == 1);
             leg.ShowSwap = Trip != TripType.MultiCity && leg.ShowRoute;
             leg.CanRemove = Trip == TripType.MultiCity && Legs.Count > 2;
@@ -277,7 +389,7 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
         cancel?.Cancel();
         cancel = new CancellationTokenSource();
         var token = cancel.Token;
-        ErrorMessage = null; EmptyMessage = null; CanRetry = false; Results.Clear();
+        ErrorMessage = null; EmptyMessage = null; CanRetry = false; Results.Clear(); OnPropertyChanged(nameof(HasOutcome));
         var itineraries = Legs.Select(leg => new ItineraryQuery(leg.Origin!.Iata, leg.Destination!.Iata, DateOnly.FromDateTime(leg.Date).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))).ToList();
         var request = new SearchRequest(itineraries, new PassengerCounts(Adults, Youths == 0 ? null : Youths, Children == 0 ? null : Children, Infants == 0 ? null : Infants));
         var correlation = Guid.NewGuid().ToString(); // una búsqueda = una intención de negocio
@@ -288,6 +400,7 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
             // La cabina solo filtra lo que se muestra (el servicio no busca por cabina): una oferta sirve si TODOS sus tramos tienen tarifa en esa cabina.
             foreach (var offer in response.Offers.Where(o => SelectedCabin.Value is null || HasCabin(o, SelectedCabin.Value))) Results.Add(OfferFormatter.Row(offer));
             if (Results.Count == 0) EmptyMessage = Texts.NoResults;
+            OnPropertyChanged(nameof(HasOutcome));
             Stage = LoadStage.Idle;
         }
         catch (OperationCanceledException) { Stage = LoadStage.Idle; }

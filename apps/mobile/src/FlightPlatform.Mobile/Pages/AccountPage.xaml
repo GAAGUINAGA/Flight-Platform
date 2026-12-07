@@ -2,28 +2,35 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
              x:Class="FlightPlatform.Mobile.AccountPage"
              x:DataType="vm:AccountViewModel"
              Title="Cuenta">
-    <ScrollView>
-        <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
-            <Label Text="Mi cuenta" Style="{StaticResource Heading}" />
-            <Label Text="{Binding Name}" IsVisible="{Binding HasName}" />
-            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
-            <Label Text="{Binding Error}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasError}" />
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Mi cuenta" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding Name}" IsVisible="{Binding HasName}" />
+                    <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+                    <Label Text="{Binding Error}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasError}" />
 
-            <Border Style="{StaticResource WaitPanel}" IsVisible="{Binding EmailUnverified}">
-                <Label Text="Tu correo aún no está confirmado. Confírmalo desde el mensaje que te enviamos para poder reservar." />
-            </Border>
+                    <Border Style="{StaticResource WaitPanel}" IsVisible="{Binding EmailUnverified}">
+                        <Label Text="Tu correo aún no está confirmado. Confírmalo desde el mensaje que te enviamos para poder reservar." />
+                    </Border>
 
-            <Button Text="Cerrar sesión" Command="{Binding SignOutCommand}" Style="{StaticResource Secondary}" AutomationId="signout" />
+                    <Button Text="Cerrar sesión" Command="{Binding SignOutCommand}" Style="{StaticResource Secondary}" AutomationId="signout" />
 
-            <Label Text="Acerca de" Style="{StaticResource Heading}" />
-            <Label x:Name="VersionLabel" Style="{StaticResource Muted}" />
-            <Label Text="Marca provisional GabatAIR. Proyecto académico: las reservas son de prueba y el pago es simulado." Style="{StaticResource Muted}" />
+                    <Label Text="Acerca de" Style="{StaticResource Heading}" />
+                    <Label x:Name="VersionLabel" Style="{StaticResource Muted}" />
+                    <Label Text="Marca provisional GabatAIR. Proyecto académico: las reservas son de prueba y el pago es simulado." Style="{StaticResource Muted}" />
 
-            <Label Text="Créditos" Style="{StaticResource Heading}" />
-            <Label Text="Tipografía Inter, © The Inter Project Authors, licencia SIL Open Font License 1.1." Style="{StaticResource Muted}" />
-        </VerticalStackLayout>
-    </ScrollView>
+                    <Label Text="Créditos" Style="{StaticResource Heading}" />
+                    <Label Text="Tipografía Inter, © The Inter Project Authors, licencia SIL Open Font License 1.1." Style="{StaticResource Muted}" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
 </ContentPage>

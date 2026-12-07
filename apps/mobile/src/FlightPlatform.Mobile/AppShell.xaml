@@ -1,28 +1,18 @@
 <?xml version="1.0" encoding="UTF-8" ?>
+<!-- Sin barra de título ni pestañas: la cabecera de la marca (BrandHeader) y su menú son la navegación, como en la web. El inicio es público (se busca sin cuenta). -->
 <Shell
     x:Class="FlightPlatform.Mobile.AppShell"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:local="clr-namespace:FlightPlatform.Mobile"
     Title="GabatAIR"
-    BackgroundColor="{StaticResource ColorPrimary}"
-    ForegroundColor="{StaticResource ColorOnPrimary}"
-    TitleColor="{StaticResource ColorOnPrimary}"
-    TabBarBackgroundColor="{StaticResource ColorBackground}"
-    TabBarForegroundColor="{StaticResource ColorPrimary}"
-    TabBarTitleColor="{StaticResource ColorPrimary}"
-    TabBarUnselectedColor="{StaticResource ColorTextMuted}">
+    FlyoutBehavior="Disabled"
+    Shell.NavBarIsVisible="False"
+    Shell.TabBarIsVisible="False"
+    BackgroundColor="{StaticResource ColorPrimary}">
 
-    <!-- Cabecera de la marca (la franja azul con el logotipo de la web) en todas las pantallas con barra. -->
-    <Shell.TitleView>
-        <Image Source="logo_dark.png" HeightRequest="28" Aspect="AspectFit" HorizontalOptions="Start" SemanticProperties.Description="GabatAIR" />
-    </Shell.TitleView>
-
-    <ShellContent Route="login" Shell.NavBarIsVisible="False" Shell.TabBarIsVisible="False" ContentTemplate="{DataTemplate local:LoginPage}" />
-
-    <TabBar Route="main">
-        <ShellContent Title="Buscar" Route="search" ContentTemplate="{DataTemplate local:SearchPage}" />
-        <ShellContent Title="Cuenta" Route="account" ContentTemplate="{DataTemplate local:AccountPage}" />
-    </TabBar>
+    <ShellContent Route="main" ContentTemplate="{DataTemplate local:SearchPage}" />
+    <ShellContent Route="login" ContentTemplate="{DataTemplate local:LoginPage}" />
+    <ShellContent Route="account" ContentTemplate="{DataTemplate local:AccountPage}" />
 
 </Shell>

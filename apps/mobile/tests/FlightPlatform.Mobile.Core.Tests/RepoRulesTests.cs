@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace FlightPlatform.Mobile.Core.Tests;
 
@@ -11,6 +11,8 @@ public class RepoRulesTests
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "global.json"))) dir = dir.Parent;
         return dir?.FullName ?? throw new InvalidOperationException("No se encontró apps/mobile (global.json)");
     }
+
+    private static string Normalize(string text) => text.ReplaceLineEndings("\n");
 
     private static IEnumerable<string> SourceFiles(params string[] extensions) =>
         Directory.EnumerateFiles(AppRoot(), "*", SearchOption.AllDirectories)
@@ -32,21 +34,40 @@ public class RepoRulesTests
     }
 
     [Fact]
-    public void TheLogoIsTheBrandLogoOfThePackageAndEveryScreenUsesTheBaseStyles()
+    public void TheLogosAreTheBrandLogosOfThePackageAndNoScreenOrControlDefinesItsOwnStyles()
     {
-        // El logotipo de la app es una copia (MAUI exige un nombre con guion bajo) del de packages/brand: si la marca cambia, esta prueba obliga a recopiarlo.
-        var brand = Path.GetFullPath(Path.Combine(AppRoot(), "..", "..", "packages", "brand", "assets", "logo-dark.svg"));
-        var copy = Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Resources", "Images", "logo_dark.svg");
-        Assert.True(File.Exists(brand), "no se encontró packages/brand/assets/logo-dark.svg");
-        Assert.Equal(File.ReadAllText(brand).Replace("\r\n", "\n"), File.ReadAllText(copy).Replace("\r\n", "\n"));
-
-        // §3.5: las pantallas usan los estilos base de Styles.xaml; no definen botones, campos ni tarjetas propios.
-        foreach (var page in Directory.EnumerateFiles(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Pages"), "*.xaml"))
+        // Los logotipos de la app son copias (MAUI exige un nombre con guion bajo) de los de packages/brand: si la marca cambia, esta prueba obliga a recopiarlos.
+        foreach (var (brandFile, appFile) in new[] { ("logo-dark.svg", "logo_dark.svg"), ("logo.svg", "logo_light.svg") })
         {
-            var text = File.ReadAllText(page);
-            Assert.DoesNotContain("<Style ", text);
-            Assert.DoesNotContain("<Style.", text);
+            var brand = Path.GetFullPath(Path.Combine(AppRoot(), "..", "..", "packages", "brand", "assets", brandFile));
+            var copy = Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Resources", "Images", appFile);
+            Assert.True(File.Exists(brand), $"no se encontró packages/brand/assets/{brandFile}");
+            Assert.Equal(Normalize(File.ReadAllText(brand)), Normalize(File.ReadAllText(copy)));
         }
+
+        // §3.5: las pantallas y los controles usan los estilos base de Styles.xaml; no definen botones, campos ni tarjetas propios.
+        foreach (var folder in new[] { "Pages", "Controls" })
+            foreach (var xaml in Directory.EnumerateFiles(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", folder), "*.xaml"))
+            {
+                var text = File.ReadAllText(xaml);
+                Assert.DoesNotContain("<Style ", text);
+                Assert.DoesNotContain("<Style.", text);
+            }
+    }
+
+    [Fact]
+    public void EveryImageTheScreensNameIsPackaged()
+    {
+        // Un recurso mal escrito no falla al compilar: la imagen simplemente no aparece. Se revisan los nombres usados en XAML y en el código.
+        var images = Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "Resources", "Images");
+        var packaged = Directory.EnumerateFiles(images).Select(f => Path.GetFileNameWithoutExtension(f)).ToHashSet();
+        var used = new HashSet<string>();
+        foreach (var file in SourceFiles(".xaml", ".cs").Where(f => f.Contains("FlightPlatform.Mobile" + Path.DirectorySeparatorChar) && !f.Contains("Tests")))
+            foreach (Match m in Regex.Matches(File.ReadAllText(file), "\"((?:icon|logo|photo)_[a-z_]+)\\.(?:png|jpg)\"")) used.Add(m.Groups[1].Value);
+        Assert.NotEmpty(used);
+        Assert.True(used.All(packaged.Contains), "Imágenes sin recurso: " + string.Join(", ", used.Where(u => !packaged.Contains(u))));
+        // Los iconos de la marca los arma ExperienceIconConverter con el nombre de la marca: cada uno debe existir.
+        foreach (var icon in new[] { "luggage", "map_pin", "plane" }) Assert.Contains($"icon_{icon}_primary", packaged);
     }
 
     [Fact]

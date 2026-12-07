@@ -44,6 +44,7 @@ public static class MauiProgram
 		// Autenticación: DIRECTO a Supabase (sin BFF), con un HttpClient sin los handlers del BFF.
 		services.AddHttpClient<SupabaseAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
 		services.AddSingleton<SessionManager>();
+		services.AddSingleton<HeaderViewModel>(); // cabecera y menú de la marca: un solo estado para todas las pantallas
 
 		// BFF: errores (más externo) → correlación/dispositivo → token con renovación en un solo vuelo.
 		services.AddSingleton<FirstContactTracker>();

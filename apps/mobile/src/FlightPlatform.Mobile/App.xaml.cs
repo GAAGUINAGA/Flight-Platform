@@ -25,7 +25,7 @@ public partial class App : Application
 		if (!config.IsComplete || config.LooksLikeServiceRoleKey) { window.Page = new NavigationPage(Handler?.MauiContext?.Services.GetService<ConfigMissingPage>() ?? new ConfigMissingPage()); return window; }
 		session.SignedInChanged += signedIn => MainThread.BeginInvokeOnMainThread(async () =>
 		{
-			try { await Shell.Current.GoToAsync(signedIn ? "//main" : "//login"); }
+			try { await Shell.Current.GoToAsync("//main"); } // con o sin sesión se vuelve al inicio: la web también se usa sin cuenta
 			catch (InvalidOperationException) { /* la navegación aún no está lista */ }
 		});
 		_ = RestoreAsync(shell);
@@ -37,6 +37,7 @@ public partial class App : Application
 		var signedIn = false;
 		try { signedIn = await session.RestoreAsync(); }
 		catch (Exception ex) when (ex is not OutOfMemoryException) { /* almacenamiento ilegible: se pide iniciar sesión */ }
-		await MainThread.InvokeOnMainThreadAsync(async () => await shell.GoToAsync(signedIn ? "//main" : "//login"));
+		// El inicio es público (como en la web): se busca sin cuenta y se inicia sesión desde la cabecera. Sin sesión guardada solo cambia el botón de la cabecera.
+		await MainThread.InvokeOnMainThreadAsync(async () => await shell.GoToAsync("//main"));
 	}
 }

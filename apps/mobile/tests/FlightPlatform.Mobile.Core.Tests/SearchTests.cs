@@ -1,4 +1,4 @@
-using FlightPlatform.Mobile.Core.Bff;
+﻿using FlightPlatform.Mobile.Core.Bff;
 using FlightPlatform.Mobile.Core.Common;
 using FlightPlatform.Mobile.Core.ViewModels;
 using Microsoft.Extensions.Time.Testing;
@@ -26,6 +26,10 @@ public class SearchRulesTests
     [InlineData(1, -1, 0, 0, "Revisa la cantidad de pasajeros.")]
     public void PassengerCountsFollowTheWebRules(int adults, int youths, int children, int infants, string? expected) =>
         Assert.Equal(expected, SearchRules.PassengersError(adults, youths, children, infants));
+
+    [Theory]
+    [InlineData("", 0)] [InlineData(null, 0)] [InlineData("abc", 0)] [InlineData("0", 0)] [InlineData("007", 7)] [InlineData("2,5", 0)] [InlineData("2.5", 2)] [InlineData("-3", 0)] [InlineData("9", 9)] [InlineData("1000", 99)]
+    public void TheCountBoxesParseLikeTheWebDoes(string? text, int expected) => Assert.Equal(expected, SearchRules.ParseCount(text)); // Math.max(0, Math.trunc(Number(v) || 0)): «2,5» no es número en JS
 
     [Fact]
     public void ThereIsNoMaximumDateLikeTheWeb() => Assert.Equal(6, SearchRules.MaxLegs); // el máximo es de tramos y pasajeros; las fechas no tienen tope
@@ -270,5 +274,78 @@ public class SearchViewModelTests
         var task = vm2.SearchCommand.ExecuteAsync(null);
         await T.Drive(task.ContinueWith(_ => 0), time2);
         Assert.True(vm2.CanRetry); Assert.Equal(LoadStage.Failed, vm2.Stage);
+    }
+
+    // ---- Recuadros numéricos, destinos destacados y relleno (la pantalla de inicio igual a la web) ----
+
+    [Fact]
+    public async Task TheCountBoxesAreTextLikeTheWebAndNormalizeWhenLeft()
+    {
+        var (vm, _, _) = await MakeAsync();
+        vm.AdultsText = ""; Assert.Equal(0, vm.Adults); Assert.Equal("Debe viajar al menos un adulto.", vm.PassengersError); Assert.Equal("", vm.AdultsText); // no se reescribe mientras se teclea
+        vm.AdultsText = "2"; vm.InfantsText = "3"; Assert.Equal("Cada infante debe viajar con un adulto.", vm.PassengersError);
+        vm.InfantsText = "007"; vm.NormalizeCounts(); Assert.Equal("7", vm.InfantsText); Assert.Equal(7, vm.Infants);
+        vm.AdultsText = "5"; vm.YouthsText = "2"; vm.ChildrenText = "1"; vm.InfantsText = "2"; Assert.Equal("Puedes buscar hasta 9 pasajeros.", vm.PassengersError); // 10 con los infantes
+        Assert.Equal("10 pasajeros · Las fechas son las del aeropuerto de salida.", vm.PassengersLine);
+    }
+
+    [Fact]
+    public async Task ChangingTheCountsInCodeUpdatesTheBoxesAndTheSummaryLine()
+    {
+        var (vm, _, _) = await MakeAsync();
+        Assert.Equal("1 pasajero · Las fechas son las del aeropuerto de salida.", vm.PassengersLine);
+        vm.Adults = 2; vm.Children = 1;
+        Assert.Equal("2", vm.AdultsText); Assert.Equal("1", vm.ChildrenText); Assert.Equal("3 pasajeros · Las fechas son las del aeropuerto de salida.", vm.PassengersLine);
+    }
+
+    [Fact]
+    public async Task FeaturedDestinationsAreTheWebsRoutesPerOriginWithoutPrices()
+    {
+        var (vm, _, _) = await MakeAsync();
+        Assert.Equal(["Quito", "Guayaquil"], vm.FeaturedOrigins.Select(o => o.ToString()));
+        Assert.Equal(["Baltra (Galápagos)", "Cuenca", "Guayaquil", "Lima"], vm.FeaturedCards.Select(c => c.City));
+        Assert.All(vm.FeaturedCards, c => { Assert.Equal("Buscar desde Quito", c.ActionText); Assert.EndsWith(c.City, c.AccessibleName); Assert.StartsWith("photo_", c.Photo); });
+        vm.SelectedFeaturedOrigin = vm.FeaturedOrigins[1];
+        Assert.Equal(["Baltra (Galápagos)", "Quito", "Cuenca", "Bogotá"], vm.FeaturedCards.Select(c => c.City));
+        Assert.Contains("Foto del encabezado: Rillke, CC BY-SA 3.0.", vm.FeaturedHint);
+        vm.SetFeaturedCardWidth(352); Assert.All(vm.FeaturedCards, c => Assert.Equal(264, c.ImageHeight)); // 4:3
+    }
+
+    [Fact]
+    public async Task ACardFillsTheFormKeepingTheDatesAndTheReturnLegFollows()
+    {
+        var (vm, _, _) = await MakeAsync();
+        var ida = D(vm.Legs[0]); var vuelta = D(vm.Legs[1]); var applied = 0; vm.PrefillApplied += () => applied++;
+        vm.FeaturedCards.First(c => c.City == "Cuenca").PickCommand.Execute(null);
+        Assert.Equal("UIO", vm.Legs[0].Origin!.Iata); Assert.Equal("CUE", vm.Legs[0].Destination!.Iata);
+        Assert.Equal("CUE", vm.Legs[1].Origin!.Iata); Assert.Equal("UIO", vm.Legs[1].Destination!.Iata); // el regreso es el tramo inverso
+        Assert.Equal(ida, D(vm.Legs[0])); Assert.Equal(vuelta, D(vm.Legs[1])); Assert.Equal(1, applied);
+        Assert.Empty(vm.Results); // rellena el buscador, no lanza la búsqueda
+    }
+
+    [Fact]
+    public async Task ACardTappedBeforeTheAirportsArriveIsAppliedWhenTheyDo()
+    {
+        var gate = new TaskCompletionSource<AirportsResponse>();
+        var time = T.Time(); var tracker = new FirstContactTracker(time); tracker.MarkOk();
+        var bff = new FakeBff(_ => Task.FromResult(new SearchResponse(0, [])), () => gate.Task);
+        var vm = new SearchViewModel(bff, new ReadRunner(time, tracker, jitter: () => 0.5), time);
+        var loading = vm.LoadAirportsAsync();
+        vm.Prefill("UIO", "LIM"); // aún no hay lista: queda pendiente
+        Assert.Empty(vm.Legs);
+        gate.SetResult(new AirportsResponse([.. All, new AirportInfo("LIM", "Lima", "Jorge Chávez", "Perú", "America/Lima")]));
+        await loading;
+        Assert.Equal(2, vm.Legs.Count); Assert.Equal(1, bff.AirportCalls); // una sola carga, aunque se pidió dos veces
+        Assert.Equal("LIM", vm.Legs[0].Destination!.Iata); Assert.Equal("UIO", vm.Legs[0].Origin!.Iata);
+    }
+
+    [Fact]
+    public async Task TheLegsLabelTheirDatesLikeTheWebAndGroupOnlyInMultiCity()
+    {
+        var (vm, _, _) = await MakeAsync();
+        Assert.Equal(["Ida", "Vuelta"], vm.Legs.Select(l => l.DateLabel)); Assert.All(vm.Legs, l => Assert.False(l.Grouped));
+        vm.SetTrip(TripType.OneWay); Assert.Equal(["Ida"], vm.Legs.Select(l => l.DateLabel));
+        vm.SetTrip(TripType.MultiCity); Assert.All(vm.Legs, l => { Assert.Equal("Fecha", l.DateLabel); Assert.True(l.Grouped); });
+        Assert.Equal(["Tramo 1", "Tramo 2"], vm.Legs.Select(l => l.Title));
     }
 }

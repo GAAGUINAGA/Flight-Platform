@@ -19,6 +19,10 @@ public sealed partial class LegViewModel(IReadOnlyList<AirportInfo> airports, Ac
     /// <summary>Intercambiar origen y destino (como en la web; no en multidestino).</summary>
     [ObservableProperty] private bool showSwap;
     [ObservableProperty] private bool canRemove;
+    /// <summary>En multidestino cada tramo va en su recuadro con la leyenda «Tramo n» (como en la web); en los otros tipos de viaje los campos van sueltos.</summary>
+    [ObservableProperty] private bool grouped;
+    /// <summary>Etiqueta de la fecha: «Ida», «Vuelta» o «Fecha» (multidestino), como en la web.</summary>
+    [ObservableProperty] private string dateLabel = "Ida";
     [NotifyPropertyChangedFor(nameof(HasError))]
     [ObservableProperty] private string? error;
 

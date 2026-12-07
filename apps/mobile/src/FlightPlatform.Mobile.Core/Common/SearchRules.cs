@@ -21,6 +21,15 @@ public static class SearchRules
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
     }
 
+    /// <summary>
+    /// Cantidad escrita en el recuadro numérico: como en la web (<c>Math.max(0, Math.trunc(Number(value) || 0))</c>), lo que no es número cuenta 0 y los decimales se truncan.
+    /// Tope técnico de 99 solo para no desbordar: el error «hasta 9 pasajeros» lo da <see cref="PassengersError"/>.
+    /// </summary>
+    public static int ParseCount(string? text) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) && !double.IsNaN(number) && !double.IsInfinity(number)
+            ? (int)Math.Min(99, Math.Max(0, Math.Truncate(number)))
+            : 0;
+
     /// <summary>Mensaje de error de las cantidades, o null si son válidas (mismas reglas y textos que la web).</summary>
     public static string? PassengersError(int adults, int youths, int children, int infants)
     {
