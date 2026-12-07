@@ -35,12 +35,12 @@ export const viewer: Viewer = { userId: 'user-123', emailVerified: true, name: '
 export const verifier: TokenVerifier = { verify: async (token) => (token === 'good' ? viewer : undefined) };
 
 export interface Harness { app: INestApplication; gateway: FakeGateway; clock: FakeClock; logger: MemoryLogger; client: GatewayClient; deps: AppDeps }
-export async function harness(options: { config?: Partial<BffConfig>; handler?: Handler } = {}): Promise<Harness> {
+export async function harness(options: { config?: Partial<BffConfig>; handler?: Handler; verifier?: TokenVerifier } = {}): Promise<Harness> {
   const config = { ...baseConfig, ...options.config };
   const clock = new FakeClock(); const gateway = new FakeGateway(options.handler); const logger = new MemoryLogger(); const telemetry = new NoopTelemetry();
   const client = new GatewayClient(gateway, { timeoutMs: config.gatewayTimeoutMs, coldTimeoutMs: config.gatewayColdTimeoutMs, coldAfterMs: config.gatewayColdAfterMs }, clock, telemetry);
   const service = new MobileService(client, { minAppVersion: config.minAppVersion, envName: config.envName, checkIn: { openHours: config.checkInOpenHours, closeMinutes: config.checkInCloseMinutes }, testPaymentScenarios: false }, clock, config.healthDeepTimeoutMs);
-  const deps: AppDeps = { config, service, gateway: client, verifier, logger, limiter: new RateLimiter(() => clock.now()), telemetry, clock };
+  const deps: AppDeps = { config, service, gateway: client, verifier: options.verifier ?? verifier, logger, limiter: new RateLimiter(() => clock.now()), telemetry, clock };
   const app = await createApp(deps); await app.init();
   return { app, gateway, clock, logger, client, deps };
 }

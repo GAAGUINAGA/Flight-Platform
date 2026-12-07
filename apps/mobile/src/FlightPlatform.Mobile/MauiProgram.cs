@@ -64,9 +64,11 @@ public static class MauiProgram
 		services.AddTransient<LoginViewModel>();
 		services.AddTransient<SearchViewModel>();
 		services.AddTransient<AccountViewModel>();
+		services.AddTransient<NewPasswordViewModel>();
 		services.AddTransient<LoginPage>();
 		services.AddTransient<SearchPage>();
 		services.AddTransient<AccountPage>();
+		services.AddTransient<NewPasswordPage>();
 		services.AddTransient<ConfigMissingPage>();
 
 		return builder.Build();

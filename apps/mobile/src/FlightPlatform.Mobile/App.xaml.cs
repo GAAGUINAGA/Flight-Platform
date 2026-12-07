@@ -38,6 +38,7 @@ public partial class App : Application
 		try { signedIn = await session.RestoreAsync(); }
 		catch (Exception ex) when (ex is not OutOfMemoryException) { /* almacenamiento ilegible: se pide iniciar sesión */ }
 		// El inicio es público (como en la web): se busca sin cuenta y se inicia sesión desde la cabecera. Sin sesión guardada solo cambia el botón de la cabecera.
-		await MainThread.InvokeOnMainThreadAsync(async () => await shell.GoToAsync("//main"));
+		// Salvo que la app se haya abierto con el enlace de recuperación y ya esté canjeado: entonces va a «Define tu nueva contraseña» (la abre MainActivity).
+		if (!session.HasPendingRecovery) await MainThread.InvokeOnMainThreadAsync(async () => await shell.GoToAsync("//main"));
 	}
 }

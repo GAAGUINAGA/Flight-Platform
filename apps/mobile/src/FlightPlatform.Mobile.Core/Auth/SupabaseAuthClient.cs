@@ -63,6 +63,16 @@ public sealed class SupabaseAuthClient(HttpClient http, AppConfig config, TimePr
         if (!response.IsSuccessStatusCode) throw await FailureAsync(response, "recover", ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Define la contraseña nueva de la sesión del enlace de recuperación: <c>PUT /auth/v1/user</c> con <c>{ "password": … }</c> y el access token de esa sesión (como <c>updateUser</c> de la web).
+    /// 422 <c>same_password</c> = igual a la anterior; <c>weak_password</c> = muy débil; 401/403 = el enlace venció.
+    /// </summary>
+    public async Task UpdatePasswordAsync(string accessToken, string newPassword, CancellationToken ct = default)
+    {
+        using var response = await SendAsync(Request(HttpMethod.Put, "user", new { password = newPassword }, bearer: accessToken), ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode) throw await FailureAsync(response, "update_password", ct).ConfigureAwait(false);
+    }
+
     public async Task ResendVerificationAsync(string email, CancellationToken ct = default)
     {
         var path = $"resend?redirect_to={Uri.EscapeDataString(AppConfig.AuthCallbackUri)}";
@@ -113,8 +123,12 @@ public sealed class SupabaseAuthClient(HttpClient http, AppConfig config, TimePr
             return new(AuthFailure.EmailNotConfirmed, "Confirma tu correo electrónico para continuar. Revisa tu bandeja de entrada.");
         if (code is "user_already_exists" or "email_exists")
             return new(AuthFailure.UserExists, "Ese correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.");
+        if (code == "same_password" || description.Contains("different from the old password", StringComparison.OrdinalIgnoreCase))
+            return new(AuthFailure.SamePassword, "La nueva contraseña debe ser distinta de la anterior.");
+        if (operation == "update_password" && (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || code is "session_not_found" or "session_expired" or "bad_jwt" or "no_authorization"))
+            return new(AuthFailure.LinkExpired, "El enlace venció o ya se usó. Solicita uno nuevo.");
         if (code == "weak_password")
-            return new(AuthFailure.WeakPassword, "La contraseña es muy débil. Usa al menos 8 caracteres.");
+            return new(AuthFailure.WeakPassword, "La contraseña es demasiado débil. Usa al menos 8 caracteres y evita contraseñas comunes.");
         if (operation is "refresh_token" or "pkce" && (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || code is "invalid_grant" or "refresh_token_not_found" or "refresh_token_already_used" or "flow_state_not_found" or "flow_state_expired"))
             return new(AuthFailure.InvalidGrant, "Tu sesión venció. Inicia sesión de nuevo.");
         if (operation == "password" && (code is "invalid_credentials" or "invalid_grant" || description.Contains("Invalid login", StringComparison.OrdinalIgnoreCase)))

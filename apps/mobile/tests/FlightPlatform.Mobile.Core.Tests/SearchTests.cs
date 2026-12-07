@@ -257,7 +257,7 @@ public class SearchViewModelTests
     [Fact]
     public async Task TheServerRemainsTheAuthorityAndItsFieldMessageIsShown()
     {
-        var field = new FieldError("itineraries.0.departureDate", null, null, "itineraries.0.departureDate", "itineraries.0.departureDate", null, "OUT_OF_RANGE", "La fecha ya pasó en el aeropuerto de origen.");
+        var field = new FieldError("itineraries.0.departureDate", "itineraries.0.departureDate", "itineraries.0.departureDate", Reason: "OUT_OF_RANGE", Message: "La fecha ya pasó en el aeropuerto de origen.");
         var (vm, _, _) = await MakeAsync(_ => throw new BffException("VALIDATION_FAILED", "VALIDATION", "Revisa los datos ingresados.", false, fields: [field]));
         await vm.SearchCommand.ExecuteAsync(null);
         Assert.Equal(LoadStage.Failed, vm.Stage); Assert.Equal("La fecha ya pasó en el aeropuerto de origen.", vm.ErrorMessage); Assert.False(vm.CanRetry);

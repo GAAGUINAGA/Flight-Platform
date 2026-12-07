@@ -1,0 +1,221 @@
+{
+  "request": {
+    "itineraries": [
+      {
+        "origin": "UIO",
+        "destination": "GYE",
+        "departureDate": "2027-01-10"
+      }
+    ],
+    "passengers": {
+      "adults": 1,
+      "children": 0,
+      "infants": 0
+    }
+  },
+  "responses": {
+    "200": {
+      "totalOffers": 1,
+      "offers": [
+        {
+          "offerId": "offer-7c1d",
+          "airline": {
+            "code": "GA",
+            "name": "GabatAIR"
+          },
+          "grandTotal": {
+            "currency": "USD",
+            "total": "128.40"
+          },
+          "itineraries": [
+            {
+              "itineraryId": "it-1",
+              "totalDurationMinutes": 55,
+              "stopsCount": 0,
+              "segments": [
+                {
+                  "segmentId": "seg-1",
+                  "flightNumber": "GA101",
+                  "departure": {
+                    "iataCode": "UIO",
+                    "at": "2027-01-10T10:00:00-05:00",
+                    "terminal": "T1"
+                  },
+                  "arrival": {
+                    "iataCode": "GYE",
+                    "at": "2027-01-10T10:55:00-05:00",
+                    "terminal": null
+                  },
+                  "layoverMinutes": null,
+                  "marketingCarrier": "GA",
+                  "operatingCarrier": "GA",
+                  "aircraft": "A320",
+                  "durationMinutes": 55,
+                  "status": "SCHEDULED"
+                }
+              ],
+              "pricingOptions": [
+                {
+                  "cabinClass": "ECONOMY",
+                  "fareBrand": "BASIC",
+                  "availableSeats": 9,
+                  "fareRules": {
+                    "isRefundable": false,
+                    "isChangeable": true
+                  },
+                  "baggageAllowance": {
+                    "carryOnIncluded": 1
+                  },
+                  "extraCheckedBaggagePrice": {
+                    "currency": "USD",
+                    "total": "25.00"
+                  },
+                  "pricePerPassengerType": [
+                    {
+                      "passengerType": "ADULT",
+                      "price": {
+                        "currency": "USD",
+                        "total": "128.40"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "400": {
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "category": "VALIDATION",
+        "message": "Revisa los datos ingresados.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [
+          {
+            "path": "itineraries.0.destination",
+            "field": "destination",
+            "uiField": "destination",
+            "reason": "INCONSISTENT",
+            "message": "El destino debe ser distinto del origen."
+          }
+        ]
+      }
+    },
+    "401": {
+      "error": {
+        "code": "UNAUTHENTICATED",
+        "category": "UNAUTHENTICATED",
+        "message": "Inicia sesión para continuar.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "403": {
+      "error": {
+        "code": "FORBIDDEN",
+        "category": "FORBIDDEN",
+        "message": "No tienes permiso para esta acción.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "404": {
+      "error": {
+        "code": "NOT_FOUND",
+        "category": "NOT_FOUND",
+        "message": "No encontramos lo que buscas.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "409": {
+      "error": {
+        "code": "UNKNOWN_GATEWAY_ERROR",
+        "category": "CONFLICT",
+        "message": "No pudimos completar la operación.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "410": {
+      "error": {
+        "code": "UNKNOWN_GATEWAY_ERROR",
+        "category": "GONE",
+        "message": "No pudimos completar la operación.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "413": {
+      "error": {
+        "code": "PAYLOAD_TOO_LARGE",
+        "category": "VALIDATION",
+        "message": "La petición es demasiado grande.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "415": {
+      "error": {
+        "code": "UNSUPPORTED_MEDIA_TYPE",
+        "category": "VALIDATION",
+        "message": "La petición debe ser JSON.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "422": {
+      "error": {
+        "code": "UNKNOWN_GATEWAY_ERROR",
+        "category": "UNPROCESSABLE",
+        "message": "No pudimos completar la operación.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "429": {
+      "error": {
+        "code": "RATE_LIMIT_EXCEEDED",
+        "category": "RATE_LIMITED",
+        "message": "Hiciste demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [],
+        "retryAfterSeconds": 12
+      }
+    },
+    "500": {
+      "error": {
+        "code": "INTERNAL_ERROR",
+        "category": "INTERNAL",
+        "message": "Ocurrió un error inesperado. Inténtalo de nuevo.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "503": {
+      "error": {
+        "code": "GATEWAY_UNAVAILABLE",
+        "category": "UNAVAILABLE",
+        "message": "No pudimos comunicarnos con el servicio. Inténtalo en unos segundos.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [],
+        "retryAfterSeconds": 5,
+        "warming": true
+      }
+    }
+  }
+}

@@ -14,5 +14,6 @@
     <ShellContent Route="main" ContentTemplate="{DataTemplate local:SearchPage}" />
     <ShellContent Route="login" ContentTemplate="{DataTemplate local:LoginPage}" />
     <ShellContent Route="account" ContentTemplate="{DataTemplate local:AccountPage}" />
+    <ShellContent Route="newpassword" ContentTemplate="{DataTemplate local:NewPasswordPage}" />
 
 </Shell>

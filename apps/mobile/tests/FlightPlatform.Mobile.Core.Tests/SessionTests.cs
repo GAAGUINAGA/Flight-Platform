@@ -108,7 +108,7 @@ public class SessionManagerTests
         var verifier = f.Store.Values[SessionManager.VerifierKey];
         Assert.Equal(Pkce.ChallengeFor(verifier), challengeSent);
 
-        Assert.True(await manager.HandleCallbackAsync(new Uri("gabatair://auth/callback?code=ABC123")));
+        Assert.Equal(CallbackOutcome.SignedIn, await manager.HandleCallbackAsync(new Uri("gabatair://auth/callback?code=ABC123")));
         var exchange = f.Handler.Calls.Last();
         Assert.Contains("auth_code", exchange.Body); Assert.Contains(verifier, exchange.Body);
         Assert.DoesNotContain(SessionManager.VerifierKey, f.Store.Values.Keys);
@@ -141,7 +141,7 @@ public class SessionManagerTests
     public async Task CallbacksWithoutCodeOrFromOtherTargetsAreIgnored(string uri)
     {
         var f = new Fixture(); await f.Store.SetAsync(SessionManager.VerifierKey, "v");
-        Assert.False(await f.Manager.HandleCallbackAsync(new Uri(uri)));
+        Assert.Equal(CallbackOutcome.Ignored, await f.Manager.HandleCallbackAsync(new Uri(uri)));
         Assert.Empty(f.Handler.Calls);
     }
 
@@ -149,7 +149,7 @@ public class SessionManagerTests
     public async Task ACallbackWithoutAStoredVerifierDoesNotExchangeAnything()
     {
         var f = new Fixture();
-        Assert.False(await f.Manager.HandleCallbackAsync(new Uri("gabatair://auth/callback?code=ABC")));
+        Assert.Equal(CallbackOutcome.Ignored, await f.Manager.HandleCallbackAsync(new Uri("gabatair://auth/callback?code=ABC")));
         Assert.Empty(f.Handler.Calls);
     }
 

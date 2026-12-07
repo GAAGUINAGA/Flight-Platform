@@ -10,6 +10,8 @@ public static class AppNav
 	public static Task ToLoginAsync(bool signUp = false) => GoAsync($"//login?mode={(signUp ? "signup" : "signin")}");
 	public static Task ToRecoverAsync() => GoAsync("//login?mode=recover");
 	public static Task ToAccountAsync() => GoAsync("//account");
+	/// <summary>«Define tu nueva contraseña»: la abre el enlace de recuperación del correo (no hay enlace en el menú ni en el pie).</summary>
+	public static Task ToNewPasswordAsync() => GoAsync("//newpassword");
 
 	/// <summary>La acción de una ruta de la web, o null si la app todavía no tiene esa pantalla (p. ej. «/estado» llega en M3).</summary>
 	public static Func<Task>? ForWebPath(string path) => path switch

@@ -98,6 +98,21 @@ public class RepoRulesTests
     }
 
     [Fact]
+    public void TheRecoveryLinkLeadsToTheNewPasswordScreenAndNeverOpensTheSessionByItself()
+    {
+        // H6: la vuelta del enlace de recuperación va a «Define tu nueva contraseña» (ruta propia, sin enlace en el menú ni en el pie).
+        var app = Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile");
+        Assert.Contains("Route=\"newpassword\"", File.ReadAllText(Path.Combine(app, "AppShell.xaml")));
+        Assert.Contains("\"//newpassword\"", File.ReadAllText(Path.Combine(app, "AppNav.cs")));
+        var activity = File.ReadAllText(Path.Combine(app, "Platforms", "Android", "MainActivity.cs"));
+        Assert.Contains("CallbackOutcome.PasswordRecovery", activity); Assert.Contains("ToNewPasswordAsync", activity);
+        Assert.DoesNotContain("newpassword", File.ReadAllText(Path.Combine(app, "Controls", "MenuDrawer.xaml")));
+        var page = File.ReadAllText(Path.Combine(app, "Pages", "NewPasswordPage.xaml"));
+        Assert.Contains("Define tu nueva contraseña", File.ReadAllText(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile.Core", "ViewModels", "NewPasswordViewModel.cs")));
+        Assert.Equal(2, Regex.Matches(page, "IsPassword=\"True\"").Count); // dos campos
+    }
+
+    [Fact]
     public void TheLightThemeOnlyIsForced()
     {
         var app = File.ReadAllText(Path.Combine(AppRoot(), "src", "FlightPlatform.Mobile", "App.xaml.cs"));

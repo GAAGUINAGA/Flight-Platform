@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "BFF móvil de GabatAIR (Proxy + BFF + Aggregator). Fuera de los workspaces de la raíz: lock propio.",
-  "engines": { "node": ">=20 <21" },
+  "engines": {
+    "node": ">=20 <21"
+  },
   "scripts": {
     "sync-rules": "node scripts/sync-shared-rules.cjs",
     "prebuild": "node scripts/sync-shared-rules.cjs",
@@ -31,10 +33,14 @@
     "@types/express": "^5.0.0",
     "@types/node": "^20.0.0",
     "@types/supertest": "^6.0.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "jest": "^30.0.0",
+    "openapi-schema-validator": "^12.1.3",
     "supertest": "^7.0.0",
     "ts-jest": "^29.0.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.0.0"
+    "typescript": "^5.0.0",
+    "yaml": "^2.9.1"
   }
 }

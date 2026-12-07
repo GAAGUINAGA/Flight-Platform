@@ -11,7 +11,7 @@ public sealed record Session(
     public JwtClaims Claims => JwtClaims.TryRead(AccessToken, out var claims) ? claims : new JwtClaims(null, null, false, null, null);
 }
 
-public enum AuthFailure { InvalidCredentials, EmailNotConfirmed, WeakPassword, UserExists, InvalidGrant, RateLimited, Network, Other }
+public enum AuthFailure { InvalidCredentials, EmailNotConfirmed, WeakPassword, SamePassword, LinkExpired, UserExists, InvalidGrant, RateLimited, Network, Other }
 
 /// <summary>Error de autenticación con mensaje en español para el usuario. Nunca contiene la contraseña ni los tokens.</summary>
 public sealed class AuthException(AuthFailure failure, string message, Exception? inner = null) : Exception(message, inner)
@@ -33,3 +33,6 @@ public interface IPreferenceStore
     string? Get(string key);
     void Set(string key, string value);
 }
+
+/// <summary>Resultado de procesar el enlace del correo (<see cref="SessionManager.HandleCallbackAsync"/>).</summary>
+public enum CallbackOutcome { Ignored, SignedIn, PasswordRecovery }

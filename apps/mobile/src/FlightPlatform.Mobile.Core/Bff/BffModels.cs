@@ -28,17 +28,24 @@ public sealed record Airline(string? Code, string? Name);
 public sealed record FlightEndpoint(string IataCode, DateTimeOffset At, string? Terminal);
 public sealed record FlightSegment(string SegmentId, string FlightNumber, FlightEndpoint Departure, FlightEndpoint Arrival, int? LayoverMinutes, string? MarketingCarrier, string? OperatingCarrier, string? Aircraft, int? DurationMinutes, string? Status);
 public sealed record FareRules(bool IsRefundable, bool IsChangeable);
-public sealed record BaggageAllowance(bool? PersonalItemIncluded, int? CarryOnIncluded, int? CheckedBaggageIncluded);
+public sealed record BaggageAllowance(bool? PersonalItemIncluded = null, int? CarryOnIncluded = null, int? CheckedBaggageIncluded = null);
 public sealed record PassengerPrice(string PassengerType, Money Price);
-public sealed record CabinPricing(string CabinClass, string FareBrand, int AvailableSeats, FareRules FareRules, BaggageAllowance? BaggageAllowance, IReadOnlyList<PassengerPrice>? PricePerPassengerType);
+public sealed record CabinPricing(string CabinClass, string FareBrand, int AvailableSeats, FareRules FareRules, BaggageAllowance? BaggageAllowance, IReadOnlyList<PassengerPrice>? PricePerPassengerType, Money? ExtraCheckedBaggagePrice = null);
 public sealed record ItineraryOption(string ItineraryId, int TotalDurationMinutes, int StopsCount, IReadOnlyList<FlightSegment> Segments, IReadOnlyList<CabinPricing> PricingOptions);
 public sealed record Offer(string OfferId, Airline? Airline, IReadOnlyList<ItineraryOption> Itineraries, Money GrandTotal);
 public sealed record SearchResponse(int TotalOffers, IReadOnlyList<Offer> Offers);
 
 public sealed record FlightStatusEndpoint(string IataCode, string? Terminal, string? Gate, DateTimeOffset ScheduledAt, DateTimeOffset? EstimatedAt, DateTimeOffset? ActualAt);
-public sealed record FlightStatus(string FlightNumber, string? Date, string Status, int? DelayMinutes, FlightStatusEndpoint? Departure, FlightStatusEndpoint? Arrival);
+public sealed record FlightStatus(string FlightNumber, string? Date, string Status, int? DelayMinutes, FlightStatusEndpoint? Departure, FlightStatusEndpoint? Arrival, string? MarketingCarrier = null, string? OperatingCarrier = null, string? Aircraft = null, DateTimeOffset? UpdatedAt = null);
 
 /// <summary>Un campo con error (§2.4): ruta original, pasajero, control de la interfaz y motivo de una lista cerrada.</summary>
-public sealed record FieldError(string Path, int? PassengerIndex, string? PassengerId, string Field, string UiField, int? ItemIndex, string? Reason, string? Message);
+public sealed record FieldError(string Path, string Field, string UiField, int? PassengerIndex = null, string? PassengerId = null, int? ItemIndex = null, string? Reason = null, string? Message = null);
 public sealed record ErrorEnvelope([property: JsonPropertyName("error")] ErrorBody? Error);
-public sealed record ErrorBody(string Code, string Category, string Message, bool Retryable, int? RetryAfterSeconds, string? CorrelationId, bool? Warming, IReadOnlyList<FieldError>? Fields);
+public sealed record ErrorBody(string Code, string Category, string Message, bool Retryable, string? CorrelationId, IReadOnlyList<FieldError>? Fields, int? RetryAfterSeconds = null, bool? Warming = null);
+
+// E24 (validación de pasajeros con las reglas compartidas): se usa desde M2 (compra). Los DTO están aquí para que la prueba de ejemplos (contracts/mobile/examples) cubra todo el contrato de M1.
+public sealed record PassengerContactInput(string? Email = null, string? Phone = null);
+public sealed record PassengerInput(string PassengerId, string PassengerType, string BirthDate, string? AssociatedAdultId = null, string? FirstName = null, string? LastName = null, string? DocumentNumber = null,
+    string? Nationality = null, string? DocumentExpiryDate = null, string? Gender = null, PassengerContactInput? Contact = null, IReadOnlyList<System.Text.Json.JsonElement>? AssignedSeats = null);
+public sealed record ValidatePassengersRequest(IReadOnlyList<PassengerInput> Passengers, PassengerCounts Expected);
+public sealed record ValidatePassengersResponse(bool Valid, IReadOnlyList<FieldError> Fields);

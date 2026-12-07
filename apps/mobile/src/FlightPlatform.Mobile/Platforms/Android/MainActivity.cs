@@ -50,7 +50,11 @@ public class MainActivity : MauiAppCompatActivity
         if (session is null) return;
         _ = Task.Run(async () =>
         {
-            try { await session.HandleCallbackAsync(new Uri(data)); }
+            try
+            {
+                // Un enlace de recuperación NO abre la sesión: lleva a «Define tu nueva contraseña» (la sesión se abre al guardarla).
+                if (await session.HandleCallbackAsync(new Uri(data)) == CallbackOutcome.PasswordRecovery) await MainThread.InvokeOnMainThreadAsync(AppNav.ToNewPasswordAsync);
+            }
             catch (AuthException) { /* un enlace vencido o ya usado: el usuario vuelve a la pantalla de acceso */ }
         });
     }
