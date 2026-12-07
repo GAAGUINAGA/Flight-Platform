@@ -1,0 +1,12 @@
+# Cloud Build del BFF móvil. Se usa con la carpeta mínima que arma scripts/build-context.ps1 (el Dockerfile está dentro de ella, en la misma ruta que en el repositorio):
+#   gcloud builds submit <carpeta> --config apps/mobile-bff/cloudbuild.yaml --substitutions _IMAGE=<imagen> --service-account projects/<proyecto>/serviceAccounts/mobile-bff-build@<proyecto>.iam.gserviceaccount.com
+# Este archivo NO viaja en la carpeta (la configuración se lee del disco local). Sin secretos.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', 'apps/mobile-bff/Dockerfile', '-t', '${_IMAGE}', '.']
+images:
+  - '${_IMAGE}'
+substitutions:
+  _IMAGE: ''
+options:
+  logging: CLOUD_LOGGING_ONLY
