@@ -205,6 +205,16 @@
         "fields": []
       }
     },
+    "502": {
+      "error": {
+        "code": "PROVIDER_UNAVAILABLE",
+        "category": "UNAVAILABLE",
+        "message": "El servicio no está disponible por ahora. Inténtalo en unos segundos.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
     "503": {
       "error": {
         "code": "GATEWAY_UNAVAILABLE",
@@ -215,6 +225,16 @@
         "fields": [],
         "retryAfterSeconds": 5,
         "warming": true
+      }
+    },
+    "504": {
+      "error": {
+        "code": "PROVIDER_UNAVAILABLE",
+        "category": "UNAVAILABLE",
+        "message": "El servicio no está disponible por ahora. Inténtalo en unos segundos.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
       }
     }
   }

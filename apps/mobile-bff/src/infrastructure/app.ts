@@ -118,6 +118,10 @@ export function configureApp(app: INestApplication, deps: AppDeps): void {
   const { config, logger, telemetry } = deps;
   const http = app as NestExpressApplication;
   http.disable('x-powered-by'); http.set('trust proxy', 1);
+  // Sin ETag: Express la calcula por defecto y con ella un GET condicional (`If-None-Match`) respondería 304, un estado que el contrato no declara (auditoría MOVIL #2, H3). El diseño pide `no-store` o caché corta explícita, nunca validación por ETag.
+  http.set('etag', false);
+  // Sin ETag, `If-None-Match: *` aún haría que Express (`req.fresh`) responda 304: las cabeceras condicionales de la petición se ignoran.
+  http.use((req: Request, _res: Response, next: NextFunction) => { delete req.headers['if-none-match']; delete req.headers['if-modified-since']; next(); });
 
   http.use((req: Request, res: Response, next: NextFunction) => {
     const incoming = req.header('x-correlation-id'); const correlationId = isSafeCorrelationId(incoming) ? incoming : randomUUID();
@@ -145,7 +149,9 @@ export function configureApp(app: INestApplication, deps: AppDeps): void {
     if ((req.method === 'POST' || req.method === 'PUT') && !/^application\/json(\s*;|$)/i.test(req.header('content-type') ?? '')) { send(res, new PublicError({ code: 'UNSUPPORTED_MEDIA_TYPE', category: 'VALIDATION', httpStatus: 415 })); return; }
     next();
   });
-  http.use(express.json({ limit: config.maxBodyBytes, type: 'application/json', strict: true }));
+  // El cuerpo solo se lee en los métodos que lo tienen (POST y PUT): un GET nunca lee un cuerpo ni puede responder 413 (auditoría MOVIL #2, H3).
+  const readJson = express.json({ limit: config.maxBodyBytes, type: 'application/json', strict: true });
+  http.use((req: Request, res: Response, next: NextFunction) => (req.method === 'POST' || req.method === 'PUT' ? readJson(req, res, next) : next()));
   // Errores de la capa HTTP (cuerpo demasiado grande o JSON inválido) y cualquier otro: respuesta propia, sin detalles internos.
   http.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
     void next; const type = (error as { type?: string } | undefined)?.type;

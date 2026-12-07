@@ -7,12 +7,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
 import { parse } from 'yaml';
-import { baseConfig, harness, ok, type Handler, type Harness } from './helpers';
+import { harness, ok, type Handler, type Harness } from './helpers';
 
 /**
  * Contrato móvil (contracts/mobile/mobile-bff-openapi.yaml), auditoría MOVIL #1:
  *  H2: el YAML completo se lee y es un OpenAPI 3.0 válido.
- *  H3: cada operación declara TODOS los estados que el BFF puede emitir: aquí se provocan (límite, entrada inválida, 401, 413, 415, fallas del Gateway…) y la prueba falla si una ruta emite uno no declarado.
+ *  H3: cada operación declara TODOS los estados que el BFF puede emitir: una MATRIZ ruta × condición genérica (sin token, token inválido, cuerpo grande, Content-Type, If-None-Match, límite, fallas del Gateway…) y la prueba falla si una ruta emite uno no declarado.
  *  H4: los cuerpos reales y los ejemplos de contracts/mobile/examples/ cumplen el esquema del contrato (Ajv).
  */
 const root = join(__dirname, '..', '..', '..', 'contracts', 'mobile');
@@ -43,7 +43,9 @@ describe('H2: el contrato móvil es un OpenAPI 3.0 válido', () => {
   });
 });
 
-// ---- Provocación de estados --------------------------------------------------------------------------------------------------------------------------------------------------------------
+// ---- Matriz de condiciones (H3, auditoría MOVIL #1 y #2) ----------------------------------------------------------------------------------------------------------------------------------
+// Para CADA ruta del contrato se provoca CADA condición genérica y se comprueba que el estado obtenido esté declarado en esa operación y que su cuerpo cumpla el esquema.
+// Una condición que no aplica a una ruta tiene que decirlo la tabla NOT_APPLICABLE (con el motivo); la prueba falla si la tabla tiene una entrada que no corresponde a ninguna ruta o condición.
 const gatewayOffer = {
   offerId: 'o1', airline: { code: 'GA', name: 'GabatAIR' }, grandTotal: { currency: 'USD', total: '120.00' },
   itineraries: [{ itineraryId: 'i1', totalDurationMinutes: 55, stopsCount: 0, segments: [{ segmentId: 's1', flightNumber: 'GA101', departure: { iataCode: 'UIO', at: '2027-01-10T10:00:00-05:00', terminal: null }, arrival: { iataCode: 'GYE', at: '2027-01-10T10:55:00-05:00' }, marketingCarrier: 'GA', operatingCarrier: 'GA' }],
@@ -53,80 +55,134 @@ const gatewayStatus = { flightNumber: 'GA101', date: '2027-01-10', marketingCarr
   departure: { iataCode: 'UIO', terminal: 'T1', gate: null, scheduledAt: '2027-01-10T10:00:00-05:00', estimatedAt: null, actualAt: null }, arrival: { iataCode: 'GYE', terminal: null, gate: null, scheduledAt: '2027-01-10T10:55:00-05:00', estimatedAt: null, actualAt: null } };
 const searchBody = { itineraries: [{ origin: 'UIO', destination: 'GYE', departureDate: '2027-01-10' }], passengers: { adults: 1 } };
 const passenger = { passengerId: 'p1', passengerType: 'ADULT', firstName: 'Ana', lastName: 'Pérez', documentNumber: '1712345678', nationality: 'EC', birthDate: '1990-05-20', gender: 'F', contact: { email: 'ana@example.com', phone: '+593987654321' } };
-const GATEWAY_STATUSES = [400, 401, 403, 404, 409, 410, 413, 422, 429, 500, 502, 503, 504];
 const FP = 'device-fingerprint-0001';
 
-interface Seen { status: number; body: unknown }
+interface Route { key: string; method: 'get' | 'post'; path: string; auth: boolean; gateway: boolean; body?: unknown }
+const ROUTES: Route[] = [
+  { key: 'GET /mobile/v1/health', method: 'get', path: '/mobile/v1/health?deep=1', auth: false, gateway: true }, // con deep=1 llama al Gateway (y nunca falla: un Gateway caído es WARMING)
+  { key: 'GET /mobile/v1/config', method: 'get', path: '/mobile/v1/config', auth: false, gateway: false },
+  { key: 'GET /mobile/v1/airports', method: 'get', path: '/mobile/v1/airports', auth: false, gateway: false },
+  { key: 'POST /mobile/v1/flights/search', method: 'post', path: '/mobile/v1/flights/search', auth: false, gateway: true, body: searchBody },
+  { key: 'GET /mobile/v1/flights/{flightNumber}/status', method: 'get', path: '/mobile/v1/flights/GA101/status?date=2027-01-10', auth: false, gateway: true },
+  { key: 'GET /mobile/v1/me', method: 'get', path: '/mobile/v1/me', auth: true, gateway: false },
+  { key: 'POST /mobile/v1/passengers/validate', method: 'post', path: '/mobile/v1/passengers/validate', auth: true, gateway: false, body: { passengers: [passenger], expected: { adults: 1 } } }
+];
+
+interface Seen { status: number; body: unknown; label: string; etag?: string }
 const harnesses: Harness[] = [];
-async function make(options: Parameters<typeof harness>[0] = {}): Promise<Harness> { const h = await harness(options); harnesses.push(h); return h; }
+async function make(options: Parameters<typeof harness>[0] = {}): Promise<Harness> { const h = await harness({ handler: okHandler, ...options }); harnesses.push(h); return h; }
 afterAll(async () => { await Promise.all(harnesses.map((h) => h.app.close())); });
-const gatewayFor = (status: number): Handler => () => ({ status, body: { code: 'X', title: 'x', status }, retryAfter: status === 429 ? '7' : null, invalidBody: false });
+const okHandler: Handler = (r) => ok(r.path.endsWith('/status') ? gatewayStatus : r.path.endsWith('/health') ? { status: 'HEALTHY' } : { totalOffers: 1, offers: [gatewayOffer] });
+const failing = (status: number): Handler => () => ({ status, body: { code: 'X', title: 'x', status }, retryAfter: status === 429 ? '7' : null, invalidBody: false });
 
-/** Todo lo que una operación puede emitir (cada llamada es una petición real al BFF con el Gateway simulado). */
-async function provoke(key: string): Promise<Seen[]> {
+interface Opts { token?: string | null; headers?: Record<string, string>; contentType?: string; raw?: string; body?: unknown }
+async function send(h: Harness, route: Route, label: string, opts: Opts = {}): Promise<Seen> {
+  const http = request(h.app.getHttpServer());
+  let req = route.method === 'get' ? http.get(route.path) : http.post(route.path);
+  req = req.set('X-Device-Fingerprint', FP);
+  const token = opts.token === undefined ? (route.auth ? 'good' : null) : opts.token;
+  if (token) req = req.set('Authorization', `Bearer ${token}`);
+  for (const [name, value] of Object.entries(opts.headers ?? {})) req = req.set(name, value);
+  if (opts.contentType) req = req.set('Content-Type', opts.contentType);
+  const payload = opts.raw ?? (opts.body !== undefined ? opts.body : route.method === 'post' ? route.body : undefined);
+  const res = await (payload === undefined ? req : req.send(payload as string | object));
+  return { status: res.status, body: res.body as unknown, label, ...(res.headers.etag ? { etag: String(res.headers.etag) } : {}) };
+}
+
+const BIG = { x: 'a'.repeat(300) }; // más que maxBodyBytes: 64
+interface Condition { name: string; run: (route: Route) => Promise<Seen[]> }
+const CONDITIONS: Condition[] = [
+  { name: 'petición correcta', run: async (r) => [await send(await make(), r, 'ok')] },
+  { name: 'sin token', run: async (r) => [await send(await make(), r, 'sin token', { token: null })] },
+  { name: 'token inválido', run: async (r) => [await send(await make(), r, 'token inválido', { token: 'malo' })] },
+  { name: 'cuerpo demasiado grande', run: async (r) => { const h = await make({ config: { maxBodyBytes: 64 } }); return [await send(h, r, 'cuerpo grande', { contentType: 'application/json', raw: JSON.stringify(BIG) })]; } },
+  { name: 'Content-Type incorrecto', run: async (r) => [await send(await make(), r, 'text/plain', { contentType: 'text/plain', raw: 'hola' })] },
+  { name: 'JSON mal formado', run: async (r) => [await send(await make(), r, 'JSON roto', { contentType: 'application/json', raw: '{no es json' })] },
+  { name: 'cuerpo con campos inválidos', run: async (r) => [await send(await make(), r, 'campos inválidos', { contentType: 'application/json', body: {} })] },
+  { name: 'HTTP sin cifrar en producción', run: async (r) => [await send(await make({ config: { production: true } }), r, 'http', { headers: { 'x-forwarded-proto': 'http' } })] },
+  { name: 'If-None-Match', run: async (r) => {
+    const h = await make(); const first = await send(h, r, 'primera');
+    return [first, await send(h, r, 'If-None-Match con su ETag', { headers: { 'If-None-Match': first.etag ?? '"abc"' } }), await send(h, r, 'If-None-Match: *', { headers: { 'If-None-Match': '*' } }), await send(h, r, 'If-None-Match débil', { headers: { 'If-None-Match': 'W/"abc"' } })];
+  } },
+  { name: 'límite de ritmo', run: async (r) => { const h = await make({ config: { rateLimitPublicPerMin: 1, rateLimitAuthPerMin: 1, rateLimitValidatePerMin: 1 } }); await send(h, r, 'primera'); return [await send(h, r, 'segunda')]; } },
+  // Gateway: cada falla se prueba con el Gateway FRÍO (instancia nueva: el BFF lo trata como «despertando») y con el Gateway ACTIVO (ya respondió bien antes: el error se reenvía tal cual).
+  { name: 'Gateway devuelve 4xx', run: (r) => gatewayFailures(r, [400, 401, 403, 404, 409, 410, 413, 422, 429]) },
+  { name: 'Gateway devuelve 5xx', run: (r) => gatewayFailures(r, [500, 502, 504]) },
+  { name: 'Gateway no disponible (503)', run: (r) => gatewayFailures(r, [503]) },
+  { name: 'Gateway no responde a tiempo', run: async (r) => { const cold = await make({ handler: () => 'network-error' }); const warm = await make(); await send(warm, r, 'calentar'); warm.gateway.handler = () => 'network-error'; return [await send(cold, r, 'sin respuesta (frío)'), await send(warm, r, 'sin respuesta (activo)')]; } },
+  { name: 'error interno inesperado', run: async (r) => [await send(await make({ handler: () => { throw new Error('boom'); } }), r, 'excepción')] }
+];
+async function gatewayFailures(route: Route, statuses: number[]): Promise<Seen[]> {
   const seen: Seen[] = [];
-  const record = (res: { status: number; body: unknown }): void => { seen.push({ status: res.status, body: res.body }); };
-  const okHandler: Handler = (r) => ok(r.path.endsWith('/status') ? gatewayStatus : { totalOffers: 1, offers: [gatewayOffer] });
-  const call = (h: Harness, token = true) => {
-    const http = request(h.app.getHttpServer());
-    const withAuth = <T extends request.Test>(t: T): T => (token ? (t.set('Authorization', 'Bearer good') as T) : t);
-    switch (key) {
-      case 'GET /mobile/v1/health': return http.get('/mobile/v1/health?deep=1');
-      case 'GET /mobile/v1/config': return http.get('/mobile/v1/config');
-      case 'GET /mobile/v1/airports': return http.get('/mobile/v1/airports');
-      case 'POST /mobile/v1/flights/search': return http.post('/mobile/v1/flights/search').set('X-Device-Fingerprint', FP).send(searchBody);
-      case 'GET /mobile/v1/flights/{flightNumber}/status': return http.get('/mobile/v1/flights/GA101/status?date=2027-01-10');
-      case 'GET /mobile/v1/me': return withAuth(http.get('/mobile/v1/me'));
-      case 'POST /mobile/v1/passengers/validate': return withAuth(http.post('/mobile/v1/passengers/validate')).send({ passengers: [passenger], expected: { adults: 1 } });
-      default: throw new Error(`operación sin provocación: ${key}`);
-    }
-  };
-  const authenticated = key.endsWith('/me') || key.endsWith('/validate');
-  const hasBody = key.startsWith('POST');
-  const path = key.split(' ')[1].replace('{flightNumber}', 'GA101');
-
-  const h = await make({ handler: okHandler }); record(await call(h)); // 200
-  if (authenticated) record(await call(await make({ handler: okHandler }), false)); // 401: sin token
-  // 429: el límite de ritmo se agota con una sola petición permitida
-  const limited = await make({ handler: okHandler, config: { rateLimitPublicPerMin: 1, rateLimitAuthPerMin: 1, rateLimitValidatePerMin: 1 } }); await call(limited); record(await call(limited));
-  // 400 por canal inseguro (en producción, detrás del proxy de Cloud Run) o por entrada inválida
-  const prod = await make({ handler: okHandler, config: { production: true } });
-  { const http = request(prod.app.getHttpServer()); const req = key.startsWith('POST') ? http.post(path) : http.get(path); record(await req.set('x-forwarded-proto', 'http').set('Content-Type', 'application/json').set('Authorization', 'Bearer good').send(hasBody ? '{}' : undefined)); }
-  if (hasBody) {
-    const bad = await make({ handler: okHandler, config: { maxBodyBytes: 64 } }); const http = request(bad.app.getHttpServer()); const auth = authenticated ? 'Bearer good' : 'Bearer none';
-    record(await http.post(path).set('Authorization', auth).set('Content-Type', 'application/json').send('{}')); // 400 (cuerpo vacío de campos)
-    record(await http.post(path).set('Authorization', auth).set('Content-Type', 'application/json').send('{not json')); // 400 (JSON inválido)
-    record(await http.post(path).set('Authorization', auth).set('Content-Type', 'text/plain').send('hola')); // 415
-    record(await http.post(path).set('Authorization', auth).set('Content-Type', 'application/json').send(JSON.stringify({ x: 'a'.repeat(200) }))); // 413
-  }
-  if (key.endsWith('/status')) { const http = request((await make({ handler: okHandler })).app.getHttpServer()); record(await http.get('/mobile/v1/flights/ga-1/status?date=2027-01-10')); record(await http.get('/mobile/v1/flights/GA101/status')); }
-  // Fallas del Gateway (solo las operaciones que lo llaman) y una falla interna inesperada
-  if (key.includes('/flights/')) {
-    for (const status of GATEWAY_STATUSES) { const g = await make({ handler: gatewayFor(status) }); record(await call(g)); }
-    record(await call(await make({ handler: () => 'network-error' })));
-    record(await call(await make({ handler: () => { throw new Error('boom'); } })));
+  for (const status of statuses) {
+    seen.push(await send(await make({ handler: failing(status) }), route, `Gateway ${status} (frío)`));
+    const warm = await make(); await send(warm, route, 'calentar'); warm.gateway.handler = failing(status); seen.push(await send(warm, route, `Gateway ${status} (activo)`));
   }
   return seen;
 }
 
-describe('H3 y H4: los estados y los cuerpos reales cumplen el contrato', () => {
-  it.each(operations.map((o) => [o.key, o] as const))('%s: todo estado emitido está declarado y su cuerpo cumple el esquema', async (key, { op }) => {
-    const seen = await provoke(key);
-    expect(seen.some((s) => s.status === 200)).toBe(true);
-    const undeclared = [...new Set(seen.map((s) => s.status))].filter((status) => !op.responses[String(status)]);
-    expect(undeclared).toEqual([]);
-    for (const { status, body } of seen) {
-      const name = responseSchema(op, status);
-      expect(name).toBeDefined();
-      const validate = schemaOf(name!)!; const valid = validate(body);
-      expect({ status, valid, errors: validate.errors }).toEqual({ status, valid: true, errors: null });
+/** Condiciones que NO aplican a una ruta, y por qué. La prueba ejecuta el resto sin excepción. */
+const NOT_APPLICABLE: Array<{ condition: string; routes: (route: Route) => boolean; reason: string }> = [
+  { condition: 'sin token', routes: (r) => !r.auth, reason: 'ruta pública: no pide token (con token o sin él responde igual)' },
+  { condition: 'token inválido', routes: (r) => !r.auth, reason: 'ruta pública: no verifica el token' },
+  { condition: 'JSON mal formado', routes: (r) => r.method === 'get', reason: 'un GET no lee cuerpo (solo POST y PUT lo leen), así que un JSON roto no se interpreta' },
+  { condition: 'cuerpo con campos inválidos', routes: (r) => r.method === 'get', reason: 'un GET no tiene cuerpo que validar' },
+  { condition: 'Gateway devuelve 4xx', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
+  { condition: 'Gateway devuelve 5xx', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
+  { condition: 'Gateway no disponible (503)', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
+  { condition: 'Gateway no responde a tiempo', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' }
+];
+const notApplicable = (route: Route, condition: string): string | undefined => NOT_APPLICABLE.find((entry) => entry.condition === condition && entry.routes(route))?.reason;
+
+describe('H3: matriz ruta × condición', () => {
+  it('la tabla de «no aplica» solo nombra condiciones existentes y cada entrada se usa en alguna ruta', () => {
+    const names = CONDITIONS.map((c) => c.name);
+    for (const entry of NOT_APPLICABLE) { expect(names).toContain(entry.condition); expect(ROUTES.some(entry.routes)).toBe(true); expect(entry.reason.length).toBeGreaterThan(10); }
+    expect(ROUTES.map((r) => r.key).sort()).toEqual(operations.map((o) => o.key).sort()); // la matriz cubre todas las rutas del contrato
+  });
+
+  for (const route of ROUTES) {
+    const { op } = operations.find((o) => o.key === route.key)!;
+    describe(route.key, () => {
+      it.each(CONDITIONS.filter((c) => !notApplicable(route, c.name)).map((c) => [c.name, c] as const))('%s: el estado obtenido está declarado y el cuerpo cumple el esquema', async (_name, condition) => {
+        const seen = await condition.run(route);
+        expect(seen.length).toBeGreaterThan(0);
+        for (const { status, body, label } of seen) {
+          expect({ label, status, declared: Boolean(op.responses[String(status)]) }).toEqual({ label, status, declared: true });
+          const schema = responseSchema(op, status);
+          expect({ label, status, hasSchema: schema !== undefined }).toEqual({ label, status, hasSchema: true });
+          const validate = schemaOf(schema!)!; const valid = validate(body);
+          expect({ label, status, valid, errors: validate.errors }).toEqual({ label, status, valid: true, errors: null });
+        }
+      });
+    });
+  }
+
+  it('un GET con If-None-Match nunca devuelve 304 ni envía ETag (el 304 no existe en el BFF)', async () => {
+    for (const route of ROUTES.filter((r) => r.method === 'get')) {
+      const h = await make(); const first = await send(h, route, 'primera');
+      expect({ route: route.key, status: first.status, etag: first.etag }).toEqual({ route: route.key, status: 200, etag: undefined });
+      for (const value of ['"abc"', '*', 'W/"abc"']) { const again = await send(h, route, value, { headers: { 'If-None-Match': value } }); expect({ route: route.key, value, status: again.status, etag: again.etag }).toEqual({ route: route.key, value, status: 200, etag: undefined }); }
+    }
+    expect(Object.keys(ROUTES.flatMap((r) => (r.method === 'get' ? [r] : [])))).not.toHaveLength(0);
+  });
+  it('un GET no lee el cuerpo: con uno enorme responde igual que sin él (nunca 413)', async () => {
+    for (const route of ROUTES.filter((r) => r.method === 'get')) {
+      const h = await make({ config: { maxBodyBytes: 64 } });
+      const big = await send(h, route, 'GET con cuerpo', { contentType: 'application/json', raw: JSON.stringify(BIG) });
+      expect({ route: route.key, status: big.status }).toEqual({ route: route.key, status: 200 });
     }
   });
-  it('el límite 429 trae Retry-After, y los estados declarados que no son 200 son solo los que el BFF emite o los de la lista cerrada', () => {
+  it('un POST con cuerpo enorme sí responde 413 y con otro Content-Type 415 (el límite sigue donde debe)', async () => {
+    const route = ROUTES.find((r) => r.key === 'POST /mobile/v1/flights/search')!; const h = await make({ config: { maxBodyBytes: 64 } });
+    expect((await send(h, route, 'grande', { contentType: 'application/json', raw: JSON.stringify(BIG) })).status).toBe(413);
+    expect((await send(h, route, 'tipo', { contentType: 'text/plain', raw: 'hola' })).status).toBe(415);
+  });
+  it('los estados declarados son los de la lista cerrada', () => {
     for (const { op } of operations) for (const status of Object.keys(op.responses)) expect(['200', '400', '401', '403', '404', '409', '410', '413', '415', '422', '429', '500', '502', '503', '504']).toContain(status);
-    expect(baseConfig.maxBodyBytes).toBeGreaterThan(0);
   });
 });
+
 
 // ---- Ejemplos (H4) ----------------------------------------------------------------------------------------------------------------------------------------------------------------------
 describe('H4: contracts/mobile/examples/', () => {
