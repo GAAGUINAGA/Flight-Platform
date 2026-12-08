@@ -230,7 +230,7 @@ describe('E14 a E20 postventa: claves, referencia de pago derivada, lista blanca
   });
   it('E15 equipaje: la referencia del pago sale de la clave (la misma en cada reintento), nunca de la app, y no vuelve a la app', async () => {
     const h = await make(routes());
-    const first = await post(h, `/mobile/v1/bookings/${BK}/baggage`, { passengerId: 'p1', itineraryId: 'i1', quantity: 1 }); const second = await post(h, `/mobile/v1/bookings/${BK}/baggage`, { passengerId: 'p1', itineraryId: 'i1', quantity: 1 });
+    const first = await post(h, `/mobile/v1/bookings/${BK}/baggage`, { passengerId: 'p1', itineraryId: 'i1', quantity: 1 }); await post(h, `/mobile/v1/bookings/${BK}/baggage`, { passengerId: 'p1', itineraryId: 'i1', quantity: 1 });
     expect(first.status).toBe(200); expect(first.body).toEqual({ outcome: 'COMPLETED', passengerId: 'p1', itineraryId: 'i1', totalBaggage: 2 });
     const sent = sentTo(h, '/baggage'); expect(sent).toHaveLength(2);
     expect((sent[0].body as { payment: { paymentReference: string } }).payment.paymentReference).toBe(paymentReferenceFor('ok', IDEM)); expect(sent[1].body).toEqual(sent[0].body);
