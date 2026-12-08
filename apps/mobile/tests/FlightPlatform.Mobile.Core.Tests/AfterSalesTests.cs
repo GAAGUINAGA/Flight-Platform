@@ -138,15 +138,18 @@ public class AfterSalesTests
     [Fact]
     public async Task VerifyCancelUsesTheBookingStatusAndCheckInUsesThePasses()
     {
-        var f = new Fixture(); f.Api.OnCancel = _ => throw PurchaseTests.Net(); f.Api.OnCheckIn = _ => throw PurchaseTests.Net();
+        var f = new Fixture(); f.Api.OnCancel = _ => throw PurchaseTests.Net();
         await f.Service.CancelAsync(Booking, Quote(T.Now.AddMinutes(10)), "CUSTOMER_REQUEST", null);
-        await f.Service.CheckInAsync(Booking);
         Assert.Equal(EffectKind.NotApplied, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
-        Assert.Equal(EffectKind.NotApplied, (await f.Service.VerifyAsync(AfterSalesKind.CheckIn, Booking)).Kind);
-        f.Api.OnDetail = () => Detail("CANCELLATION_PENDING"); f.Api.OnPasses = () => new BoardingPassesResponse([Pass()]);
+        f.Api.OnDetail = () => Detail("CANCELLATION_PENDING");
         Assert.Equal(EffectKind.Completed, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
-        Assert.Equal(EffectKind.Completed, (await f.Service.VerifyAsync(AfterSalesKind.CheckIn, Booking)).Kind);
-        Assert.Equal(1, f.Api.Count("cancel")); Assert.Equal(1, f.Api.Count("checkin"));
+        Assert.Equal(1, f.Api.Count("cancel"));
+        var g = new Fixture(); g.Api.OnCheckIn = _ => throw PurchaseTests.Net();
+        await g.Service.CheckInAsync(Booking);
+        Assert.Equal(EffectKind.NotApplied, (await g.Service.VerifyAsync(AfterSalesKind.CheckIn, Booking)).Kind);
+        g.Api.OnPasses = () => new BoardingPassesResponse([Pass()]);
+        Assert.Equal(EffectKind.Completed, (await g.Service.VerifyAsync(AfterSalesKind.CheckIn, Booking)).Kind);
+        Assert.Equal(1, g.Api.Count("checkin"));
     }
 
     [Fact]
@@ -176,7 +179,7 @@ public class AfterSalesTests
         var run = T.Drive(f.Service.CancelAsync(Booking, Quote(T.Now.AddMinutes(10)), "OTHER", null), f.Time, TimeSpan.FromSeconds(1));
         var result = await run;
         Assert.Equal(EffectKind.Unconfirmed, result.Kind); Assert.Equal(AfterSalesService.StillProcessingText, result.Message);
-        Assert.Equal(1 + AfterSalesService.InProgressAttempts, f.Api.Count("cancel")); Assert.Single(f.Api.Calls.Where(c => c.Op == "cancel").Select(c => c.Key).Distinct());
+        Assert.Equal(1, f.Api.Count("cancel")); Assert.Equal(AfterSalesService.InProgressAttempts, f.Api.Count("detail")); // espera y CONSULTA (E13); NUNCA reenvía a ciegas (H2)
         var verify = await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking); // el servidor aún no cambió el estado
         Assert.Equal(EffectKind.StillProcessing, verify.Kind); Assert.NotEqual(EffectKind.NotApplied, verify.Kind);
         Assert.True(f.Service.HasUnconfirmed(AfterSalesKind.Cancel, Booking));
@@ -213,14 +216,85 @@ public class AfterSalesTests
     }
 
     [Fact]
-    public async Task ARetryOfAnAlreadySentIntentIsAllowedEvenIfTheQuoteTimeHasPassed()
+    public async Task ARetryNeverResendsAnExpiredQuoteEvenIfItsIntentWasAlreadySent()
     {
-        var f = new Fixture(); f.Api.OnCancel = n => n == 1 ? throw PurchaseTests.Net() : new CancelBookingResponse(Booking, "XK7P2Q", "CANCELLED");
+        var f = new Fixture(); f.Api.OnCancel = _ => throw PurchaseTests.Net();
         var quote = Quote(T.Now.AddMinutes(1));
         await f.Service.CancelAsync(Booking, quote, "OTHER", null);
         f.Time.Advance(TimeSpan.FromMinutes(5));
-        var retry = await f.Service.CancelAsync(Booking, quote, "OTHER", null); // misma clave: devuelve el resultado original
-        Assert.Equal(EffectKind.Completed, retry.Kind); Assert.Equal(f.Api.Calls[0].Key, f.Api.Calls[1].Key);
+        var retry = await f.Service.CancelAsync(Booking, quote, "OTHER", null); // la consulta dice «no se aplicó» y la cotización venció: hay que cotizar de nuevo
+        Assert.Equal(EffectKind.QuoteExpired, retry.Kind); Assert.Equal(1, f.Api.Count("cancel")); Assert.False(f.Service.HasUnconfirmed(AfterSalesKind.Cancel, Booking));
+    }
+
+    [Fact]
+    public async Task ARetryAfterALostResponseQueriesFirstAndDoesNotResendWhenItWasApplied()
+    {
+        var f = new Fixture(); f.Api.OnCancel = _ => throw PurchaseTests.Net();
+        var quote = Quote(T.Now.AddMinutes(30));
+        await f.Service.CancelAsync(Booking, quote, "OTHER", null);
+        f.Api.OnDetail = () => Detail("CANCELLED");
+        var retry = await f.Service.CancelAsync(Booking, quote, "OTHER", null);
+        Assert.Equal(EffectKind.Completed, retry.Kind); Assert.Equal(1, f.Api.Count("cancel")); Assert.Equal(1, f.Api.Count("detail"));
+    }
+
+    [Fact]
+    public async Task ARetryAfterALostResponseResendsWithTheSameKeyOnlyAfterTheQueryConfirmedItWasNotApplied()
+    {
+        var f = new Fixture(); f.Api.OnCancel = n => n == 1 ? throw PurchaseTests.Net() : new CancelBookingResponse(Booking, "XK7P2Q", "CANCELLED");
+        var quote = Quote(T.Now.AddMinutes(30));
+        await f.Service.CancelAsync(Booking, quote, "OTHER", null);
+        var retry = await f.Service.CancelAsync(Booking, quote, "OTHER", null);
+        Assert.Equal(EffectKind.Completed, retry.Kind); Assert.Equal(f.Api.Calls[0].Key, f.Api.Calls.Last(c => c.Op == "cancel").Key);
+        var order = f.Api.Calls.Select(c => c.Op).ToList(); Assert.True(order.IndexOf("detail") > order.IndexOf("cancel") && order.IndexOf("detail") < order.LastIndexOf("cancel"));
+    }
+
+    // ---- Auditoría MOVIL #17: H1, H2, H3 ----
+    [Fact]
+    public async Task H1_WithALostBaggageResponseNoOtherActionOnTheSameBookingIsSent()
+    {
+        var f = new Fixture(); f.Api.OnBaggage = _ => throw PurchaseTests.Net();
+        await f.Service.AddBaggageAsync(Booking, Bag, 1);
+        var cancel = await f.Service.CancelAsync(Booking, Quote(T.Now.AddMinutes(10)), "OTHER", null);
+        var seats = await f.Service.ChangeSeatsAsync(Booking, new ChangeSeatsRequest([new SeatChange("p1", "s1", "14C")]));
+        var date = await f.Service.ConfirmDateChangeAsync(Booking, Offer(T.Now.AddMinutes(10)));
+        var checkin = await f.Service.CheckInAsync(Booking);
+        foreach (var r in new[] { cancel, seats, date, checkin }) { Assert.Equal(EffectKind.NotAllowed, r.Kind); Assert.Equal(AfterSalesService.BlockedText, r.Message); }
+        Assert.Equal(0, f.Api.Count("cancel") + f.Api.Count("seats") + f.Api.Count("datechange") + f.Api.Count("checkin"));
+        Assert.True(f.Service.AnyUnconfirmed(Booking));
+        // otra reserva no queda bloqueada
+        Assert.Equal(EffectKind.Completed, (await f.Service.CheckInAsync("other-booking")).Kind);
+    }
+
+    [Fact]
+    public async Task H2_After409WithRetryAfterItWaitsQueriesAndNeverResendsBlindly()
+    {
+        var f = new Fixture(); f.Api.OnSeats = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 2);
+        var request = new ChangeSeatsRequest([new SeatChange("p1", "s1", "14C")]);
+        var result = await T.Drive(f.Service.ChangeSeatsAsync(Booking, request), f.Time, TimeSpan.FromSeconds(1));
+        Assert.Equal(EffectKind.Unconfirmed, result.Kind); Assert.Equal(1, f.Api.Count("seats")); Assert.True(f.Api.Count("detail") >= 1);
+        // la consulta ve el asiento aplicado: se cierra sin enviar nada más
+        f.Api.OnDetail = () => Detail(seat: "14C");
+        var again = await T.Drive(f.Service.ChangeSeatsAsync(Booking, request), f.Time, TimeSpan.FromSeconds(1));
+        Assert.Equal(EffectKind.Completed, again.Kind); Assert.Equal(1, f.Api.Count("seats")); Assert.False(f.Service.HasUnconfirmed(AfterSalesKind.Seats, Booking));
+    }
+
+    [Fact]
+    public async Task H2_After409WithRetryAfterAndTheQueryShowingItApplied_NoSecondSend()
+    {
+        var f = new Fixture(); f.Api.OnBaggage = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 1);
+        f.Api.OnOptions = () => new BaggageOptionsResponse([new BaggageOption("p1", "i1", new Money("USD", "35.00"), 3, 2)]);
+        var result = await T.Drive(f.Service.AddBaggageAsync(Booking, Bag, 1), f.Time, TimeSpan.FromSeconds(1));
+        Assert.Equal(EffectKind.Completed, result.Kind); Assert.Equal(1, f.Api.Count("baggage"));
+    }
+
+    [Fact]
+    public async Task H3_AQuoteThatExpiresDuringA503IsNotSentAndAsksToQuoteAgain()
+    {
+        var f = new Fixture(); f.Api.OnCancel = _ => { f.Time.Advance(TimeSpan.FromSeconds(30)); throw Err("GATEWAY_UNAVAILABLE", "UNAVAILABLE", true, warming: true); };
+        var quote = Quote(T.Now.AddSeconds(20));
+        var result = await T.Drive(f.Service.CancelAsync(Booking, quote, "OTHER", null), f.Time, TimeSpan.FromSeconds(1));
+        Assert.Equal(EffectKind.QuoteExpired, result.Kind); Assert.Equal(1, f.Api.Count("cancel")); // el 2.º intento ya no se envió
+        Assert.False(f.Service.HasUnconfirmed(AfterSalesKind.Cancel, Booking));
     }
 
     [Fact]

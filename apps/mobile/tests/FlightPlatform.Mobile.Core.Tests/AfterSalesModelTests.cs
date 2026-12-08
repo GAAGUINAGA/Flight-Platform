@@ -12,7 +12,10 @@ namespace FlightPlatform.Mobile.Core.Tests;
 ///   2. una respuesta de una época anterior (cerró sesión / cambió de cuenta) se descarta sin tocar nada;
 ///   3. nunca hay datos personales en el almacenamiento sin cifrar;
 ///   4. nunca hay dos envíos a la vez de la misma operación, y la máquina dice «enviando» solo con algo en vuelo;
-///   5. con una operación sin confirmar, el reintento usa SIEMPRE la misma clave, también tras reiniciar la app.
+///   5. con una operación sin confirmar, el reintento usa SIEMPRE la misma clave, también tras reiniciar la app;
+///   6. (H1) como máximo UNA escritura sin resolver POR RESERVA: nunca llega al servidor una escritura de otra acción mientras otra de la misma reserva sigue sin resolver;
+///   7. (H2) tras un 409 con Retry-After o una respuesta perdida, NUNCA se reenvía la clave sin haber CONSULTADO el estado antes;
+///   8. (H3) nunca llega al servidor una cotización vencida (también si venció durante un 503 de arranque).
 /// Cada regla se demuestra necesaria: con una desactivada (<see cref="AfterSalesRules"/>), la prueba encuentra una secuencia que la rompe.
 /// </summary>
 public class AfterSalesModelTests(ITestOutputHelper output)
@@ -31,17 +34,19 @@ public class AfterSalesModelTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("BlockOtherWhileUnconfirmed", "dos claves aplicadas")]
+    [InlineData("BlockOtherWhileUnconfirmed", "dos claves aplicadas|dos escrituras sin resolver")]
     [InlineData("EpochGuard", "época anterior")]
+    [InlineData("QueryBeforeResend", "sin consultar el estado")]
+    [InlineData("ValidateQuoteBeforeSend", "cotización vencida")]
     public async Task WithARuleDisabledTheModelFindsASequenceThatBreaksIt(string rule, string expected)
     {
-        var rules = rule == "BlockOtherWhileUnconfirmed" ? new AfterSalesRules(BlockOtherWhileUnconfirmed: false) : new AfterSalesRules(EpochGuard: false);
+        var rules = rule switch { "BlockOtherWhileUnconfirmed" => new AfterSalesRules(BlockOtherWhileUnconfirmed: false), "EpochGuard" => new AfterSalesRules(EpochGuard: false), "QueryBeforeResend" => new AfterSalesRules(QueryBeforeResend: false), _ => new AfterSalesRules(ValidateQuoteBeforeSend: false) };
         string? found = null; var broken = 0;
         for (var seed = 1; seed <= Sequences && found is null; seed++)
         {
             var failure = await new World(seed, rules).RunAsync(Steps);
             if (failure is null) continue;
-            broken++; if (failure.Contains(expected, StringComparison.Ordinal)) found = failure;
+            broken++; if (expected.Split('|').Any(e => failure.Contains(e, StringComparison.Ordinal))) found = failure;
         }
         Assert.True(found is not null, $"Con la regla {rule} desactivada el modelo no encontró la violación esperada ({expected}).");
         output.WriteLine($"Sin la regla {rule}: {broken} secuencias rotas. {found}");
@@ -87,6 +92,10 @@ public class AfterSalesModelTests(ITestOutputHelper output)
         // ---- operación retenida (respuesta que tarda) ----
         private Task<EffectResult>? held; private TaskCompletionSource? gate; private int heldEpoch; private string heldKind = "";
         private string currentKind = ""; private bool gateReached;
+        // ---- H2: claves que el cliente no puede reenviar sin haber consultado; H3: vencimiento de cada cotización; 503 prolongado ----
+        private readonly HashSet<string> needQuery = [];
+        private readonly Dictionary<string, DateTimeOffset> quotes = [];
+        private int warmLeft;
 
         public World(int seed, AfterSalesRules rules)
         {
@@ -101,13 +110,24 @@ public class AfterSalesModelTests(ITestOutputHelper output)
         /// <summary>Ejecuta una escritura contra el servidor falso con la política de claves del servidor real.</summary>
         private async Task<T> Write<T>(string kind, string key, string canonical, Func<T> apply, Func<T> original)
         {
+            // H1: con OTRA acción de la misma reserva sin resolver (su intención sigue guardada) no debe llegar una escritura nueva.
+            foreach (var other in Kinds) if (other != kind && service.HasUnconfirmed(KindOf(other), B)) throw new Violation($"dos escrituras sin resolver en la misma reserva: llega {kind} con {other} sin resolver");
+            // H2: tras un 409 o una respuesta perdida de ESTA clave, hace falta una consulta antes de reenviarla.
+            var nq = kind + "#" + key;
+            if (needQuery.Contains(nq)) throw new Violation($"la clave {key} se reenvió sin consultar el estado antes (tras un 409 o una respuesta perdida)");
+            // H3: una cotización vencida nunca llega al servidor.
+            if (kind is "datechange" or "cancel" && quotes.TryGetValue(user.Sub + "|" + kind + "|" + lastParams.GetValueOrDefault(user.Sub + "|" + kind), out var expiry) && time.GetUtcNow() >= expiry)
+                throw new Violation($"llegó al servidor una cotización vencida ({kind}, venció {expiry:T}, ahora {time.GetUtcNow():T})");
             if (keys.TryGetValue(key, out var known))
             {
                 if (known.Hash != canonical) throw PurchaseTests.Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT");
-                if (known.Busy > 0) { keys[key] = known with { Busy = known.Busy - 1 }; throw PurchaseTests.Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 2); }
+                if (known.Busy > 0) { keys[key] = known with { Busy = known.Busy - 1 }; needQuery.Add(nq); throw PurchaseTests.Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 2); }
                 return original();
             }
-            var fault = Fault();
+            var fault = warmLeft > 0 ? 5 : Fault();
+            if (fault == 5 && warmLeft == 0) warmLeft = rng.Next(1, 30);
+            if (fault == 5) warmLeft--;
+            if (fault is 1 or 4) needQuery.Add(nq);
             if (fault == 1) throw Net();
             if (fault == 4) throw PurchaseTests.Err("INTERNAL", "INTERNAL", true);
             if (fault == 5) throw PurchaseTests.Err("GATEWAY_UNAVAILABLE", "UNAVAILABLE", true, warming: true);
@@ -118,8 +138,8 @@ public class AfterSalesModelTests(ITestOutputHelper output)
             if (set.Count > 1) throw new Violation($"dos claves aplicadas para el mismo deseo del usuario ({id}): {string.Join(", ", set)} (se cobraría dos veces)");
             var result = apply();
             if (gate is not null && heldKind == kind) { gateReached = true; await gate.Task.ConfigureAwait(false); } // la respuesta se retiene hasta que el modelo la suelte
-            if (fault == 2) throw Net();                       // aplicada, pero la respuesta se perdió
-            if (fault == 3) throw PurchaseTests.Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 2);
+            if (fault == 2) { needQuery.Add(nq); throw Net(); }   // aplicada, pero la respuesta se perdió
+            if (fault == 3) { needQuery.Add(nq); throw PurchaseTests.Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 2); }
             return result;
         }
         private int WishOf(string kind) => wish.GetValueOrDefault(user.Sub + "|" + kind);
@@ -137,10 +157,10 @@ public class AfterSalesModelTests(ITestOutputHelper output)
         private static CheckInResponse CheckInDone() => new(new CheckInData(new CheckInResult(B, "COMPLETED", []), []), []);
 
         // ---- lecturas (con fallos de red) ----
-        private T Read<T>(Func<T> read) { if (rng.Next(100) < 15) throw Net(); return read(); }
-        public Task<BaggageOptionsResponse> BaggageOptionsAsync(string bookingId, CancellationToken ct = default) { try { return Task.FromResult(Read(() => new BaggageOptionsResponse([new BaggageOption("p1", "i1", new Money("USD", "35.00"), 20, bags)]))); } catch (Exception e) { return Task.FromException<BaggageOptionsResponse>(e); } }
-        public Task<BookingDetailResponse> BookingDetailAsync(string bookingId, CancellationToken ct = default) { try { return Task.FromResult(Read(() => AfterSalesTests.Detail(cancelled ? "CANCELLED" : "CONFIRMED", seat, departure))); } catch (Exception e) { return Task.FromException<BookingDetailResponse>(e); } }
-        public Task<BoardingPassesResponse> BoardingPassesAsync(string bookingId, CancellationToken ct = default) { try { return Task.FromResult(Read(() => new BoardingPassesResponse(checkedIn ? [AfterSalesTests.Pass()] : []))); } catch (Exception e) { return Task.FromException<BoardingPassesResponse>(e); } }
+        private T Read<T>(Func<T> read, string kinds) { if (rng.Next(100) < 15) throw Net(); var value = read(); foreach (var k in kinds.Split(',')) needQuery.RemoveWhere(x => x.StartsWith(k + "#", StringComparison.Ordinal)); return value; }
+        public Task<BaggageOptionsResponse> BaggageOptionsAsync(string bookingId, CancellationToken ct = default) { try { return Task.FromResult(Read(() => new BaggageOptionsResponse([new BaggageOption("p1", "i1", new Money("USD", "35.00"), 20, bags)]), "baggage")); } catch (Exception e) { return Task.FromException<BaggageOptionsResponse>(e); } }
+        public Task<BookingDetailResponse> BookingDetailAsync(string bookingId, CancellationToken ct = default) { try { return Task.FromResult(Read(() => AfterSalesTests.Detail(cancelled ? "CANCELLED" : "CONFIRMED", seat, departure), "seats,datechange,cancel")); } catch (Exception e) { return Task.FromException<BookingDetailResponse>(e); } }
+        public Task<BoardingPassesResponse> BoardingPassesAsync(string bookingId, CancellationToken ct = default) { try { return Task.FromResult(Read(() => new BoardingPassesResponse(checkedIn ? [AfterSalesTests.Pass()] : []), "checkin")); } catch (Exception e) { return Task.FromException<BoardingPassesResponse>(e); } }
         public Task<HomeResponse> HomeAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<BookingListResponse> ListBookingsAsync(string scope, string? pnr = null, string? cursor = null, int? limit = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<DateChangeQuotesResponse> QuoteDateChangeAsync(string bookingId, DateChangeQuotesRequest request, CancellationToken ct = default) => throw new NotSupportedException();
@@ -156,7 +176,9 @@ public class AfterSalesModelTests(ITestOutputHelper output)
             // Un deseo NUEVO es el que empieza sin operación sin confirmar; con una sin confirmar, cualquier envío es parte del MISMO deseo.
             if (!service.HasUnconfirmed(c, B) && held is null) wish[accountKey] = wish.GetValueOrDefault(accountKey) + 1;
             lastParams[accountKey] = param; currentKind = kind;
-            var future = time.GetUtcNow().AddMinutes(30);
+            var qk = user.Sub + "|" + kind + "|" + param;
+            if (kind is "datechange" or "cancel" && !quotes.ContainsKey(qk)) quotes[qk] = time.GetUtcNow().AddSeconds(rng.Next(10, 900)); // la cotización se queda hasta que el servidor/la app la declaran vencida
+            var future = quotes.GetValueOrDefault(qk, time.GetUtcNow().AddMinutes(30));
             return kind switch
             {
                 "baggage" => service.AddBaggageAsync(B, new AddBaggageRequest("p1", "i1", int.Parse(param)), bags),
@@ -219,6 +241,7 @@ public class AfterSalesModelTests(ITestOutputHelper output)
 
         private Task Complete(EffectResult result, string kind, int? epochAtStart = null)
         {
+            if (result.Kind == EffectKind.QuoteExpired) quotes.Remove(user.Sub + "|" + kind + "|" + lastParams.GetValueOrDefault(user.Sub + "|" + kind)); // el usuario vuelve a cotizar
             if (epochAtStart is { } e && gateReached && e != user.Epoch && result.Kind is not (EffectKind.Discarded or EffectKind.NotAllowed))
                 throw new Violation($"la respuesta de una época anterior no se descartó ({kind} → {result.Kind}, época {e} → {user.Epoch})");
             return Task.CompletedTask;

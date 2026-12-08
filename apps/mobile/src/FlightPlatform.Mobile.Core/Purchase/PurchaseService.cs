@@ -427,7 +427,7 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
             var response = await RunEffectAsync(() => bff.CreateBookingAsync(request, intent.IdempotencyKey, intent.CorrelationId, ct), ct, () => goneHolds.Contains(request.HoldId)).ConfigureAwait(false);
             return Conclude(new BuyResult(response.Outcome == "COMPLETED" ? BuyKind.Completed : BuyKind.Pending, response), stamp, owner);
         }
-        catch (HoldGoneException)
+        catch (Writes.WriteAbortedException)
         {
             // E09 confirmó que la retención ya no existe MIENTRAS E11 esperaba a que el servicio despertara: E11 nunca llegó al servidor, así que no se aplicó ni se puede aplicar. No se envía más.
             return Conclude(new BuyResult(BuyKind.HoldLost), stamp, owner);
@@ -502,28 +502,31 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
 
     private async Task<BuyResult> WaitWhileInProgressAsync(CreateBookingRequest request, Intent intent, BffException first, CancellationToken ct)
     {
-        var last = first;
-        for (var attempt = 0; attempt < InProgressAttempts; attempt++)
+        BuyResult? replayed = null;
+        // El motor espera y CONSULTA E09 entre esperas (nunca reenvía E11 a ciegas); con la retención CONSUMIDA pide la reserva original con LA MISMA clave.
+        var finding = await Writes.WriteEngine.WaitAndCheckAsync(time, first, InProgressAttempts, MaxInProgressWaitSeconds, async c =>
         {
-            var wait = Math.Clamp(last.RetryAfterSeconds ?? 1, 1, MaxInProgressWaitSeconds);
-            await Task.Delay(TimeSpan.FromSeconds(wait), time, ct).ConfigureAwait(false);
             HoldStatusResponse status;
-            try { status = await bff.GetHoldAsync(request.HoldId, intent.CorrelationId, ct).ConfigureAwait(false); }
-            catch (BffException) { return new BuyResult(BuyKind.Unconfirmed, Error: last); }
+            try { status = await bff.GetHoldAsync(request.HoldId, intent.CorrelationId, c).ConfigureAwait(false); }
+            catch (BffException) { return Writes.Finding.Unknown; }
             switch (status.Status)
             {
-                case "HELD": continue; // el servidor aún la está procesando
+                case "HELD": return Writes.Finding.Processing; // el servidor aún la está procesando
                 case "CONSUMED":
-                    var replay = await ReplayAsync(request, intent, ct).ConfigureAwait(false);
-                    if (replay is not null) return replay;
-                    continue;
-                default:
-                    return new BuyResult(BuyKind.HoldLost, Error: last);
+                    replayed = await ReplayAsync(request, intent, c).ConfigureAwait(false);
+                    return replayed is not null ? Writes.Finding.Applied : Writes.Finding.Processing;
+                default: return Writes.Finding.Gone;
             }
+        }, ct).ConfigureAwait(false);
+        switch (finding)
+        {
+            case Writes.Finding.Applied: return replayed!;
+            case Writes.Finding.Gone: return new BuyResult(BuyKind.HoldLost, Error: first);
+            case Writes.Finding.Unknown: return new BuyResult(BuyKind.Unconfirmed, Error: first);
         }
         // Agotada la espera: el servidor SIGUE procesando la original. Se recuerda (también tras reiniciar) para que «Verificar» no diga «no se realizó» ni habilite pagar.
         intents.SetProbe("booking", Sub, BusyProbe); busyHold = request.HoldId;
-        return new BuyResult(BuyKind.StillProcessing, Error: last);
+        return new BuyResult(BuyKind.StillProcessing, Error: first);
     }
 
     private string? busyHold;
@@ -557,19 +560,5 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
     // ---- Apoyo ----
     private string CorrelationOrNew() => Guid.NewGuid().ToString();
 
-    /// <summary>Una operación con efectos NUNCA se reintenta sola, salvo que el BFF diga que estaba «despertando» (no llegó a enviar nada al Gateway); con la misma clave, repetirla es inocuo.</summary>
-    private async Task<T> RunEffectAsync<T>(Func<Task<T>> operation, CancellationToken ct, Func<bool>? mustStop = null)
-    {
-        var started = time.GetTimestamp();
-        for (var attempt = 1; ; attempt++)
-        {
-            try { return await operation().ConfigureAwait(false); }
-            catch (BffException ex) when (ex.Warming && time.GetElapsedTime(started) + WarmingEvery <= WarmingBudget)
-            {
-                if (mustStop?.Invoke() == true) throw new HoldGoneException();
-                await Task.Delay(TimeSpan.FromSeconds(Math.Max(WarmingEvery.TotalSeconds, ex.RetryAfterSeconds ?? 0)), time, ct).ConfigureAwait(false);
-                if (mustStop?.Invoke() == true) throw new HoldGoneException(); // la retención se perdió durante la espera: no se envía E11
-            }
-        }
-    }
+    private Task<T> RunEffectAsync<T>(Func<Task<T>> operation, CancellationToken ct, Func<bool>? mustStop = null) => Writes.WriteEngine.SendAsync(time, operation, ct, mustStop);
 }

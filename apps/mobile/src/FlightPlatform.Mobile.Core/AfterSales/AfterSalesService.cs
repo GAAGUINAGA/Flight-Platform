@@ -3,6 +3,7 @@ using System.Text.Json;
 using FlightPlatform.Mobile.Core.Auth;
 using FlightPlatform.Mobile.Core.Bff;
 using FlightPlatform.Mobile.Core.Purchase;
+using FlightPlatform.Mobile.Core.Writes;
 
 namespace FlightPlatform.Mobile.Core.AfterSales;
 
@@ -30,8 +31,8 @@ public enum EffectKind
     NotAllowed
 }
 
-/// <summary>Las reglas que nunca se rompen. Existen para que el modelo de pruebas demuestre que CADA una hace falta (con una desactivada encuentra una secuencia que rompe una invariante). En la app están todas activas.</summary>
-public sealed record AfterSalesRules(bool BlockOtherWhileUnconfirmed = true, bool EpochGuard = true);
+/// <summary>Las reglas que nunca se rompen (BlockOtherWhileUnconfirmed = como máximo UNA escritura sin resolver POR RESERVA; QueryBeforeResend = consultar antes de cualquier reenvío; ValidateQuoteBeforeSend = nunca enviar una cotización vencida). Existen para que el modelo de pruebas demuestre que CADA una hace falta (con una desactivada encuentra una secuencia que rompe una invariante). En la app están todas activas.</summary>
+public sealed record AfterSalesRules(bool BlockOtherWhileUnconfirmed = true, bool EpochGuard = true, bool QueryBeforeResend = true, bool ValidateQuoteBeforeSend = true);
 
 public sealed record EffectResult(EffectKind Kind, object? Payload = null, BffException? Error = null, string? Message = null);
 
@@ -45,8 +46,8 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
     private readonly AfterSalesRules rules = afterSalesRules ?? new AfterSalesRules();
     public const int InProgressAttempts = 3;
     public const int MaxInProgressWaitSeconds = 20;
-    public static readonly TimeSpan WarmingBudget = TimeSpan.FromSeconds(90);
-    public static readonly TimeSpan WarmingEvery = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan WarmingBudget = WriteEngine.WarmingBudget;
+    public static readonly TimeSpan WarmingEvery = WriteEngine.WarmingEvery;
     public const string BlockedText = "Tienes una operación sin confirmar en esta reserva. Verifícala antes de hacer otra: así no se cobra dos veces.";
     public const string StillProcessingText = "Tu solicitud sigue procesándose. Espera unos segundos y vuelve a verificar.";
     public const string NotAppliedText = "No se realizó. Puedes reintentar.";
@@ -55,6 +56,7 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
 
     private readonly Dictionary<string, OperationMachine> machines = [];
     private readonly HashSet<string> inFlight = [];
+    private readonly HashSet<string> scopeBusy = [];
     private string Sub => user?.Sub ?? "";
 
     private static string Name(AfterSalesKind kind) => kind switch { AfterSalesKind.Baggage => "baggage", AfterSalesKind.Seats => "seats", AfterSalesKind.DateChange => "datechange", AfterSalesKind.Cancel => "cancel", _ => "checkin" };
@@ -120,33 +122,74 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
 
     private async Task<EffectResult> RunAsync(AfterSalesKind kind, string bookingId, string canonical, string probe, DateTimeOffset? validUntil, Func<string, string, CancellationToken, Task<object>> send, Func<object, bool> completed, CancellationToken ct)
     {
-        var sub = Sub; var action = Action(kind, bookingId); var key = sub + "|" + action;
+        var sub = Sub; var action = Action(kind, bookingId); var key = sub + "|" + action; var scope = sub + "|" + bookingId;
         if (sub.Length == 0) return new EffectResult(EffectKind.NotAllowed);
         var machine = MachineFor(kind, bookingId);
-        // Con una operación SIN CONFIRMAR de otros datos no se envía otra: otra clave podría duplicar el efecto. Solo se puede reintentar la MISMA o verificar.
-        if (rules.BlockOtherWhileUnconfirmed && intents.Has(action, sub) && !intents.Matches(action, sub, canonical)) return new EffectResult(EffectKind.NotAllowed, Message: BlockedText);
+        if (rules.BlockOtherWhileUnconfirmed)
+        {
+            // COMO MÁXIMO UNA escritura sin resolver POR RESERVA, de cualquier acción: con otra en vuelo o sin confirmar no se envía nada (otra clave podría duplicar el efecto).
+            if (scopeBusy.Contains(scope)) return new EffectResult(EffectKind.NotAllowed, Message: BlockedText);
+            if (Enum.GetValues<AfterSalesKind>().Any(k => k != kind && intents.Has(Action(k, bookingId), sub))) return new EffectResult(EffectKind.NotAllowed, Message: BlockedText);
+            if (intents.Has(action, sub) && !intents.Matches(action, sub, canonical)) return new EffectResult(EffectKind.NotAllowed, Message: BlockedText);
+        }
         if (!machine.Can(OperationTrigger.Send) || inFlight.Contains(key)) return new EffectResult(EffectKind.NotAllowed);
-        var fresh = !intents.Has(action, sub);
-        // Una cotización vencida por la hora NO se confirma (la intención nueva ni se guarda). Una ya enviada sí puede reintentarse: la misma clave devuelve el resultado original.
-        if (fresh && validUntil is { } until && time.GetUtcNow() >= until) return new EffectResult(EffectKind.QuoteExpired, Message: QuoteExpiredText);
-        var intent = intents.Begin(action, canonical, sub, null, null, probe); // ANTES de enviar
         var stamp = Stamp();
-        inFlight.Add(key); machine.Fire(OperationTrigger.Send);
+        inFlight.Add(key); scopeBusy.Add(scope);
         try
         {
             using var cts = Link(ct);
-            return await ExecuteAsync(kind, bookingId, sub, action, machine, intent, send, completed, stamp, cts.Token).ConfigureAwait(false);
+            // Con una intención ya enviada (respuesta perdida, «en curso», reinicio) se CONSULTA el estado ANTES de cualquier reenvío: solo se reenvía, con la MISMA clave, si se confirma que no se aplicó.
+            var existing = intents.Has(action, sub);
+            if (existing && rules.QueryBeforeResend)
+            {
+                var gate = await GateAsync(kind, bookingId, sub, action, machine, stamp, cts.Token).ConfigureAwait(false);
+                if (gate is not null) return gate;
+            }
+            // La cotización se valida ANTES de cada envío: vencida (por la hora), no se envía; se vuelve a cotizar y el usuario confirma de nuevo.
+            if (validUntil is { } until && (rules.ValidateQuoteBeforeSend ? true : !existing) && time.GetUtcNow() >= until)
+                return Expire(machine, sub, action);
+            var intent = intents.Begin(action, canonical, sub, null, null, probe); // ANTES de enviar
+            machine.Fire(OperationTrigger.Send);
+            Func<bool>? mustStop = validUntil is { } u && rules.ValidateQuoteBeforeSend ? () => time.GetUtcNow() >= u : null;
+            try { return await ExecuteAsync(kind, bookingId, sub, action, machine, intent, send, completed, stamp, mustStop, cts.Token).ConfigureAwait(false); }
+            catch (WriteAbortedException) { return Expire(machine, sub, action); }
         }
         catch (Exception) when (Stale(stamp)) { machine.TryFire(OperationTrigger.Uncertain); return new EffectResult(EffectKind.Discarded); }
-        finally { inFlight.Remove(key); }
+        finally { inFlight.Remove(key); scopeBusy.Remove(scope); }
     }
 
-    private async Task<EffectResult> ExecuteAsync(AfterSalesKind kind, string bookingId, string sub, string action, OperationMachine machine, Intent intent, Func<string, string, CancellationToken, Task<object>> send, Func<object, bool> completed, int stamp, CancellationToken ct)
+    /// <summary>Nada llegó al servidor (se detuvo antes de enviar): la cotización venció. Se cierra la intención y se pide cotizar de nuevo.</summary>
+    private EffectResult Expire(OperationMachine machine, string sub, string action)
+    {
+        machine.TryFire(OperationTrigger.Rejected); intents.Close(action, sub);
+        return new EffectResult(EffectKind.QuoteExpired, Message: QuoteExpiredText);
+    }
+
+    /// <summary>La consulta previa a un reintento. Null = se confirmó que NO se aplicó (y no está «en curso»): se puede reenviar con la misma clave. Otro resultado = no se envía nada.</summary>
+    private async Task<EffectResult?> GateAsync(AfterSalesKind kind, string bookingId, string sub, string action, OperationMachine machine, int stamp, CancellationToken ct)
+    {
+        var raw = intents.ProbeOf(action, sub) ?? "";
+        var busy = raw.EndsWith(Busy, StringComparison.Ordinal);
+        var probe = busy ? raw[..^Busy.Length] : raw;
+        bool? applied;
+        try { applied = await WasAppliedAsync(kind, bookingId, probe, ct).ConfigureAwait(false); }
+        catch (BffException ex) { ThrowIfStale(stamp); return new EffectResult(EffectKind.Unconfirmed, Error: ex); }
+        ThrowIfStale(stamp);
+        switch (applied)
+        {
+            case true: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
+            case false when busy: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
+            case false: return null;
+            default: return new EffectResult(EffectKind.Unconfirmed);
+        }
+    }
+
+    private async Task<EffectResult> ExecuteAsync(AfterSalesKind kind, string bookingId, string sub, string action, OperationMachine machine, Intent intent, Func<string, string, CancellationToken, Task<object>> send, Func<object, bool> completed, int stamp, Func<bool>? mustStop, CancellationToken ct)
     {
         BffException failure;
         try
         {
-            var response = await RunEffectAsync(() => send(intent.IdempotencyKey, intent.CorrelationId, ct), ct).ConfigureAwait(false);
+            var response = await WriteEngine.SendAsync(time, () => send(intent.IdempotencyKey, intent.CorrelationId, ct), ct, mustStop).ConfigureAwait(false);
             ThrowIfStale(stamp);
             return Done(machine, sub, action, completed(response) ? EffectKind.Completed : EffectKind.Pending, response);
         }
@@ -155,23 +198,21 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
 
         if (failure.Code == "IDEMPOTENCY_KEY_REUSED")
         {
-            // CON Retry-After: sigue en curso → se espera y se REPITE la MISMA petición con la MISMA clave (el servidor devuelve el resultado original; nunca otra clave). SIN él: «no confirmada».
+            // CON Retry-After: «en curso» → esperar y CONSULTAR el estado (nunca reenviar a ciegas). SIN él: «no confirmada».
             if (failure.RetryAfterSeconds is null) return Uncertain(machine, failure, busy: false, intent, sub, action);
-            for (var attempt = 0; attempt < InProgressAttempts; attempt++)
+            var probe = (intent.Probe ?? "").Replace(Busy, "");
+            var finding = await WriteEngine.WaitAndCheckAsync(time, failure, InProgressAttempts, MaxInProgressWaitSeconds, async c =>
             {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(failure.RetryAfterSeconds ?? 1, 1, MaxInProgressWaitSeconds)), time, ct).ConfigureAwait(false);
-                try
-                {
-                    var replay = await send(intent.IdempotencyKey, intent.CorrelationId, ct).ConfigureAwait(false);
-                    ThrowIfStale(stamp);
-                    return Done(machine, sub, action, completed(replay) ? EffectKind.Completed : EffectKind.Pending, replay);
-                }
-                catch (BffException again) when (again.Code == "IDEMPOTENCY_KEY_REUSED" && again.RetryAfterSeconds is not null) { failure = again; }
-                catch (BffException other) { failure = other; break; }
-            }
+                try { return await WasAppliedAsync(kind, bookingId, probe, c).ConfigureAwait(false) switch { true => Finding.Applied, false => Finding.Processing, _ => Finding.Unknown }; }
+                catch (BffException) { return Finding.Unknown; }
+            }, ct).ConfigureAwait(false);
             ThrowIfStale(stamp);
-            if (failure.Code == "IDEMPOTENCY_KEY_REUSED" && failure.RetryAfterSeconds is not null) return Uncertain(machine, failure, busy: true, intent, sub, action);
-            if (PurchaseIntents.IsUncertain(failure)) return Uncertain(machine, failure, busy: false, intent, sub, action);
+            switch (finding)
+            {
+                case Finding.Applied: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
+                case Finding.Processing: return Uncertain(machine, failure, busy: true, intent, sub, action);
+                default: return Uncertain(machine, failure, busy: false, intent, sub, action);
+            }
         }
         if (!PurchaseIntents.IsUncertain(failure))
         {
@@ -212,7 +253,9 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         var busy = raw.EndsWith(Busy, StringComparison.Ordinal);
         var probe = busy ? raw[..^Busy.Length] : raw;
         var stamp = Stamp();
-        inFlight.Add(key);
+        var scope = sub + "|" + bookingId;
+        if (rules.BlockOtherWhileUnconfirmed && scopeBusy.Contains(scope)) return new EffectResult(EffectKind.NotAllowed);
+        inFlight.Add(key); scopeBusy.Add(scope);
         try
         {
             using var cts = Link(ct);
@@ -229,7 +272,7 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
             }
         }
         catch (Exception) when (Stale(stamp)) { return new EffectResult(EffectKind.Discarded); }
-        finally { inFlight.Remove(key); }
+        finally { inFlight.Remove(key); scopeBusy.Remove(scope); }
     }
 
     /// <summary>true = se aplicó; false = no se aplicó; null = no se puede saber con lo que dice el servidor.</summary>
@@ -280,19 +323,5 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         if (sub.Length == 0) return;
         intents.Close(action, sub);
         MachineFor(kind, bookingId).TryFire(OperationTrigger.Rejected);
-    }
-
-    /// <summary>Una operación con efectos NUNCA se reintenta sola, salvo que el BFF diga que estaba «despertando» (no llegó a enviar nada al Gateway); con la misma clave, repetirla es inocuo.</summary>
-    private async Task<T> RunEffectAsync<T>(Func<Task<T>> operation, CancellationToken ct)
-    {
-        var started = time.GetTimestamp();
-        for (;;)
-        {
-            try { return await operation().ConfigureAwait(false); }
-            catch (BffException ex) when (ex.Warming && time.GetElapsedTime(started) + WarmingEvery <= WarmingBudget)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Max(WarmingEvery.TotalSeconds, ex.RetryAfterSeconds ?? 0)), time, ct).ConfigureAwait(false);
-            }
-        }
     }
 }
