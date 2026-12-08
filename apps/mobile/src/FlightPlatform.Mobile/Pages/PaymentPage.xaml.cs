@@ -19,9 +19,9 @@ public partial class PaymentPage : ContentPage
 		base.OnAppearing();
 		timer = Dispatcher.CreateTimer();
 		timer.Interval = TimeSpan.FromSeconds(1);
-		timer.Tick += (_, _) => viewModel.Hold.Tick();
+		timer.Tick += (_, _) => { try { viewModel.Hold.Tick(); } catch (Exception ex) { Core.Common.Guard.Report(ex, "cronómetro"); } };
 		timer.Start();
-		await viewModel.LoadAsync();
+		await Core.Common.Guard.RunAsync(() => viewModel.LoadAsync(), "PaymentPage.OnAppearing");
 	}
 
 	protected override void OnDisappearing()

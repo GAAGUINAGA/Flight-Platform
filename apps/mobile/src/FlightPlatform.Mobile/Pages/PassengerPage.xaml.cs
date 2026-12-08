@@ -24,9 +24,9 @@ public partial class PassengerPage : ContentPage
 		base.OnAppearing();
 		timer = Dispatcher.CreateTimer();
 		timer.Interval = TimeSpan.FromSeconds(1);
-		timer.Tick += (_, _) => viewModel.Hold.Tick();
+		timer.Tick += (_, _) => { try { viewModel.Hold.Tick(); } catch (Exception ex) { Core.Common.Guard.Report(ex, "cronómetro"); } };
 		timer.Start();
-		await viewModel.LoadAsync(index);
+		await Core.Common.Guard.RunAsync(() => viewModel.LoadAsync(index), "PassengerPage.OnAppearing");
 	}
 
 	protected override void OnDisappearing()

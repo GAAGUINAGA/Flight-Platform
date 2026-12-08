@@ -353,7 +353,7 @@ public sealed partial class OfferViewModel(PurchaseService purchase, INavigator 
         if (S.Hold is not null) await ChangeAsync().ConfigureAwait(true); else { await LoadMapsAsync().ConfigureAwait(true); RefreshSummary(); }
     }
 
-    [RelayCommand] private Task BackToResultsAsync() => nav.BackAsync();
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task BackToResultsAsync() => nav.BackAsync();
 
     [RelayCommand]
     private async Task SearchAgainAsync() { await purchase.ReleaseAsync().ConfigureAwait(true); purchase.Session.Reset(); loadedFor = null; await nav.GoToAsync(Routes.Search).ConfigureAwait(true); }

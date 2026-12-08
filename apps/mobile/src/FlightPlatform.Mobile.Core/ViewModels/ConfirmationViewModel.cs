@@ -52,5 +52,5 @@ public sealed partial class ConfirmationViewModel(PurchaseSession session, INavi
         foreach (var p in booking.Passengers ?? []) Passengers.Add(new ConfirmationPassenger($"{p.FirstName} {p.LastName}", p.DocumentNumberMasked));
     }
 
-    [RelayCommand] private Task HomeAsync() => nav.GoToAsync(Routes.Search);
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task HomeAsync() => nav.GoToAsync(Routes.Search);
 }

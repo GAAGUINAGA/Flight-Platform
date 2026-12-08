@@ -62,6 +62,9 @@ public static class MauiProgram
 			.AddHttpMessageHandler<AuthHandler>();
 
 		// La compra (M2): una sola compra en curso (sesión en memoria) y las claves de idempotencia en almacenamiento persistente.
+		// Una excepción de un manejador no cierra la app: se registra solo su tipo (nunca mensaje ni datos).
+		Core.Common.Guard.Sink = message => Android.Util.Log.Warn("GabatAIR", message);
+		TaskScheduler.UnobservedTaskException += (_, e) => { Core.Common.Guard.Report(e.Exception.GetBaseException(), "tarea"); e.SetObserved(); };
 		services.AddSingleton<Core.Purchase.INavigator, ShellNavigator>();
 		services.AddSingleton<Core.Purchase.PurchaseSession>();
 		services.AddSingleton(provider => new Core.Purchase.PurchaseIntents(provider.GetRequiredService<IPreferenceStore>()));

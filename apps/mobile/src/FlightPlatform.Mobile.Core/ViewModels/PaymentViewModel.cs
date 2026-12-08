@@ -135,8 +135,8 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
 
     [RelayCommand]
     private void SelectMethod(PaymentMethod method) { foreach (var m in Methods) m.IsSelected = ReferenceEquals(m, method); SelectedMethod = method; }
-    [RelayCommand] private Task BackAsync() => nav.BackAsync();
-    [RelayCommand] private Task FixAsync() => nav.GoToAsync(Routes.PassengerAt(0));
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task BackAsync() => nav.BackAsync();
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task FixAsync() => nav.GoToAsync(Routes.PassengerAt(0));
 
     [RelayCommand]
     private async Task ChooseSeatsAsync() { await purchase.ReleaseAsync().ConfigureAwait(true); await nav.GoToAsync(Routes.Offer).ConfigureAwait(true); }

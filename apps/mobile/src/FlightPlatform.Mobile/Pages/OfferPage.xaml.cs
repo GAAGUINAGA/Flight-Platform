@@ -16,6 +16,6 @@ public partial class OfferPage : ContentPage
 	protected override async void OnAppearing()
 	{
 		base.OnAppearing();
-		await viewModel.LoadAsync();
+		await Core.Common.Guard.RunAsync(() => viewModel.LoadAsync(), "OfferPage.OnAppearing");
 	}
 }

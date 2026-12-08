@@ -75,8 +75,7 @@ public sealed partial class PassengerViewModel(PurchaseService purchase, INaviga
 
     partial void OnGeneralErrorChanged(string? value) => OnPropertyChanged(nameof(HasGeneralError));
     partial void OnDocumentTypeChanged(Choice? value) => OnPropertyChanged(nameof(NeedsExpiry));
-    partial void OnBirthDateChanged(string value) { var f = DateInput.Format(value); if (f != value) BirthDate = f; }
-    partial void OnDocumentExpiryDateChanged(string value) { var f = DateInput.Format(value); if (f != value) DocumentExpiryDate = f; }
+    // Los guiones los pone el comportamiento de la vista (DateMask); aquí NUNCA se reescribe el texto desde el cambio de propiedad (reentra en el EditText de Android).
 
     /// <summary>Carga el borrador del pasajero <paramref name="position"/> (0-based).</summary>
     public async Task LoadAsync(int position)
@@ -104,7 +103,7 @@ public sealed partial class PassengerViewModel(PurchaseService purchase, INaviga
     private void Store()
     {
         if (draft is null) return;
-        draft.FirstName = FirstName; draft.LastName = LastName; draft.DocumentNumber = DocumentNumber; draft.BirthDate = BirthDate; draft.DocumentExpiryDate = DocumentExpiryDate;
+        draft.FirstName = FirstName; draft.LastName = LastName; draft.DocumentNumber = DocumentNumber; draft.BirthDate = DateInput.Format(BirthDate); draft.DocumentExpiryDate = DateInput.Format(DocumentExpiryDate);
         draft.Email = Email; draft.PhoneNational = PhoneNational;
         draft.DocumentType = DocumentType?.Value ?? "NATIONAL_ID"; draft.Gender = Gender?.Value ?? ""; draft.Nationality = Nationality?.Code ?? Countries.Default;
         draft.PhoneCountry = PhoneCountry?.Country.Code ?? Countries.Default;
@@ -149,10 +148,10 @@ public sealed partial class PassengerViewModel(PurchaseService purchase, INaviga
         if (LastName.Trim().Length == 0) Fail("lastName", "Escribe el apellido.");
         if (Gender is null) Fail("gender", "Elige el género.");
         if (Nationality is null) Fail("nationality", "Elige la nacionalidad.");
-        if (!DateInput.TryParse(BirthDate, out var birth)) Fail("birthDate", "Escribe la fecha de nacimiento (AAAA-MM-DD).");
+        if (!DateInput.TryParse(DateInput.Format(BirthDate), out var birth)) Fail("birthDate", "Escribe la fecha de nacimiento (AAAA-MM-DD).");
         else if (birth > DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime)) Fail("birthDate", "La fecha de nacimiento no puede ser futura.");
         if (PurchaseService.NormalizeDocument(DocumentNumber).Length == 0) Fail("documentNumber", "Escribe el número de documento.");
-        if (NeedsExpiry && !DateInput.TryParse(DocumentExpiryDate, out _)) Fail("documentExpiryDate", "Escribe la fecha de vencimiento del pasaporte (AAAA-MM-DD).");
+        if (NeedsExpiry && !DateInput.TryParse(DateInput.Format(DocumentExpiryDate), out _)) Fail("documentExpiryDate", "Escribe la fecha de vencimiento del pasaporte (AAAA-MM-DD).");
         if (!ShapeRules.IsEmail(Email)) Fail("email", "Escribe un correo válido.");
         if (PurchaseService.ComposePhone(PhoneCountry?.Country.Code ?? "", PhoneNational).Length == 0) Fail("phone", "Escribe el teléfono.");
         if (IsInfant && AssociatedAdult is null) Fail("associatedAdultId", "Elige el adulto con el que viaja.");
@@ -200,7 +199,7 @@ public sealed partial class PassengerViewModel(PurchaseService purchase, INaviga
         return first == int.MaxValue ? 0 : first;
     }
 
-    [RelayCommand] private Task BackAsync() => nav.BackAsync();
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task BackAsync() => nav.BackAsync();
 
     [RelayCommand]
     private async Task SearchAgainAsync() { await purchase.ReleaseAsync().ConfigureAwait(true); purchase.Session.Reset(); await nav.GoToAsync(Routes.Search).ConfigureAwait(true); }
