@@ -2,13 +2,12 @@
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
 import { GatewayClient } from '../src/application/gateway-client';
 import { MobileService, originLocalDate } from '../src/application/mobile-service';
-import { createApp, guardOutput } from '../src/infrastructure/app';
-import { contractValidator } from '../src/infrastructure/contract-validator';
+import { createApp } from '../src/infrastructure/app';
 import { HttpGateway } from '../src/infrastructure/http-gateway';
 import { MemoryLogger } from '../src/infrastructure/logger';
 import { RateLimiter } from '../src/infrastructure/rate-limiter';
@@ -19,15 +18,12 @@ import { baseConfig, FakeClock, verifier } from './helpers';
  * H7.1 (auditoría MOVIL #7): la identidad compara la fecha LOCAL del origen (tabla de zonas del BFF), nunca la fecha UTC. Adaptador REAL contra un servidor `node:http`.
  */
 jest.setTimeout(60_000);
-const searchBody = { itineraries: [{ origin: 'UIO', destination: 'GYE', departureDate: '2027-01-10' }], passengers: { adults: 1 } };
 const pricing = { cabinClass: 'ECONOMY', fareBrand: 'BASIC', availableSeats: 9, fareRules: { isRefundable: false, isChangeable: true }, baggageAllowance: { personalItemIncluded: true, carryOnIncluded: 1, checkedBaggageIncluded: 0 },
   extraCheckedBaggagePrice: { currency: 'USD', total: '30.00' }, pricePerPassengerType: [{ passengerType: 'ADULT', price: { currency: 'USD', total: '120.00' } }] };
 const segment = { segmentId: 's1', flightNumber: 'GA101', marketingCarrier: 'GA', operatingCarrier: 'GA', departure: { iataCode: 'UIO', at: '2027-01-10T10:00:00-05:00', terminal: null }, arrival: { iataCode: 'GYE', at: '2027-01-10T10:55:00-05:00' }, layoverMinutes: null, aircraft: 'A320', durationMinutes: 55, status: null };
 const itinerary = { itineraryId: 'i1', totalDurationMinutes: 55, stopsCount: 0, segments: [segment], pricingOptions: [pricing] };
 const offer = { offerId: 'o1', airline: { code: 'GA', name: 'GabatAIR' }, grandTotal: { currency: 'USD', total: '120.00' }, itineraries: [itinerary] };
 const search = (changes: Record<string, unknown> = {}): unknown => ({ totalOffers: 1, offers: [{ ...offer, ...changes }] });
-const withPricing = (changes: Record<string, unknown>): unknown => search({ itineraries: [{ ...itinerary, pricingOptions: [{ ...pricing, ...changes }] }] });
-const withSegment = (changes: Record<string, unknown>): unknown => search({ itineraries: [{ ...itinerary, segments: [{ ...segment, ...changes }] }] });
 const statusGood = { flightNumber: 'GA101', date: '2027-01-10', marketingCarrier: 'GA', operatingCarrier: 'GA', status: 'SCHEDULED', delayMinutes: 0, departure: { iataCode: 'UIO', scheduledAt: '2027-01-10T10:00:00-05:00' }, arrival: { iataCode: 'GYE', scheduledAt: '2027-01-10T10:55:00-05:00' } };
 const withStatus = (changes: Record<string, unknown>): unknown => ({ ...statusGood, ...changes });
 
@@ -48,7 +44,6 @@ async function run(call: (http: ReturnType<typeof request>) => request.Test, gat
   try { const res = await call(request(app.getHttpServer())); return { status: res.status, body: res.body as Record<string, unknown>, header: res.header as Record<string, string>, log: logger.entries[0] }; } finally { await app.close(); }
 }
 // Con el Gateway "tibio" (la instancia nueva ya cuenta como fría: los 502 de cuerpo son 502 en ambos modos), basta una petición.
-const searchCall = (http: ReturnType<typeof request>): request.Test => http.post('/mobile/v1/flights/search').set('X-Device-Fingerprint', 'device-fingerprint-0001').send(searchBody);
 const statusCall = (http: ReturnType<typeof request>): request.Test => http.get('/mobile/v1/flights/GA101/status?date=2027-01-10');
 const bad = (seen: { status: number; body: Record<string, unknown> }): { status: number; code: string | undefined } => ({ status: seen.status, code: (seen.body.error as { code?: string } | undefined)?.code });
 const BAD = { status: 502, code: 'BAD_GATEWAY' };

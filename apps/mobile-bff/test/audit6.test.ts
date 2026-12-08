@@ -83,8 +83,8 @@ describe('H6.2 · fechas que .NET puede leer (E05 y E03)', () => {
     for (const field of ['estimatedAt', 'actualAt']) expect(bad(await run(statusCall, withStatus({ departure: { iataCode: 'UIO', scheduledAt: '2027-01-10T10:00:00-05:00', [field]: '2027-01-10t10:30:00-05:00' } })))).toEqual(BAD);
     expect(bad(await run(statusCall, withStatus({ updatedAt: '2027-01-10t08:00:00Z' })))).toEqual(BAD);
   });
-  it.each(['2027-01-10T10:00:00-05:00', '2027-01-10T10:00:00Z', '2027-01-10T10:00:00.1234567+14:00', '2000-01-01T00:00:00-14:00'])('un instante válido (%s) sí pasa', async (value) => {
-    expect((await run(statusCall, withStatus({ departure: { iataCode: 'UIO', scheduledAt: value }, date: value.slice(0, 10) }))).status === 200 || value.slice(0, 10) !== '2027-01-10').toBe(true);
+  it.each(['2027-01-10T10:00:00-05:00', '2027-01-10T10:00:00Z', '2027-01-11T10:00:00.1234567+14:00', '2027-01-10T23:59:00-05:00'])('un instante válido, con fecha local de Ecuador el 10 (%s), sí pasa', async (value) => {
+    expect((await run(statusCall, withStatus({ departure: { iataCode: 'UIO', scheduledAt: value } }))).status).toBe(200); // H7.1: la fecha local de UIO de todos estos instantes es el 2027-01-10
   });
 });
 
