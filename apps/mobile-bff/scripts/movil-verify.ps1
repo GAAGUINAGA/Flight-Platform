@@ -16,9 +16,11 @@ param(
   # Solo para depurar el propio script: omite el paso 4 (compilar .NET tarda varios minutos).
   [switch] $SkipDotnet,
   # Para equipos con poca memoria: ejecuta solo los pasos indicados (1..6), de a uno. Ej.: -Step 3  o  -Step 1,2. Sin el parámetro corren todos, siempre en serie.
-  [int[]] $Step = @(1, 2, 3, 4, 5, 6)
+  # Con `-File` la coma no separa: se acepta también como texto ("1,2" o "1 2").
+  [string[]] $Step = @('1', '2', '3', '4', '5', '6')
 )
 $ErrorActionPreference = 'Continue'
+$Step = @($Step | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ } | ForEach-Object { [int]$_ })
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 Set-Location $root
 $results = [System.Collections.Generic.List[object]]::new()
