@@ -33,6 +33,18 @@ public class ContractExamplesTests
         ["getHold"] = (null, typeof(HoldStatusResponse)),
         ["releaseHold"] = (null, typeof(ReleaseHoldResponse)),
         ["createBooking"] = (typeof(CreateBookingRequest), typeof(BookingResponse)),
+        ["listBookings"] = (null, typeof(BookingListResponse)),
+        ["getHome"] = (null, typeof(HomeResponse)),
+        ["getBookingDetail"] = (null, typeof(BookingDetailResponse)),
+        ["getBaggageOptions"] = (null, typeof(BaggageOptionsResponse)),
+        ["addBaggage"] = (typeof(AddBaggageRequest), typeof(AddBaggageResponse)),
+        ["changeSeats"] = (typeof(ChangeSeatsRequest), typeof(ChangeSeatsResponse)),
+        ["quoteDateChange"] = (typeof(DateChangeQuotesRequest), typeof(DateChangeQuotesResponse)),
+        ["confirmDateChange"] = (typeof(ConfirmDateChangeRequest), typeof(BookingResponse)),
+        ["getCancellationQuote"] = (null, typeof(CancellationQuote)),
+        ["cancelBooking"] = (typeof(CancelBookingRequest), typeof(CancelBookingResponse)),
+        ["checkIn"] = (null, typeof(CheckInResponse)),
+        ["getBoardingPasses"] = (null, typeof(BoardingPassesResponse)),
     };
 
     private static string ExamplesDir()

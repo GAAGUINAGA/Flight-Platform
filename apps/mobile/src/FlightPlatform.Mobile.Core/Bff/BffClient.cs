@@ -21,12 +21,30 @@ public interface IBffClient
     Task<BookingResponse> CreateBookingAsync(CreateBookingRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default);
 }
 
+/// <summary>Mis reservas y postventa (M3). Aparte de <see cref="IBffClient"/> para que ese contrato no crezca con cada fase.</summary>
+public interface IAfterSalesClient
+{
+    // Las lecturas pasan por ReadRunner; las escrituras llevan la Idempotency-Key del intento y nunca se reintentan solas.
+    Task<HomeResponse> HomeAsync(CancellationToken ct = default);
+    Task<BookingListResponse> ListBookingsAsync(string scope, string? pnr = null, string? cursor = null, int? limit = null, CancellationToken ct = default);
+    Task<BookingDetailResponse> BookingDetailAsync(string bookingId, CancellationToken ct = default);
+    Task<BaggageOptionsResponse> BaggageOptionsAsync(string bookingId, CancellationToken ct = default);
+    Task<AddBaggageResponse> AddBaggageAsync(string bookingId, AddBaggageRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default);
+    Task<ChangeSeatsResponse> ChangeSeatsAsync(string bookingId, ChangeSeatsRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default);
+    Task<DateChangeQuotesResponse> QuoteDateChangeAsync(string bookingId, DateChangeQuotesRequest request, CancellationToken ct = default);
+    Task<BookingResponse> ConfirmDateChangeAsync(string bookingId, ConfirmDateChangeRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default);
+    Task<CancellationQuote> CancellationQuoteAsync(string bookingId, CancellationToken ct = default);
+    Task<CancelBookingResponse> CancelBookingAsync(string bookingId, CancelBookingRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default);
+    Task<CheckInResponse> CheckInAsync(string bookingId, string idempotencyKey, string? correlationId = null, CancellationToken ct = default);
+    Task<BoardingPassesResponse> BoardingPassesAsync(string bookingId, CancellationToken ct = default);
+}
+
 /// <summary>
 /// Cliente tipado del BFF (/mobile/v1). Cada método hace UNA petición; los reintentos de lecturas y la espera por arranque en frío viven en
 /// <see cref="ReadRunner"/> (las operaciones con efectos, que llegan en M2, nunca se reintentan solas). Las cabeceras, el token y los errores los
 /// ponen los handlers (<see cref="CorrelationHandler"/>, <see cref="AuthHandler"/>, <see cref="ErrorHandler"/>).
 /// </summary>
-public sealed class BffClient(HttpClient http) : IBffClient
+public sealed class BffClient(HttpClient http) : IBffClient, IAfterSalesClient
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
@@ -101,4 +119,31 @@ public sealed class BffClient(HttpClient http) : IBffClient
         => ReadAsync<ReleaseHoldResponse>(Effect(HttpMethod.Delete, $"mobile/v1/holds/{Uri.EscapeDataString(holdId)}", null, null, correlationId), ct);
     public Task<BookingResponse> CreateBookingAsync(CreateBookingRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default)
         => ReadAsync<BookingResponse>(Effect(HttpMethod.Post, "mobile/v1/bookings", request, idempotencyKey, correlationId), ct);
+
+    private static string Booking(string bookingId, string tail = "") => $"mobile/v1/bookings/{Uri.EscapeDataString(bookingId)}{tail}";
+    public Task<HomeResponse> HomeAsync(CancellationToken ct = default) => ReadAsync<HomeResponse>(Get("mobile/v1/home", auth: true), ct);
+    public Task<BookingListResponse> ListBookingsAsync(string scope, string? pnr = null, string? cursor = null, int? limit = null, CancellationToken ct = default)
+    {
+        var query = new List<string> { $"scope={Uri.EscapeDataString(scope)}" };
+        if (!string.IsNullOrEmpty(pnr)) query.Add($"pnr={Uri.EscapeDataString(pnr)}");
+        if (!string.IsNullOrEmpty(cursor)) query.Add($"cursor={Uri.EscapeDataString(cursor)}");
+        if (limit is { } l) query.Add($"limit={l}");
+        return ReadAsync<BookingListResponse>(Get($"mobile/v1/bookings?{string.Join('&', query)}", auth: true), ct);
+    }
+    public Task<BookingDetailResponse> BookingDetailAsync(string bookingId, CancellationToken ct = default) => ReadAsync<BookingDetailResponse>(Get(Booking(bookingId), auth: true), ct);
+    public Task<BaggageOptionsResponse> BaggageOptionsAsync(string bookingId, CancellationToken ct = default) => ReadAsync<BaggageOptionsResponse>(Get(Booking(bookingId, "/baggage-options"), auth: true), ct);
+    public Task<AddBaggageResponse> AddBaggageAsync(string bookingId, AddBaggageRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<AddBaggageResponse>(Effect(HttpMethod.Post, Booking(bookingId, "/baggage"), request, idempotencyKey, correlationId), ct);
+    public Task<ChangeSeatsResponse> ChangeSeatsAsync(string bookingId, ChangeSeatsRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<ChangeSeatsResponse>(Effect(HttpMethod.Put, Booking(bookingId, "/seats"), request, idempotencyKey, correlationId), ct);
+    public Task<DateChangeQuotesResponse> QuoteDateChangeAsync(string bookingId, DateChangeQuotesRequest request, CancellationToken ct = default)
+        => ReadAsync<DateChangeQuotesResponse>(Effect(HttpMethod.Post, Booking(bookingId, "/date-change/quotes"), request, null, null), ct);
+    public Task<BookingResponse> ConfirmDateChangeAsync(string bookingId, ConfirmDateChangeRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<BookingResponse>(Effect(HttpMethod.Post, Booking(bookingId, "/date-change"), request, idempotencyKey, correlationId), ct);
+    public Task<CancellationQuote> CancellationQuoteAsync(string bookingId, CancellationToken ct = default) => ReadAsync<CancellationQuote>(Get(Booking(bookingId, "/cancellation-quote"), auth: true), ct);
+    public Task<CancelBookingResponse> CancelBookingAsync(string bookingId, CancelBookingRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<CancelBookingResponse>(Effect(HttpMethod.Post, Booking(bookingId, "/cancel"), request, idempotencyKey, correlationId), ct);
+    public Task<CheckInResponse> CheckInAsync(string bookingId, string idempotencyKey, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<CheckInResponse>(Effect(HttpMethod.Post, Booking(bookingId, "/check-in"), new Dictionary<string, string>(), idempotencyKey, correlationId), ct);
+    public Task<BoardingPassesResponse> BoardingPassesAsync(string bookingId, CancellationToken ct = default) => ReadAsync<BoardingPassesResponse>(Get(Booking(bookingId, "/boarding-passes"), auth: true), ct);
 }

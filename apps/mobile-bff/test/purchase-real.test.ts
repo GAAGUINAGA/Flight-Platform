@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { parse } from 'yaml';
 import { GatewayClient } from '../src/application/gateway-client';
+import { BookingsService } from '../src/application/bookings-service';
 import { MobileService } from '../src/application/mobile-service';
 import { createApp } from '../src/infrastructure/app';
 import { HttpGateway } from '../src/infrastructure/http-gateway';
@@ -65,7 +66,7 @@ async function make(): Promise<Awaited<ReturnType<typeof createApp>>> {
   const real = new HttpGateway('http://127.0.0.1:1', ((url: URL | string, init?: RequestInit) => fetch(String(url).replace('127.0.0.1:1', `127.0.0.1:${target}`), init)) as typeof fetch, MAX);
   const client = new GatewayClient(real, { timeoutMs: TIMEOUT, coldTimeoutMs: TIMEOUT, coldAfterMs: config.gatewayColdAfterMs }, clock, telemetry);
   const service = new MobileService(client, { minAppVersion: '0.1.0', envName: 'test', checkIn: { openHours: 48, closeMinutes: 60 }, testPaymentScenarios: false }, clock, config.healthDeepTimeoutMs);
-  const app = await createApp({ config, service, gateway: client, verifier, logger: new MemoryLogger(), limiter: new RateLimiter(() => clock.now()), telemetry, clock }); await app.init(); apps.push(app); return app;
+  const app = await createApp({ config, service, bookings: new BookingsService(client, clock), gateway: client, verifier, logger: new MemoryLogger(), limiter: new RateLimiter(() => clock.now()), telemetry, clock }); await app.init(); apps.push(app); return app;
 }
 async function hit(app: Awaited<ReturnType<typeof createApp>>, route: Route): Promise<{ status: number; body: Record<string, unknown>; headers: Record<string, string> }> {
   const http = request(app.getHttpServer()); const base = route.method === 'get' ? http.get(route.path) : route.method === 'delete' ? http.delete(route.path) : http.post(route.path).send(route.body as object);

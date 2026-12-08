@@ -8,17 +8,17 @@ import { AIRPORTS } from '../vendor/airports';
 import { zoneOf } from '../vendor/airport-zones';
 import { check, createBookingInput, flightDate, flightNumber, holdIdParam, holdInput, idempotencyKeyHeader, offerIdParam, searchInput, segmentIdsQuery, validatePassengersInput } from './validation';
 
-type Json = Record<string, unknown>;
-const V2 = '/api/v2/vuelos';
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+export type Json = Record<string, unknown>;
+export const V2 = '/api/v2/vuelos';
+export const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 /** Lo que el BFF exige de un 200 del Gateway (H3.2): campos obligatorios del contrato; si falta alguno es 502, nunca un 200 con datos incompletos. */
 export const validSearchBody = (body: unknown): boolean => isObject(body) && Number.isInteger(body.totalOffers) && Array.isArray(body.offers)
   && body.offers.every((offer) => isObject(offer) && typeof offer.offerId === 'string' && Array.isArray(offer.itineraries) && offer.grandTotal !== undefined && offer.grandTotal !== null);
 export const validStatusBody = (body: unknown): boolean => isObject(body) && typeof body.flightNumber === 'string' && body.flightNumber !== '' && typeof body.status === 'string' && body.status !== '';
-const asJson = (value: unknown): Json => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Json : {});
+export const asJson = (value: unknown): Json => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Json : {});
 /** Un elemento que no es un objeto se vuelve `{}` (nunca se descarta en silencio): la validación de salida lo rechaza por sus campos obligatorios. */
-const asList = (value: unknown): Json[] => (Array.isArray(value) ? value.map((entry) => asJson(entry)) : []);
-const pick = (source: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
+export const asList = (value: unknown): Json[] => (Array.isArray(value) ? value.map((entry) => asJson(entry)) : []);
+export const pick = (source: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
 
 /**
  * IDENTIDAD de la respuesta (auditoría MOVIL #6, H6.3): que el cuerpo cumpla el esquema no basta, tiene que ser la respuesta a lo que se pidió.
@@ -40,7 +40,7 @@ export function originLocalDate(timestamp: unknown, origin: unknown): string | u
   for (const part of formatter.formatToParts(instant)) found[part.type] = part.value;
   return `${found.year}-${found.month}-${found.day}`;
 }
-function assertStatusIdentity(view: Json, number: string, date: string): void {
+export function assertStatusIdentity(view: Json, number: string, date: string): void {
   if (view.flightNumber !== number) throw badGateway('identity:flightNumber');
   if (view.date !== date) throw badGateway('identity:date');
   const departure = asJson(view.departure);
@@ -62,7 +62,7 @@ function assertSearchIdentity(offers: Json[], requested: ReadonlyArray<{ origin:
 }
 
 // ---- M2: la compra. Vistas con lista blanca (nada del Gateway sale si no está aquí) y comprobaciones de forma del cuerpo del Gateway. ----
-const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SEAT_NUMBER = /^\d{1,3}[A-Z]$/;
 const SEAT_STATUSES: ReadonlySet<string> = new Set(['AVAILABLE', 'HELD', 'BOOKED', 'TICKETED', 'CHECKED_IN', 'BOARDED']);
 /** Un mapa que el BFF no puede dibujar es una parte fallida (502 dentro del agregador: la compra sigue sin asientos), nunca un mapa a medias. */
@@ -80,7 +80,7 @@ const seatMapView = (raw: unknown): Json => {
 /** `CONSUMED` en el estado de una retención significa que la compra ya se aplicó (la app lo usa para no comprar dos veces). */
 const holdView = (raw: unknown): Json => { const h = asJson(raw); return { ...pick(h, ['holdId', 'status', 'expiresAt', 'ttlMinutes']), lockedPrice: money(h.lockedPrice) }; };
 const holdStatusView = (raw: unknown): Json => { const h = asJson(raw); return { ...pick(h, ['holdId', 'status', 'expiresAt', 'remainingSeconds']), lockedPrice: money(h.lockedPrice) }; };
-const bookingSegment = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['segmentId', 'flightNumber', 'marketingCarrier', 'operatingCarrier']), departure: endpoint(s.departure), arrival: endpoint(s.arrival) }; };
+export const bookingSegment = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['segmentId', 'flightNumber', 'marketingCarrier', 'operatingCarrier']), departure: endpoint(s.departure), arrival: endpoint(s.arrival) }; };
 /** Lo que la confirmación muestra. Nunca la referencia de pago, el canal, el número de documento completo ni los enlaces internos. */
 export const bookingView = (raw: unknown): Json => {
   const b = asJson(raw);
@@ -92,16 +92,16 @@ export const bookingView = (raw: unknown): Json => {
 };
 /** La referencia del pago SIMULADO la arma el BFF a partir de la `Idempotency-Key` (la misma en cada reintento): el APK no lleva las cadenas `pay_ok_*`. Nunca sale hacia la app. */
 export const paymentReferenceFor = (scenario: 'ok' | 'denied' | 'pending', idempotencyKey: string): string => `pay_${scenario}_${idempotencyKey.replace(/-/g, '').toLowerCase()}`.slice(0, 64);
-const outcomeOf = (status: number, booking: Json): 'COMPLETED' | 'PENDING' => (status === 202 ? 'PENDING' : status === 201 ? 'COMPLETED' : booking.status === 'CONFIRMED' ? 'COMPLETED' : 'PENDING');
+export const outcomeOf = (status: number, booking: Json): 'COMPLETED' | 'PENDING' => (status === 202 ? 'PENDING' : status === 201 ? 'COMPLETED' : booking.status === 'CONFIRMED' ? 'COMPLETED' : 'PENDING');
 /** Estados de una parte de un agregador que tumban toda la respuesta (la oferta no existe o venció, límite de ritmo, entrada inválida); el resto se degrada. */
 const PROPAGATED_PART_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 410, 429]);
 
 export interface PublicConfig { minAppVersion: string; envName: string; checkIn: { openHours: number; closeMinutes: number }; testPaymentScenarios: boolean }
 
 /** Lista blanca por endpoint (diseño §2.6): lo que el Gateway devuelva y no esté aquí no sale hacia la app. */
-const endpoint = (raw: unknown): Json => ({ ...pick(asJson(raw), ['iataCode', 'at', 'terminal']) });
+export const endpoint = (raw: unknown): Json => ({ ...pick(asJson(raw), ['iataCode', 'at', 'terminal']) });
 const segment = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['segmentId', 'flightNumber', 'layoverMinutes', 'marketingCarrier', 'operatingCarrier', 'aircraft', 'durationMinutes', 'status']), departure: endpoint(s.departure), arrival: endpoint(s.arrival) }; };
-const money = (raw: unknown): Json => pick(asJson(raw), ['currency', 'total']);
+export const money = (raw: unknown): Json => pick(asJson(raw), ['currency', 'total']);
 const baggage = (raw: unknown): Json => pick(asJson(raw), ['personalItemIncluded', 'carryOnIncluded', 'checkedBaggageIncluded']);
 const pricing = (raw: unknown): Json => {
   const p = asJson(raw);
@@ -113,7 +113,7 @@ const pricing = (raw: unknown): Json => {
 const itinerary = (raw: unknown): Json => { const i = asJson(raw); return { ...pick(i, ['itineraryId', 'totalDurationMinutes', 'stopsCount']), segments: asList(i.segments).map(segment), pricingOptions: asList(i.pricingOptions).map(pricing) }; };
 export const offerView = (raw: unknown): Json => { const o = asJson(raw); return { ...pick(o, ['offerId']), grandTotal: money(o.grandTotal), airline: pick(asJson(o.airline), ['code', 'name']), itineraries: asList(o.itineraries).map(itinerary) }; };
 const statusEndpoint = (raw: unknown): Json => pick(asJson(raw), ['iataCode', 'terminal', 'gate', 'scheduledAt', 'estimatedAt', 'actualAt']);
-const statusView = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['flightNumber', 'date', 'marketingCarrier', 'operatingCarrier', 'aircraft', 'status', 'delayMinutes', 'updatedAt']), departure: statusEndpoint(s.departure), arrival: statusEndpoint(s.arrival) }; };
+export const statusView = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['flightNumber', 'date', 'marketingCarrier', 'operatingCarrier', 'aircraft', 'status', 'delayMinutes', 'updatedAt']), departure: statusEndpoint(s.departure), arrival: statusEndpoint(s.arrival) }; };
 
 /** Casos de uso de M1 (E01, E02, E03, E05, E06, E24). Sin Nest ni HTTP: el controlador solo traduce. */
 export class MobileService {

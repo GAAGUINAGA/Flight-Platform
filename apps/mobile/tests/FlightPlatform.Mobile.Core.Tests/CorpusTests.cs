@@ -25,6 +25,9 @@ public class CorpusTests
         ["health"] = typeof(HealthResponse), ["getConfig"] = typeof(PublicConfig), ["listAirports"] = typeof(AirportsResponse), ["searchFlights"] = typeof(SearchResponse),
         ["getFlightStatus"] = typeof(FlightStatus), ["getMe"] = typeof(MeResponse), ["validatePassengers"] = typeof(ValidatePassengersResponse),
         ["getSeatMaps"] = typeof(SeatMapsResponse), ["createHold"] = typeof(HoldResponse), ["getHold"] = typeof(HoldStatusResponse), ["releaseHold"] = typeof(ReleaseHoldResponse), ["createBooking"] = typeof(BookingResponse),
+        ["listBookings"] = typeof(BookingListResponse), ["getHome"] = typeof(HomeResponse), ["getBookingDetail"] = typeof(BookingDetailResponse), ["getBaggageOptions"] = typeof(BaggageOptionsResponse), ["addBaggage"] = typeof(AddBaggageResponse),
+        ["changeSeats"] = typeof(ChangeSeatsResponse), ["quoteDateChange"] = typeof(DateChangeQuotesResponse), ["confirmDateChange"] = typeof(BookingResponse), ["getCancellationQuote"] = typeof(CancellationQuote),
+        ["cancelBooking"] = typeof(CancelBookingResponse), ["checkIn"] = typeof(CheckInResponse), ["getBoardingPasses"] = typeof(BoardingPassesResponse),
     };
 
     private static string CorpusDir()

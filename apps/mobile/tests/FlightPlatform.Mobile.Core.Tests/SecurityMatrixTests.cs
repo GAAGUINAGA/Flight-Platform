@@ -24,7 +24,7 @@ public class SecurityMatrixTests
     }
 
     /// <summary>Cada operationId del contrato → la llamada del cliente que la implementa.</summary>
-    private static readonly Dictionary<string, Func<IBffClient, Task>> Calls = new()
+    private static readonly Dictionary<string, Func<BffClient, Task>> Calls = new()
     {
         ["health"] = c => c.HealthAsync(false),
         ["getConfig"] = c => c.GetConfigAsync(),
@@ -38,6 +38,18 @@ public class SecurityMatrixTests
         ["getHold"] = c => c.GetHoldAsync(Guid.NewGuid().ToString()),
         ["releaseHold"] = c => c.ReleaseHoldAsync(Guid.NewGuid().ToString()),
         ["createBooking"] = c => c.CreateBookingAsync(Example<CreateBookingRequest>("createBooking"), Guid.NewGuid().ToString()),
+        ["listBookings"] = c => c.ListBookingsAsync("upcoming"),
+        ["getHome"] = c => c.HomeAsync(),
+        ["getBookingDetail"] = c => c.BookingDetailAsync("11111111-1111-4111-8111-111111111111"),
+        ["getBaggageOptions"] = c => c.BaggageOptionsAsync("11111111-1111-4111-8111-111111111111"),
+        ["addBaggage"] = c => c.AddBaggageAsync("11111111-1111-4111-8111-111111111111", Example<AddBaggageRequest>("addBaggage"), Guid.NewGuid().ToString()),
+        ["changeSeats"] = c => c.ChangeSeatsAsync("11111111-1111-4111-8111-111111111111", Example<ChangeSeatsRequest>("changeSeats"), Guid.NewGuid().ToString()),
+        ["quoteDateChange"] = c => c.QuoteDateChangeAsync("11111111-1111-4111-8111-111111111111", Example<DateChangeQuotesRequest>("quoteDateChange")),
+        ["confirmDateChange"] = c => c.ConfirmDateChangeAsync("11111111-1111-4111-8111-111111111111", Example<ConfirmDateChangeRequest>("confirmDateChange"), Guid.NewGuid().ToString()),
+        ["getCancellationQuote"] = c => c.CancellationQuoteAsync("11111111-1111-4111-8111-111111111111"),
+        ["cancelBooking"] = c => c.CancelBookingAsync("11111111-1111-4111-8111-111111111111", Example<CancelBookingRequest>("cancelBooking"), Guid.NewGuid().ToString()),
+        ["checkIn"] = c => c.CheckInAsync("11111111-1111-4111-8111-111111111111", Guid.NewGuid().ToString()),
+        ["getBoardingPasses"] = c => c.BoardingPassesAsync("11111111-1111-4111-8111-111111111111"),
     };
 
     /// <summary>operationId → ¿exige bearerAuth? Leído del YAML (sin dependencias): `operationId:` y, dentro de la misma operación, `security: [{ bearerAuth`.</summary>
@@ -68,8 +80,8 @@ public class SecurityMatrixTests
     public void TheContractSecurityIsReadCorrectly()
     {
         var security = ContractSecurity();
-        Assert.True(security.Count >= 12, "no se leyeron todas las operaciones del contrato");
-        foreach (var protectedOp in new[] { "getMe", "validatePassengers", "createHold", "getHold", "releaseHold", "createBooking" }) Assert.True(security[protectedOp], protectedOp);
+        Assert.True(security.Count >= 24, "no se leyeron todas las operaciones del contrato");
+        foreach (var protectedOp in new[] { "getMe", "validatePassengers", "createHold", "getHold", "releaseHold", "createBooking", "listBookings", "getHome", "getBookingDetail", "addBaggage", "changeSeats", "confirmDateChange", "cancelBooking", "checkIn", "getBoardingPasses" }) Assert.True(security[protectedOp], protectedOp);
         foreach (var publicOp in new[] { "health", "getConfig", "listAirports", "searchFlights", "getFlightStatus", "getSeatMaps" }) Assert.False(security[publicOp], publicOp);
     }
 
@@ -80,7 +92,7 @@ public class SecurityMatrixTests
         Assert.True(Calls.TryGetValue(operation, out var call), $"La operación «{operation}» del contrato no tiene método en el cliente (BffClient): añádelo y a esta tabla.");
         var requiresAuth = ContractSecurity()[operation];
         var f = new BffClientTests.Fixture((_, _) => T.Json(HttpStatusCode.OK, "{}"));
-        try { await call!(f.Client); } catch (Exception) { /* la respuesta «{}» no es válida para el DTO: aquí solo importa la petición que salió */ }
+        try { await call!((BffClient)f.Client); } catch (Exception) { /* la respuesta «{}» no es válida para el DTO: aquí solo importa la petición que salió */ }
         var (request, _) = Assert.Single(f.Bff.Calls);
         if (requiresAuth)
         {
@@ -106,7 +118,7 @@ public class SecurityMatrixTests
         var f = new BffClientTests.Fixture((_, _) => T.Json(HttpStatusCode.OK, "{}"));
         f.Store.Values.Remove(SessionManager.StoreKey);
         await f.Session.RestoreAsync();
-        var ex = await Assert.ThrowsAsync<BffException>(() => Calls[operation](f.Client));
+        var ex = await Assert.ThrowsAsync<BffException>(() => Calls[operation]((BffClient)f.Client));
         Assert.Equal("UNAUTHENTICATED", ex.Code);
         Assert.Empty(f.Bff.Calls);
     }

@@ -1492,6 +1492,1045 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
      }
     }
    },
+   "SignedAmount": {
+    "type": "string",
+    "pattern": "^-?[0-9]{1,12}(\\.[0-9]{1,4})?$",
+    "description": "Importe decimal que puede ser negativo (una diferencia de tarifa a favor del cliente)"
+   },
+   "Cursor": {
+    "type": "string",
+    "pattern": "^[A-Za-z0-9._~+/=:-]{1,1024}$",
+    "description": "Cursor opaco del Gateway: se devuelve sin tocar"
+   },
+   "BookingStatus": {
+    "type": "string",
+    "enum": [
+     "PENDING",
+     "PENDING_PAYMENT",
+     "TICKET_ISSUING",
+     "CONFIRMED",
+     "FAILED",
+     "CHANGE_PENDING",
+     "CANCELLATION_PENDING",
+     "CANCELLED"
+    ]
+   },
+   "BookingAction": {
+    "type": "string",
+    "enum": [
+     "CANCEL",
+     "CHECK_IN",
+     "CHANGE_SEATS",
+     "ADD_BAGGAGE",
+     "CHANGE_DATE",
+     "ISSUE_TICKETS"
+    ],
+    "description": "Acciones que el servidor ofrece hoy (salen de los enlaces de la reserva). La app solo ofrece estas."
+   },
+   "BookingListItem": {
+    "type": "object",
+    "required": [
+     "bookingId",
+     "pnr",
+     "status",
+     "grandTotal",
+     "availableActions"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "bookingId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "pnr": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{4,12}$"
+     },
+     "status": {
+      "$ref": "#/components/schemas/BookingStatus"
+     },
+     "origin": {
+      "$ref": "#/components/schemas/IataCode"
+     },
+     "destination": {
+      "$ref": "#/components/schemas/IataCode"
+     },
+     "departureDate": {
+      "$ref": "#/components/schemas/CalendarDate"
+     },
+     "grandTotal": {
+      "$ref": "#/components/schemas/Money"
+     },
+     "availableActions": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+       "$ref": "#/components/schemas/BookingAction"
+      }
+     }
+    }
+   },
+   "BookingListResponse": {
+    "type": "object",
+    "required": [
+     "items",
+     "nextCursor"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "items": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+       "$ref": "#/components/schemas/BookingListItem"
+      }
+     },
+     "nextCursor": {
+      "type": "string",
+      "nullable": true,
+      "pattern": "^[A-Za-z0-9._~+/=:-]{1,1024}$"
+     }
+    }
+   },
+   "BookingDetailItinerary": {
+    "type": "object",
+    "required": [
+     "itineraryId",
+     "segments"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "itineraryId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "cabinClass": {
+      "type": "string",
+      "enum": [
+       "ECONOMY",
+       "PREMIUM_ECONOMY",
+       "BUSINESS",
+       "FIRST"
+      ]
+     },
+     "fareBrand": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "segments": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+       "$ref": "#/components/schemas/BookingSegment"
+      }
+     }
+    }
+   },
+   "ExtraBaggage": {
+    "type": "object",
+    "required": [
+     "itineraryId",
+     "quantity"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "itineraryId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "quantity": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+     }
+    }
+   },
+   "BookingDetailPassenger": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "passengerType",
+     "firstName",
+     "lastName",
+     "documentNumberMasked",
+     "assignedSeats",
+     "extraBaggage"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "passengerType": {
+      "type": "string",
+      "enum": [
+       "ADULT",
+       "YOUTH",
+       "CHILD",
+       "INFANT"
+      ]
+     },
+     "firstName": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "lastName": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "documentNumberMasked": {
+      "type": "string",
+      "maxLength": 40
+     },
+     "assignedSeats": {
+      "type": "array",
+      "maxItems": 18,
+      "items": {
+       "$ref": "#/components/schemas/SeatAssignment"
+      }
+     },
+     "extraBaggage": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+       "$ref": "#/components/schemas/ExtraBaggage"
+      }
+     }
+    }
+   },
+   "BookingTicket": {
+    "type": "object",
+    "required": [
+     "ticketId",
+     "passengerId",
+     "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "ticketId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "eTicketNumber": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 40
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "PENDING",
+       "ISSUING",
+       "ISSUED",
+       "FAILED",
+       "VOIDED",
+       "REFUNDED"
+      ]
+     }
+    }
+   },
+   "BookingDetail": {
+    "type": "object",
+    "required": [
+     "bookingId",
+     "pnr",
+     "status",
+     "grandTotal",
+     "createdAt",
+     "itineraries",
+     "passengers",
+     "tickets",
+     "availableActions"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "bookingId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "pnr": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{4,12}$"
+     },
+     "status": {
+      "$ref": "#/components/schemas/BookingStatus"
+     },
+     "grandTotal": {
+      "$ref": "#/components/schemas/Money"
+     },
+     "createdAt": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "updatedAt": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "holdId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "itineraries": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+       "$ref": "#/components/schemas/BookingDetailItinerary"
+      }
+     },
+     "passengers": {
+      "type": "array",
+      "maxItems": 9,
+      "items": {
+       "$ref": "#/components/schemas/BookingDetailPassenger"
+      }
+     },
+     "tickets": {
+      "type": "array",
+      "maxItems": 18,
+      "items": {
+       "$ref": "#/components/schemas/BookingTicket"
+      }
+     },
+     "availableActions": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+       "$ref": "#/components/schemas/BookingAction"
+      }
+     }
+    }
+   },
+   "BoardingPass": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "segmentId",
+     "seat",
+     "barcode",
+     "barcodeType"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "seat": {
+      "type": "string",
+      "maxLength": 8
+     },
+     "boardingGroup": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 8
+     },
+     "boardingPosition": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 8
+     },
+     "gate": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 8
+     },
+     "barcode": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "description": "Es EXACTAMENTE lo que se codifica en el QR: la app no lo transforma"
+     },
+     "barcodeType": {
+      "type": "string",
+      "enum": [
+       "AZTEC",
+       "PDF417",
+       "QR"
+      ]
+     }
+    }
+   },
+   "BoardingPassesResponse": {
+    "type": "object",
+    "required": [
+     "passes"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passes": {
+      "type": "array",
+      "maxItems": 36,
+      "items": {
+       "$ref": "#/components/schemas/BoardingPass"
+      }
+     }
+    }
+   },
+   "SegmentFlightStatus": {
+    "type": "object",
+    "required": [
+     "segmentId"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "flightStatus": {
+      "$ref": "#/components/schemas/FlightStatus"
+     }
+    }
+   },
+   "BookingDetailResponse": {
+    "type": "object",
+    "required": [
+     "data",
+     "degraded"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "booking",
+       "passes",
+       "flights"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "booking": {
+        "$ref": "#/components/schemas/BookingDetail"
+       },
+       "passes": {
+        "type": "array",
+        "nullable": true,
+        "maxItems": 36,
+        "items": {
+         "$ref": "#/components/schemas/BoardingPass"
+        },
+        "description": "null = no se pudieron cargar (viene en degraded); [] = aún no hay pases"
+       },
+       "flights": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+         "$ref": "#/components/schemas/SegmentFlightStatus"
+        }
+       }
+      }
+     },
+     "degraded": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+       "$ref": "#/components/schemas/DegradedPart"
+      }
+     }
+    }
+   },
+   "NextTrip": {
+    "type": "object",
+    "required": [
+     "booking"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "booking": {
+      "$ref": "#/components/schemas/BookingListItem"
+     },
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "flightNumber": {
+      "$ref": "#/components/schemas/FlightNumber"
+     },
+     "departure": {
+      "$ref": "#/components/schemas/Endpoint"
+     },
+     "arrival": {
+      "$ref": "#/components/schemas/Endpoint"
+     },
+     "flightStatus": {
+      "$ref": "#/components/schemas/FlightStatus"
+     }
+    }
+   },
+   "HomeResponse": {
+    "type": "object",
+    "required": [
+     "data",
+     "degraded"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "bookings"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "nextTrip": {
+        "$ref": "#/components/schemas/NextTrip"
+       },
+       "bookings": {
+        "type": "array",
+        "maxItems": 20,
+        "items": {
+         "$ref": "#/components/schemas/BookingListItem"
+        }
+       }
+      }
+     },
+     "degraded": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+       "$ref": "#/components/schemas/DegradedPart"
+      }
+     }
+    }
+   },
+   "BaggageOption": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "itineraryId",
+     "price",
+     "maxAllowed",
+     "alreadyPurchased"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "itineraryId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "price": {
+      "$ref": "#/components/schemas/Money"
+     },
+     "maxAllowed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+     },
+     "alreadyPurchased": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+     }
+    }
+   },
+   "BaggageOptionsResponse": {
+    "type": "object",
+    "required": [
+     "options"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "options": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+       "$ref": "#/components/schemas/BaggageOption"
+      }
+     }
+    }
+   },
+   "AddBaggageRequest": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "itineraryId",
+     "quantity"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "itineraryId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "quantity": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+     }
+    }
+   },
+   "AddBaggageResponse": {
+    "type": "object",
+    "required": [
+     "outcome",
+     "passengerId",
+     "itineraryId"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "outcome": {
+      "type": "string",
+      "enum": [
+       "COMPLETED",
+       "PENDING"
+      ]
+     },
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "itineraryId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "totalBaggage": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+     }
+    }
+   },
+   "SeatChange": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "segmentId",
+     "seatNumber"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "seatNumber": {
+      "$ref": "#/components/schemas/SeatNumber"
+     }
+    }
+   },
+   "ChangeSeatsRequest": {
+    "type": "object",
+    "required": [
+     "seats"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "seats": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 18,
+      "items": {
+       "$ref": "#/components/schemas/SeatChange"
+      }
+     }
+    }
+   },
+   "ChangedSeat": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "segmentId",
+     "seatNumber",
+     "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "previousSeatNumber": {
+      "type": "string",
+      "nullable": true,
+      "pattern": "^[0-9]{1,3}[A-Z]$"
+     },
+     "seatNumber": {
+      "$ref": "#/components/schemas/SeatNumber"
+     },
+     "status": {
+      "$ref": "#/components/schemas/SeatStatus"
+     }
+    }
+   },
+   "ChangeSeatsResponse": {
+    "type": "object",
+    "required": [
+     "bookingId",
+     "seats"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "bookingId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "seats": {
+      "type": "array",
+      "maxItems": 18,
+      "items": {
+       "$ref": "#/components/schemas/ChangedSeat"
+      }
+     }
+    }
+   },
+   "DateChangeQuotesRequest": {
+    "type": "object",
+    "required": [
+     "changes"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "changes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+       "type": "object",
+       "required": [
+        "itineraryId",
+        "newDepartureDate"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "itineraryId": {
+         "$ref": "#/components/schemas/Identifier"
+        },
+        "newDepartureDate": {
+         "$ref": "#/components/schemas/CalendarDate"
+        }
+       }
+      }
+     }
+    }
+   },
+   "PriceDifference": {
+    "type": "object",
+    "required": [
+     "fareDifference",
+     "taxDifference",
+     "changeFee",
+     "totalToPay"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "fareDifference": {
+      "$ref": "#/components/schemas/SignedAmount"
+     },
+     "taxDifference": {
+      "$ref": "#/components/schemas/SignedAmount"
+     },
+     "changeFee": {
+      "$ref": "#/components/schemas/SignedAmount"
+     },
+     "totalToPay": {
+      "$ref": "#/components/schemas/SignedAmount"
+     }
+    }
+   },
+   "DateChangeOffer": {
+    "type": "object",
+    "required": [
+     "changeOfferId",
+     "expiresAt",
+     "segments",
+     "priceDifference"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "changeOfferId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "expiresAt": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "segments": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+       "$ref": "#/components/schemas/BookingSegment"
+      }
+     },
+     "priceDifference": {
+      "$ref": "#/components/schemas/PriceDifference"
+     }
+    }
+   },
+   "DateChangeQuotesResponse": {
+    "type": "object",
+    "required": [
+     "offers"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "offers": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+       "$ref": "#/components/schemas/DateChangeOffer"
+      }
+     }
+    }
+   },
+   "ConfirmDateChangeRequest": {
+    "type": "object",
+    "required": [
+     "changeOfferId",
+     "withPayment"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "changeOfferId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "withPayment": {
+      "type": "boolean",
+      "description": "true si la cotización que el servidor dio traía un total a pagar mayor que cero (no es un importe: el servidor valida el monto y la referencia del pago simulada la arma el BFF)"
+     }
+    }
+   },
+   "CancellationQuote": {
+    "type": "object",
+    "required": [
+     "quoteId",
+     "isRefundable",
+     "refundAmount",
+     "penaltyAmount",
+     "currency",
+     "expiresAt"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "quoteId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "isRefundable": {
+      "type": "boolean"
+     },
+     "refundAmount": {
+      "$ref": "#/components/schemas/Amount"
+     },
+     "penaltyAmount": {
+      "$ref": "#/components/schemas/Amount"
+     },
+     "currency": {
+      "$ref": "#/components/schemas/CurrencyCode"
+     },
+     "expiresAt": {
+      "$ref": "#/components/schemas/Timestamp"
+     }
+    }
+   },
+   "CancelBookingRequest": {
+    "type": "object",
+    "required": [
+     "quoteId",
+     "reasonCode"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "quoteId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "reasonCode": {
+      "type": "string",
+      "enum": [
+       "CUSTOMER_REQUEST",
+       "OTHER"
+      ]
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 200
+     }
+    }
+   },
+   "CancelRefund": {
+    "type": "object",
+    "required": [
+     "amount",
+     "penaltyAmount",
+     "currency",
+     "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "amount": {
+      "$ref": "#/components/schemas/Amount"
+     },
+     "penaltyAmount": {
+      "$ref": "#/components/schemas/Amount"
+     },
+     "currency": {
+      "$ref": "#/components/schemas/CurrencyCode"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "CALCULATED",
+       "SETTLED",
+       "NOT_REFUNDABLE"
+      ]
+     }
+    }
+   },
+   "CancelBookingResponse": {
+    "type": "object",
+    "required": [
+     "bookingId",
+     "pnr",
+     "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "bookingId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "pnr": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{4,12}$"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "CANCELLED",
+       "CANCELLATION_PENDING"
+      ]
+     },
+     "cancelledAt": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "refund": {
+      "$ref": "#/components/schemas/CancelRefund"
+     }
+    }
+   },
+   "CheckInSegment": {
+    "type": "object",
+    "required": [
+     "segmentId",
+     "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "seat": {
+      "type": "string",
+      "nullable": true,
+      "maxLength": 8
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "CHECKED_IN",
+       "NOT_CHECKED_IN",
+       "FAILED"
+      ]
+     }
+    }
+   },
+   "CheckInPassenger": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "status",
+     "segments"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "CHECKED_IN",
+       "NOT_CHECKED_IN",
+       "FAILED"
+      ]
+     },
+     "segments": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "$ref": "#/components/schemas/CheckInSegment"
+      }
+     }
+    }
+   },
+   "CheckInResult": {
+    "type": "object",
+    "required": [
+     "bookingId",
+     "status",
+     "passengers"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "bookingId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "NOT_ELIGIBLE",
+       "AVAILABLE",
+       "IN_PROGRESS",
+       "COMPLETED",
+       "FAILED"
+      ]
+     },
+     "passengers": {
+      "type": "array",
+      "maxItems": 9,
+      "items": {
+       "$ref": "#/components/schemas/CheckInPassenger"
+      }
+     }
+    }
+   },
+   "CheckInResponse": {
+    "type": "object",
+    "required": [
+     "data",
+     "degraded"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "checkIn",
+       "passes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "checkIn": {
+        "$ref": "#/components/schemas/CheckInResult"
+       },
+       "passes": {
+        "type": "array",
+        "nullable": true,
+        "maxItems": 36,
+        "items": {
+         "$ref": "#/components/schemas/BoardingPass"
+        },
+        "description": "null = el check-in se hizo pero los pases no cargaron (no se repite el check-in)"
+       }
+      }
+     },
+     "degraded": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+       "$ref": "#/components/schemas/DegradedPart"
+      }
+     }
+    }
+   },
    "ErrorEnvelope": {
     "type": "object",
     "required": [
@@ -1700,6 +2739,22 @@ export const CONTRACT_RESPONSES: Record<string, Record<string, string>> = {
   "503": "ErrorEnvelope",
   "504": "ErrorEnvelope"
  },
+ "GET /mobile/v1/bookings": {
+  "200": "BookingListResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
  "POST /mobile/v1/bookings": {
   "200": "BookingResponse",
   "400": "ErrorEnvelope",
@@ -1710,6 +2765,188 @@ export const CONTRACT_RESPONSES: Record<string, Record<string, string>> = {
   "410": "ErrorEnvelope",
   "413": "ErrorEnvelope",
   "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "GET /mobile/v1/home": {
+  "200": "HomeResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "GET /mobile/v1/bookings/:bookingId": {
+  "200": "BookingDetailResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "GET /mobile/v1/bookings/:bookingId/baggage-options": {
+  "200": "BaggageOptionsResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "POST /mobile/v1/bookings/:bookingId/baggage": {
+  "200": "AddBaggageResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "PUT /mobile/v1/bookings/:bookingId/seats": {
+  "200": "ChangeSeatsResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "POST /mobile/v1/bookings/:bookingId/date-change/quotes": {
+  "200": "DateChangeQuotesResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "POST /mobile/v1/bookings/:bookingId/date-change": {
+  "200": "BookingResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "GET /mobile/v1/bookings/:bookingId/cancellation-quote": {
+  "200": "CancellationQuote",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "POST /mobile/v1/bookings/:bookingId/cancel": {
+  "200": "CancelBookingResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "POST /mobile/v1/bookings/:bookingId/check-in": {
+  "200": "CheckInResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "GET /mobile/v1/bookings/:bookingId/boarding-passes": {
+  "200": "BoardingPassesResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
   "422": "ErrorEnvelope",
   "429": "ErrorEnvelope",
   "500": "ErrorEnvelope",

@@ -1,6 +1,6 @@
 /** Puertos del BFF (hexagonal): lo que la aplicación necesita del mundo exterior. Los adaptadores viven en `infrastructure/`. */
 export interface GatewayRequest {
-  method: 'GET' | 'POST' | 'DELETE';
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
   query?: Record<string, string | undefined>;
   headers: Record<string, string>;

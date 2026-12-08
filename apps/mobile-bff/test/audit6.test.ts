@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request from 'supertest';
 import { GatewayClient } from '../src/application/gateway-client';
+import { BookingsService } from '../src/application/bookings-service';
 import { MobileService } from '../src/application/mobile-service';
 import { createApp, guardOutput } from '../src/infrastructure/app';
 import { contractValidator } from '../src/infrastructure/contract-validator';
@@ -45,7 +46,7 @@ async function run(call: (http: ReturnType<typeof request>) => request.Test, gat
   const real = new HttpGateway('http://127.0.0.1:1', ((url: URL | string, init?: RequestInit) => fetch(String(url).replace('127.0.0.1:1', `127.0.0.1:${target}`), init)) as typeof fetch, 1_000_000);
   const client = new GatewayClient(real, { timeoutMs: 2000, coldTimeoutMs: 2000, coldAfterMs: config.gatewayColdAfterMs }, clock, telemetry);
   const service = new MobileService(client, { minAppVersion: config.minAppVersion, envName: config.envName, checkIn: { openHours: 48, closeMinutes: 60 }, testPaymentScenarios: false }, clock, config.healthDeepTimeoutMs);
-  const app = await createApp({ config, service, gateway: client, verifier, logger, limiter: new RateLimiter(() => clock.now()), telemetry, clock }); await app.init();
+  const app = await createApp({ config, service, bookings: new BookingsService(client, clock), gateway: client, verifier, logger, limiter: new RateLimiter(() => clock.now()), telemetry, clock }); await app.init();
   try { const res = await call(request(app.getHttpServer())); return { status: res.status, body: res.body as Record<string, unknown>, header: res.header as Record<string, string>, log: logger.entries[0] }; } finally { await app.close(); }
 }
 // Con el Gateway "tibio" (la instancia nueva ya cuenta como fría: los 502 de cuerpo son 502 en ambos modos), basta una petición.
