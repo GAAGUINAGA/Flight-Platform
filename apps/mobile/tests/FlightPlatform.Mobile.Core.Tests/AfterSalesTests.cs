@@ -32,11 +32,15 @@ public class AfterSalesTests
         public Task<BaggageOptionsResponse> BaggageOptionsAsync(string bookingId, CancellationToken ct = default) { Calls.Add(("options", null, null)); return Run(OnOptions); }
         public Task<BookingDetailResponse> BookingDetailAsync(string bookingId, CancellationToken ct = default) { Calls.Add(("detail", null, null)); return Run(OnDetail); }
         public Task<BoardingPassesResponse> BoardingPassesAsync(string bookingId, CancellationToken ct = default) { Calls.Add(("passes", null, null)); return Run(OnPasses); }
-        public Task<HomeResponse> HomeAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Func<HomeResponse> OnHome { get; set; } = () => throw new NotSupportedException();
+        public Task<HomeResponse> HomeAsync(CancellationToken ct = default) { Calls.Add(("home", null, null)); return Run(OnHome); }
         public Func<BookingListResponse> OnList { get; set; } = () => throw new NotSupportedException();
-        public Task<BookingListResponse> ListBookingsAsync(string scope, string? pnr = null, string? cursor = null, int? limit = null, CancellationToken ct = default) { Calls.Add(("list", null, null)); return Run(OnList); }
-        public Task<DateChangeQuotesResponse> QuoteDateChangeAsync(string bookingId, DateChangeQuotesRequest request, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<CancellationQuote> CancellationQuoteAsync(string bookingId, CancellationToken ct = default) => throw new NotSupportedException();
+        public List<(string Scope, string? Pnr, string? Cursor, int? Limit)> Lists { get; } = [];
+        public Task<BookingListResponse> ListBookingsAsync(string scope, string? pnr = null, string? cursor = null, int? limit = null, CancellationToken ct = default) { Calls.Add(("list", null, null)); Lists.Add((scope, pnr, cursor, limit)); return Run(OnList); }
+        public Func<DateChangeQuotesResponse> OnQuoteDate { get; set; } = () => throw new NotSupportedException();
+        public Task<DateChangeQuotesResponse> QuoteDateChangeAsync(string bookingId, DateChangeQuotesRequest request, CancellationToken ct = default) { Calls.Add(("quotedate", null, null)); return Run(OnQuoteDate); }
+        public Func<CancellationQuote> OnCancelQuote { get; set; } = () => throw new NotSupportedException();
+        public Task<CancellationQuote> CancellationQuoteAsync(string bookingId, CancellationToken ct = default) { Calls.Add(("cancelquote", null, null)); return Run(OnCancelQuote); }
     }
 
     internal static BoardingPass Pass() => new("p1", "s1", "12A", "M1PEREZ/ANA            EXK7P2Q UIOGYEGA 0101", "QR", "B", "14", "A4");
