@@ -32,6 +32,28 @@ M3 añade al BFF móvil E07, E12–E22 y a la app Inicio, Mis viajes, Detalle, G
 15. **Prueba basada en modelo propia** (`AfterSalesModelTests`) con la misma técnica que `PurchaseModelTests` (servidor ficticio con estado, secuencias aleatorias, `InstantTime` que invoca el temporizador en
     línea para que sea determinista) en vez de ampliar el `World` de M2: las acciones de postventa son por reserva y destino, no una compra única. El modelo demostró necesarias `BlockOtherWhileUnconfirmed` y `EpochGuard`.
 
+## Corrección tras la auditoría MOVIL #17 (RECHAZADO, 11 hallazgos)
+16. **Un SOLO motor de escrituras en Core** (decisión del humano, 2026-12-08): `Writes/WriteEngine` lo usan la compra (E11) y todas las escrituras de postventa y check-in (E15, E16, E18, E20, E21). Reúne el envío con la
+    espera «despertando», la comprobación de «¿sigue siendo válido enviar?» ANTES de cada intento y la espera tras un 409 con Retry-After que CONSULTA el estado entre esperas. Invariantes (cada una con prueba y mutación):
+    1. **Como máximo una escritura sin resolver POR RESERVA** (y una compra sin resolver por cuenta): mientras exista, no se envía ninguna otra sobre esa reserva, de ninguna acción (H1; regla `BlockOtherWhileUnconfirmed`).
+    2. **Ante un 409 con Retry-After o una respuesta perdida, se espera y se CONSULTA** (E13, E14 o E22) antes de cualquier reenvío; solo se reenvía con la misma clave si la consulta confirma que NO se aplicó; si se aplicó, se cierra
+       sin enviar nada (H2; regla `QueryBeforeResend`). Sustituye al reenvío directo con la misma clave que hacía postventa.
+    3. **Una cotización se valida antes de CADA envío** (también el primer intento tras un 503 «despertando» y el reintento de una intención ya guardada): vencida, no se envía, se cierra la intención y se pide cotizar de nuevo
+       (H3; regla `ValidateQuoteBeforeSend`). Nunca se reenvía una cotización vencida.
+    4. Época de sesión, persistencia sin datos personales y clave única por intención, como en M2.
+    El modelo `AfterSalesModelTests` cubre el motor con varias acciones sobre la misma reserva, 409 con y sin Retry-After, respuestas perdidas, un 503 prolongado con cotizaciones que vencen, cambio de cuenta y reinicio; cuatro
+    mutaciones (una regla desactivada cada vez) encuentran su ruptura.
+17. **Pases sin conexión** (H6–H8): la lectura del almacén cifrado y toda continuación asíncrona del pase comprueban la época antes de publicar; el servidor que devuelve la reserva sin pases, o cancelada, BORRA el pase guardado
+    en ese momento (H7); «Pase guardado en este teléfono» en Inicio, Mis viajes y Detalle lee solo el almacén (el índice guarda el código de la reserva dentro del almacén cifrado) y respeta la época (H6).
+18. **BFF (H10):** E13, E21 y E22 exigen `bookingId` en la respuesta de pases y que coincida con la reserva pedida; si falta o no coincide, 502 `identity:bookingId` (no se degrada en silencio).
+19. **Compra recuperada (H9):** `ResolveResult.ConfirmedRoute` / `BeginResult.ConfirmedRoute` abren el detalle de la reserva encontrada (E13); la confirmación solo con el resultado en memoria.
+
+## Riesgos aceptados por el humano → M4 (auditoría MOVIL #17)
+- **H4:** un 429 de una parte opcional descarta el agregado completo (E07/E13/E21): hoy el 429 se propaga.
+- **H5:** el check-in se oculta con la ida emitida y la vuelta ya dentro de la ventana (`CanCheckIn` exige que no haya pases).
+- **H11:** el aumento y la restauración del brillo en la pantalla del pase, y compartir o guardar una copia.
+Se suman a lo que ya estaba en M4: H4 de MOVIL #11 (la protección general de los comandos) y el consumo de la descompresión.
+
 ## Riesgos de M2 que M3 resuelve (cada uno con su prueba)
 - **H1 de MOVIL #13:** tras un E09 que confirma `EXPIRED` no se envía más E11 (ni el reintento de calentamiento).
 - **H2 de MOVIL #13:** «Verificar» con el original aún en curso no dice «no se realizó» ni habilita pagar: dice que sigue procesándose (`BuyKind.StillProcessing`).
