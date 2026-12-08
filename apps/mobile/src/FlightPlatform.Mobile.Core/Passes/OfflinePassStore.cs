@@ -19,7 +19,10 @@ public sealed class OfflinePassStore(ISecureStore store, TimeProvider time)
     private static string Key(string owner, string bookingId) => $"gabatair.passes.{owner}.{bookingId}";
 
     private sealed record Entry(string Owner, string BookingId);
-    private sealed record Saved(IReadOnlyList<BoardingPass> Passes, DateTimeOffset Departure, DateTimeOffset Arrival, DateTimeOffset SavedAt);
+    private sealed record Saved(IReadOnlyList<BoardingPass> Passes, DateTimeOffset Departure, DateTimeOffset Arrival, DateTimeOffset SavedAt, string? Pnr = null);
+
+    /// <summary>Un pase guardado, para listarlo sin conexión (Inicio, Mis viajes, Detalle).</summary>
+    public sealed record SavedRef(string BookingId, string? Pnr, DateTimeOffset Departure);
     private static readonly JsonSerializerOptions Json = BffClient.Json;
 
     private async Task<List<Entry>> ReadIndexAsync()
@@ -31,11 +34,11 @@ public sealed class OfflinePassStore(ISecureStore store, TimeProvider time)
     private Task WriteIndexAsync(List<Entry> index) => store.SetAsync(IndexKey, JsonSerializer.Serialize(index, Json));
 
     /// <summary>Guarda los pases si la salida es futura y la llegada no pasó más de una hora. Devuelve si se guardaron.</summary>
-    public async Task<bool> SaveAsync(string sub, string bookingId, IReadOnlyList<BoardingPass> passes, DateTimeOffset departure, DateTimeOffset arrival)
+    public async Task<bool> SaveAsync(string sub, string bookingId, IReadOnlyList<BoardingPass> passes, DateTimeOffset departure, DateTimeOffset arrival, string? pnr = null)
     {
         if (string.IsNullOrEmpty(sub) || passes.Count == 0 || departure <= time.GetUtcNow()) { await DeleteAsync(sub, bookingId).ConfigureAwait(false); return false; }
         var owner = Owner(sub);
-        await store.SetAsync(Key(owner, bookingId), JsonSerializer.Serialize(new Saved(passes, departure, arrival, time.GetUtcNow()), Json)).ConfigureAwait(false);
+        await store.SetAsync(Key(owner, bookingId), JsonSerializer.Serialize(new Saved(passes, departure, arrival, time.GetUtcNow(), pnr), Json)).ConfigureAwait(false);
         var index = await ReadIndexAsync().ConfigureAwait(false);
         if (!index.Any(e => e.Owner == owner && e.BookingId == bookingId)) { index.Add(new Entry(owner, bookingId)); await WriteIndexAsync(index).ConfigureAwait(false); }
         return true;
@@ -56,11 +59,27 @@ public sealed class OfflinePassStore(ISecureStore store, TimeProvider time)
     private bool Expired(Saved saved) => time.GetUtcNow() >= saved.Arrival + KeepAfterArrival;
 
     /// <summary>El servidor manda sobre lo guardado: sin pases o con una reserva ya no vigente, se borra; con otros pases, se reemplazan; null (no se pudo consultar) no toca nada.</summary>
-    public async Task ReconcileAsync(string sub, string bookingId, IReadOnlyList<BoardingPass>? serverPasses, DateTimeOffset departure, DateTimeOffset arrival, bool bookingActive = true)
+    public async Task ReconcileAsync(string sub, string bookingId, IReadOnlyList<BoardingPass>? serverPasses, DateTimeOffset departure, DateTimeOffset arrival, bool bookingActive = true, string? pnr = null)
     {
         if (serverPasses is null) return;
         if (!bookingActive || serverPasses.Count == 0) { await DeleteAsync(sub, bookingId).ConfigureAwait(false); return; }
-        await SaveAsync(sub, bookingId, serverPasses, departure, arrival).ConfigureAwait(false);
+        await SaveAsync(sub, bookingId, serverPasses, departure, arrival, pnr).ConfigureAwait(false);
+    }
+
+    /// <summary>Los pases guardados de ESTA cuenta (de otra cuenta, nunca), vigentes, por salida. Sin red: solo lee el almacén cifrado. Con <paramref name="bookingId"/>, solo esa reserva.</summary>
+    public async Task<IReadOnlyList<SavedRef>> ListAsync(string sub, string? bookingId = null)
+    {
+        if (string.IsNullOrEmpty(sub)) return [];
+        var owner = Owner(sub); var result = new List<SavedRef>();
+        foreach (var entry in (await ReadIndexAsync().ConfigureAwait(false)).Where(e => e.Owner == owner && (bookingId is null || e.BookingId == bookingId)).ToList())
+        {
+            var raw = await store.GetAsync(Key(owner, entry.BookingId)).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(raw)) continue;
+            Saved? saved; try { saved = JsonSerializer.Deserialize<Saved>(raw, Json); } catch (JsonException) { saved = null; }
+            if (saved is null || Expired(saved)) { await DeleteAsync(sub, entry.BookingId).ConfigureAwait(false); continue; }
+            result.Add(new SavedRef(entry.BookingId, saved.Pnr, saved.Departure));
+        }
+        return result.OrderBy(r => r.Departure).ToList();
     }
 
     public async Task DeleteAsync(string sub, string bookingId)

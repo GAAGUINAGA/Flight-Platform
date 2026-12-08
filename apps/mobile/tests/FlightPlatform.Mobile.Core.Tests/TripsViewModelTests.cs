@@ -23,7 +23,7 @@ public class TripsViewModelTests
             Reads = new SessionReads(new ReadRunner(Time, tracker, jitter: () => 0.5), User); Offline = new OfflinePassStore(Store, Time);
             Intents = new PurchaseIntents(Store, () => Guid.NewGuid().ToString()); Service = new AfterSalesService(Api, Intents, Time, User);
         }
-        public HomeViewModel Home() => new(Api, Reads, Nav);
+        public HomeViewModel Home() => new(Api, Reads, Nav, Offline);
         public TripsViewModel Trips() => new(Api, Reads, Nav, Offline);
         public TripDetailViewModel Detail() => new(Api, Reads, Nav, Offline);
         public ManageViewModel Manage() => new(Api, Service, Reads, Nav, Time);
@@ -347,5 +347,92 @@ public class TripsViewModelTests
         foreach (var vm in new Loadable[] { home, trips, detail }) vm.Reset();
         Assert.Empty(home.Bookings); Assert.Null(home.NextTrip); Assert.Empty(trips.Items); Assert.False(trips.HasMore);
         Assert.Equal("", detail.Pnr); Assert.Empty(detail.Passengers); Assert.Empty(detail.Passes); Assert.False(detail.CanCancel); Assert.False(detail.CanCheckIn);
+    }
+
+    // =============================== Auditoría MOVIL #17 ===============================
+    private sealed class SlowStore(MemoryStore inner) : ISecureStore
+    {
+        public TaskCompletionSource? Gate { get; set; }
+        public async Task<string?> GetAsync(string key) { var g = Gate; if (g is not null && key.StartsWith("gabatair.passes.", StringComparison.Ordinal) && key != OfflinePassStore.IndexKey) await g.Task; return await inner.GetAsync(key); }
+        public Task SetAsync(string key, string value) => inner.SetAsync(key, value);
+        public void Remove(string key) => inner.Remove(key);
+    }
+    private static async Task RunAsync(Task task, Fixture f) => await T.Drive(task.ContinueWith(_ => 0), f.Time, TimeSpan.FromSeconds(10), 400);
+
+    [Fact]
+    public async Task H8_ASlowSecureStorageReadStartedByAccountANeverPublishesItsPassAfterTheSwitchToB()
+    {
+        var f = new Fixture(); var slow = new SlowStore(f.Store); var offline = new OfflinePassStore(slow, f.Time);
+        await offline.SaveAsync("user-1", B1, [AfterSalesTests.Pass()], T.Now.AddDays(1), T.Now.AddDays(1).AddHours(1));
+        f.Api.OnDetail = () => throw PurchaseTests.Net();
+        var vm = new CheckInViewModel(f.Api, f.Service, f.Reads, f.Nav, offline);
+        slow.Gate = new TaskCompletionSource();
+        var load = vm.LoadAsync(B1); var run = RunAsync(load, f);
+        for (var i = 0; i < 50 && !load.IsCompleted; i++) await Task.Delay(5); // la lectura está esperando el almacén
+        f.User.SignIn("user-2"); vm.Reset();
+        slow.Gate.SetResult(); await run;
+        Assert.False(vm.HasPasses); Assert.Empty(vm.Passes); Assert.False(vm.OfflineMode);
+    }
+
+    [Fact]
+    public async Task H8_TheSavedPassAccessAlsoDiscardsAReadThatFinishesInAnotherSession()
+    {
+        var f = new Fixture(); var slow = new SlowStore(f.Store); var offline = new OfflinePassStore(slow, f.Time);
+        await offline.SaveAsync("user-1", B1, [AfterSalesTests.Pass()], T.Now.AddDays(1), T.Now.AddDays(1).AddHours(1), "XK7P2Q");
+        var saved = new SavedPassesViewModel(offline, f.Reads, f.Nav);
+        slow.Gate = new TaskCompletionSource(); var refresh = saved.RefreshAsync();
+        f.User.SignIn("user-2"); slow.Gate.SetResult(); await refresh;
+        Assert.Empty(saved.Items); Assert.False(saved.HasItems);
+    }
+
+    [Theory]
+    [InlineData("CANCELLED", true)]
+    [InlineData("CONFIRMED", true)]
+    public async Task H7_WhenTheServerReturnsTheBookingWithoutPassesTheSavedPassIsDeletedAtOnceAndNeverReturnsOffline(string status, bool emptyList)
+    {
+        var f = new Fixture(); var pass = AfterSalesTests.Pass();
+        await f.Offline.SaveAsync("user-1", B1, [pass], T.Now.AddDays(1), T.Now.AddDays(1).AddHours(1), "XK7P2Q");
+        f.Api.OnDetail = () => DetailOf([], emptyList ? [] : null, status, at: T.Now.AddDays(3).ToString("O"));
+        var vm = f.CheckIn(); await vm.LoadAsync(B1);
+        Assert.False(vm.HasPasses); Assert.Null(await f.Offline.LoadAsync("user-1", B1)); // se borró en ese momento
+        f.Api.OnDetail = () => throw PurchaseTests.Net();
+        var again = f.CheckIn(); await RunAsync(again.LoadAsync(B1), f);
+        Assert.False(again.HasPasses); Assert.False(again.OfflineMode); Assert.Empty(again.Passes);
+    }
+
+    [Fact]
+    public async Task H7_APassEndpointReturningNoPassesAlsoDeletesTheSavedCopy()
+    {
+        var f = new Fixture(); await f.Offline.SaveAsync("user-1", B1, [AfterSalesTests.Pass()], T.Now.AddDays(1), T.Now.AddDays(1).AddHours(1));
+        f.Api.OnDetail = () => DetailOf([BookingActions.CheckIn], null, at: T.Now.AddDays(3).ToString("O")); // pases sin cargar: se muestran los guardados
+        var vm = f.CheckIn(); await vm.LoadAsync(B1); Assert.True(vm.HasPasses);
+        f.Api.OnPasses = () => new BoardingPassesResponse([]); await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)vm.LoadPassesCommand).ExecuteAsync(null);
+        Assert.False(vm.HasPasses); Assert.Null(await f.Offline.LoadAsync("user-1", B1));
+    }
+
+    [Fact]
+    public async Task H6_WithoutNetworkHomeTripsAndDetailLeadToTheSavedPassAndOnlyForTheSameAccount()
+    {
+        var f = new Fixture(); await f.Offline.SaveAsync("user-1", B1, [AfterSalesTests.Pass()], T.Now.AddDays(1), T.Now.AddDays(1).AddHours(1), "XK7P2Q");
+        f.Api.OnHome = () => throw PurchaseTests.Net(); f.Api.OnList = () => throw PurchaseTests.Net(); f.Api.OnDetail = () => throw PurchaseTests.Net();
+        var home = f.Home(); var trips = f.Trips(); var detail = f.Detail();
+        await RunAsync(home.LoadAsync(), f); await RunAsync(trips.LoadAsync(), f); await RunAsync(detail.LoadAsync(B1), f);
+        foreach (var saved in new[] { home.Saved, trips.Saved, detail.Saved })
+        {
+            Assert.True(saved.HasItems); Assert.Equal("Reserva XK7P2Q", saved.Items[0].Title);
+            await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand<string>)saved.OpenCommand).ExecuteAsync(B1);
+        }
+        Assert.Equal(3, f.Nav.Routes.Count(r => r == TripRoutes.CheckIn(B1)));
+        f.User.SignIn("user-2"); home.Reset();
+        await RunAsync(home.LoadAsync(), f); Assert.False(home.Saved.HasItems); // otra cuenta: nada
+    }
+
+    [Fact]
+    public void H9_ARecoveredPurchaseOpensTheFoundBookingDetailNotAnEmptyConfirmation()
+    {
+        Assert.Equal(TripRoutes.Detail(B1), new ResolveResult(ResolveKind.ConfirmedWithDetail, "ok", B1).ConfirmedRoute);
+        Assert.Equal(TripRoutes.Detail(B1), new BeginResult(BeginKind.PreviousConfirmed, "ok", B1).ConfirmedRoute);
+        Assert.Equal(Routes.Confirmation, new ResolveResult(ResolveKind.ConfirmedWithDetail).ConfirmedRoute); // con el resultado en memoria
+        Assert.Null(new ResolveResult(ResolveKind.ConfirmedWithoutDetail, "ok").ConfirmedRoute); Assert.Null(new ResolveResult(ResolveKind.Cleared).ConfirmedRoute);
     }
 }

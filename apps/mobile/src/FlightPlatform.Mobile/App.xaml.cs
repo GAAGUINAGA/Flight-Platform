@@ -77,7 +77,7 @@ public partial class App : Application
 		try
 		{
 			var result = await purchaseService.ResolvePendingAsync();
-			if (result.Kind == ResolveKind.ConfirmedWithDetail) await MainThread.InvokeOnMainThreadAsync(async () => await Shell.Current.GoToAsync(Routes.Confirmation));
+			if (result.ConfirmedRoute is { } route) await MainThread.InvokeOnMainThreadAsync(async () => await Shell.Current.GoToAsync(route));
 			else if (result.Kind == ResolveKind.ConfirmedWithoutDetail && result.Message is { } message)
 				await MainThread.InvokeOnMainThreadAsync(async () => { if (Windows.FirstOrDefault()?.Page is { } page) await page.DisplayAlertAsync("Tu compra", message, "Entendido"); });
 		}

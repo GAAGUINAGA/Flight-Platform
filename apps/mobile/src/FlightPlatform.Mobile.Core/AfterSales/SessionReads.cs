@@ -12,6 +12,8 @@ public sealed class SessionReads(ReadRunner runner, ICurrentUser? user = null)
 {
     public ReadRunner Runner => runner;
     public string? Sub => user?.Sub;
+    /// <summary>La época de la sesión: toda continuación asíncrona que publique algo del usuario la captura al empezar y la compara antes de publicar.</summary>
+    public int Epoch => user?.Epoch ?? 0;
     public bool SignedIn => user is null || user.Sub is not null;
 
     public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, IProgress<LoadStage>? progress = null, CancellationToken ct = default)

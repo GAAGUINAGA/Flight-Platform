@@ -91,7 +91,7 @@ export class BookingsService {
   /** Una parte opcional de un agregador: falla sin tumbar la respuesta, salvo el token o el límite de ritmo. */
   private async optional<T>(parts: Json[], part: string, run: () => Promise<T>): Promise<T | undefined> {
     try { return await run(); } catch (error) {
-      if (!(error instanceof PublicError) || PROPAGATED.has(error.httpStatus)) throw error;
+      if (!(error instanceof PublicError) || PROPAGATED.has(error.httpStatus) || error.violation?.startsWith('identity:')) throw error; // una identidad que no coincide NUNCA se degrada
       parts.push({ part, code: error.code, retryable: error.retryable }); return undefined;
     }
   }
@@ -140,7 +140,7 @@ export class BookingsService {
       throw error;
     });
     if (response === undefined) return [];
-    const body = asJson(response.body); if (typeof body.bookingId === 'string' && body.bookingId.toLowerCase() !== id.toLowerCase()) throw badGateway('identity:bookingId');
+    const body = asJson(response.body); if (typeof body.bookingId !== 'string' || body.bookingId.toLowerCase() !== id.toLowerCase()) throw badGateway('identity:bookingId'); // v2 exige bookingId: si falta o no coincide, no se entregan los códigos
     return passesOf(response.body);
   }
 
@@ -165,7 +165,7 @@ export class BookingsService {
   async passes(ctx: RequestContext, bookingId: string): Promise<Json> {
     const id = check(bookingIdParam, bookingId);
     const response = await this.gateway.read(ctx, { method: 'GET', path: this.path(id, '/boarding-passes'), auth: true, accept: [200], validate: validPasses });
-    const body = asJson(response.body); if (typeof body.bookingId === 'string' && body.bookingId.toLowerCase() !== id.toLowerCase()) throw badGateway('identity:bookingId');
+    const body = asJson(response.body); if (typeof body.bookingId !== 'string' || body.bookingId.toLowerCase() !== id.toLowerCase()) throw badGateway('identity:bookingId'); // v2 exige bookingId: si falta o no coincide, no se entregan los códigos
     return { passes: passesOf(response.body) };
   }
 

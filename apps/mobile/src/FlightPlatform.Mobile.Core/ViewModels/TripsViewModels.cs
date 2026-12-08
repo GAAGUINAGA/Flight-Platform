@@ -21,8 +21,10 @@ public sealed record TripRow(string BookingId, string Pnr, string Route, string 
 public sealed record TripCard(TripRow Row, string Flight, string Departure, string Arrival, string? FlightStatus) { public bool HasFlightStatus => FlightStatus is not null; }
 
 /// <summary>Inicio (E07): el próximo viaje y las reservas activas. Si una parte opcional falla (p. ej. el estado del vuelo) se muestra el resto con un aviso.</summary>
-public sealed partial class HomeViewModel(IAfterSalesClient api, SessionReads reads, INavigator nav) : Loadable(reads)
+public sealed partial class HomeViewModel(IAfterSalesClient api, SessionReads reads, INavigator nav, OfflinePassStore? offline = null) : Loadable(reads)
 {
+    /// <summary>Sin conexión: los pases guardados en este teléfono (D13).</summary>
+    public SavedPassesViewModel Saved { get; } = new(offline, reads, nav);
     public ObservableCollection<TripRow> Bookings { get; } = [];
     [ObservableProperty] private TripCard? nextTrip;
     public bool HasNextTrip => NextTrip is not null;
@@ -31,14 +33,14 @@ public sealed partial class HomeViewModel(IAfterSalesClient api, SessionReads re
     private bool loaded;
     partial void OnNextTripChanged(TripCard? value) { OnPropertyChanged(nameof(HasNextTrip)); OnPropertyChanged(nameof(IsEmpty)); }
 
-    public override void Reset() { Bookings.Clear(); OnPropertyChanged(nameof(HasBookings)); NextTrip = null; Notice = null; ErrorMessage = null; loaded = false; OnPropertyChanged(nameof(IsEmpty)); }
+    public override void Reset() { Saved.Clear(); Bookings.Clear(); OnPropertyChanged(nameof(HasBookings)); NextTrip = null; Notice = null; ErrorMessage = null; loaded = false; OnPropertyChanged(nameof(IsEmpty)); }
 
     [RelayCommand]
     public async Task LoadAsync()
     {
         Reset();
         var response = await LoadAsync(ct => api.HomeAsync(ct)).ConfigureAwait(true);
-        if (response is null) { OnPropertyChanged(nameof(IsEmpty)); return; }
+        if (response is null) { OnPropertyChanged(nameof(IsEmpty)); if (HasError) await Saved.RefreshAsync().ConfigureAwait(true); return; }
         foreach (var item in response.Data.Bookings) Bookings.Add(TripRow.From(item));
         OnPropertyChanged(nameof(HasBookings));
         if (response.Data.NextTrip is { } trip)
@@ -60,6 +62,8 @@ public static class TripRoutes
 {
     public const string Trips = "//trips", Home = "//home", FlightStatus = "//status";
     public const string DetailPage = "booking/detail", ManagePage = "booking/manage", CheckInPage = "booking/checkin";
+    /// <summary>Tras una compra recuperada: el detalle de la reserva encontrada, o la confirmación si el resultado sigue en memoria.</summary>
+    public static string AfterPurchase(string? bookingId) => string.IsNullOrEmpty(bookingId) ? Routes.Confirmation : Detail(bookingId);
     public static string Detail(string bookingId) => $"{DetailPage}?bookingId={Uri.EscapeDataString(bookingId)}";
     public static string Manage(string bookingId, string? section = null) => $"{ManagePage}?bookingId={Uri.EscapeDataString(bookingId)}" + (section is null ? "" : $"&section={section}");
     public static string CheckIn(string bookingId) => $"{CheckInPage}?bookingId={Uri.EscapeDataString(bookingId)}";
@@ -77,6 +81,8 @@ public sealed partial class ScopeOption(string value, string label) : Observable
 /// <summary>Mis viajes (E12), paginado: Próximas / Pasadas / Canceladas y búsqueda por código de reserva.</summary>
 public sealed partial class TripsViewModel(IAfterSalesClient api, SessionReads reads, INavigator nav, OfflinePassStore? passes = null) : Loadable(reads)
 {
+    /// <summary>Sin conexión: los pases guardados en este teléfono (D13).</summary>
+    public SavedPassesViewModel Saved { get; } = new(passes, reads, nav);
     public const int PageSize = 10;
     public static readonly IReadOnlyList<ScopeOption> Scopes = [new("upcoming", "Próximas") { IsActive = true }, new("past", "Pasadas"), new("cancelled", "Canceladas")];
     private static readonly Regex PnrPattern = new("^[A-Za-z0-9]{4,12}$", RegexOptions.Compiled);
@@ -94,7 +100,7 @@ public sealed partial class TripsViewModel(IAfterSalesClient api, SessionReads r
     public bool HasPnrError => !string.IsNullOrEmpty(PnrError);
     partial void OnPnrErrorChanged(string? value) => OnPropertyChanged(nameof(HasPnrError));
 
-    public override void Reset() { Items.Clear(); cursor = null; HasMore = false; loaded = false; ErrorMessage = null; Notice = null; OnPropertyChanged(nameof(IsEmpty)); }
+    public override void Reset() { Saved.Clear(); Items.Clear(); cursor = null; HasMore = false; loaded = false; ErrorMessage = null; Notice = null; OnPropertyChanged(nameof(IsEmpty)); }
 
     [RelayCommand]
     public async Task LoadAsync()
@@ -105,7 +111,7 @@ public sealed partial class TripsViewModel(IAfterSalesClient api, SessionReads r
         Reset();
         if (passes is not null) await passes.PurgeExpiredAsync().ConfigureAwait(true);
         var page = await LoadAsync(ct => api.ListBookingsAsync(Scope.Value, query.Length == 0 ? null : query, null, PageSize, ct)).ConfigureAwait(true);
-        if (page is null) { OnPropertyChanged(nameof(IsEmpty)); return; }
+        if (page is null) { OnPropertyChanged(nameof(IsEmpty)); if (HasError) await Saved.RefreshAsync().ConfigureAwait(true); return; }
         Apply(page); loaded = true; OnPropertyChanged(nameof(IsEmpty)); OnPropertyChanged(nameof(EmptyText));
     }
 
@@ -140,6 +146,8 @@ public sealed record PassLine(string Passenger, string Flight, string Seat, stri
 /// <summary>Detalle de la reserva (E13): la reserva, sus pases y el estado de cada vuelo. Solo ofrece las acciones que el servidor devuelve; sin pases en línea muestra los guardados (D13).</summary>
 public sealed partial class TripDetailViewModel(IAfterSalesClient api, SessionReads reads, INavigator nav, OfflinePassStore? offline = null) : Loadable(reads)
 {
+    /// <summary>Sin conexión: el pase guardado de ESTA reserva, si lo hay (D13).</summary>
+    public SavedPassesViewModel Saved { get; } = new(offline, reads, nav);
     public string BookingId { get; private set; } = "";
     public ObservableCollection<ItineraryLine> Itineraries { get; } = [];
     public ObservableCollection<PassengerLine> Passengers { get; } = [];
@@ -165,15 +173,16 @@ public sealed partial class TripDetailViewModel(IAfterSalesClient api, SessionRe
 
     public override void Reset()
     {
-        Itineraries.Clear(); Passengers.Clear(); Passes.Clear(); Pnr = ""; StatusText = ""; Total = ""; HasBooking = false; HasPasses = false; PassesAreOffline = false; Notice = null; ErrorMessage = null;
+        Saved.Clear(); Itineraries.Clear(); Passengers.Clear(); Passes.Clear(); Pnr = ""; StatusText = ""; Total = ""; HasBooking = false; HasPasses = false; PassesAreOffline = false; Notice = null; ErrorMessage = null;
         CanCheckIn = CanManage = CanChangeSeats = CanAddBaggage = CanChangeDate = CanCancel = false; IsCancelled = false;
     }
 
     public async Task LoadAsync(string bookingId)
     {
         BookingId = bookingId; Reset();
+        var stamp = Reads.Epoch;
         var response = await LoadAsync(ct => api.BookingDetailAsync(bookingId, ct)).ConfigureAwait(true);
-        if (response is null) return;
+        if (response is null) { if (HasError) await Saved.RefreshAsync(bookingId).ConfigureAwait(true); return; }
         var booking = response.Data.Booking;
         Pnr = booking.Pnr; StatusText = TripFormat.StatusLabel(booking.Status); Total = TripFormat.Money(booking.GrandTotal); HasBooking = true;
         IsCancelled = booking.Status is BookingStatuses.Cancelled;
@@ -201,8 +210,11 @@ public sealed partial class TripDetailViewModel(IAfterSalesClient api, SessionRe
         if (offline is not null && sub.Length > 0)
         {
             var active = booking.Status is BookingStatuses.Confirmed or BookingStatuses.ChangePending; // cancelada o fallida: el servidor invalida los pases guardados
-            await offline.ReconcileAsync(sub, bookingId, response.Data.Passes, departure, arrival, active).ConfigureAwait(true);
-            if (response.Data.Passes is null && (await offline.LoadAsync(sub, bookingId).ConfigureAwait(true)) is { } saved) { ShowPasses(booking, segments, saved); PassesAreOffline = true; Notice = "Sin conexión con los pases: se muestran los guardados en este teléfono."; return; }
+            await offline.ReconcileAsync(sub, bookingId, response.Data.Passes, departure, arrival, active, booking.Pnr).ConfigureAwait(true);
+            if (Reads.Epoch != stamp) return;
+            IReadOnlyList<BoardingPass>? saved = response.Data.Passes is null ? await offline.LoadAsync(sub, bookingId).ConfigureAwait(true) : null;
+            if (Reads.Epoch != stamp || Reads.Sub != sub) return; // la lectura del almacén terminó con OTRA sesión: se descarta
+            if (saved is not null) { ShowPasses(booking, segments, saved); PassesAreOffline = true; Notice = "Sin conexión con los pases: se muestran los guardados en este teléfono."; return; }
         }
         ShowPasses(booking, segments, response.Data.Passes ?? []);
     }

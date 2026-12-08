@@ -325,3 +325,27 @@ describe('E21/E22 check-in y pases', () => {
     expect(JSON.stringify(h.logger.entries)).not.toContain('M1PEREZ'); expect(JSON.stringify(h.logger.entries)).not.toContain('XK7P2Q');
   });
 });
+
+describe('auditoría MOVIL #17, H10: los pases exigen bookingId y que coincida con la reserva pedida (E13, E21, E22)', () => {
+  const OTHER = '11111111-2222-4333-8444-555555555555';
+  const cases: [string, Record<string, unknown> | undefined][] = [['sin bookingId', undefined], ['de otra reserva', { bookingId: OTHER }], ['con un bookingId que no es texto', { bookingId: 7 }]];
+  it.each(cases)('E22: la respuesta de pases %s es 502 y no entrega códigos', async (_name, extra) => {
+    const h = await make(routes({ 'GET /boarding-passes': () => ok({ ...(extra ?? {}), boardingPasses: [pass] }) })); await warm(h);
+    const res = await get(h, `/mobile/v1/bookings/${BK}/boarding-passes`);
+    expect(res.status).toBe(502); expect(JSON.stringify(res.body)).not.toContain('M1PEREZ');
+  });
+  it.each(cases)('E21: con el check-in aplicado, los pases %s dan 502 (no se degradan en silencio) y no se entregan códigos', async (_name, extra) => {
+    const h = await make(routes({ 'GET /boarding-passes': () => ok({ ...(extra ?? {}), boardingPasses: [pass] }) })); await warm(h);
+    const res = await post(h, `/mobile/v1/bookings/${BK}/check-in`, {});
+    expect(res.status).toBe(502); expect(JSON.stringify(res.body)).not.toContain('M1PEREZ');
+  });
+  it.each(cases)('E13: el detalle con pases %s da 502 y no entrega códigos', async (_name, extra) => {
+    const h = await make(routes({ 'GET /boarding-passes': () => ok({ ...(extra ?? {}), boardingPasses: [pass] }) })); await warm(h);
+    const res = await get(h, `/mobile/v1/bookings/${BK}`);
+    expect(res.status).toBe(502); expect(JSON.stringify(res.body)).not.toContain('M1PEREZ');
+  });
+  it('con el bookingId correcto (aunque en otra capitalización) todo sigue funcionando', async () => {
+    const h = await make(routes({ 'GET /boarding-passes': () => ok({ bookingId: BK.toUpperCase(), boardingPasses: [pass] }) })); await warm(h);
+    expect((await get(h, `/mobile/v1/bookings/${BK}/boarding-passes`)).body).toEqual({ passes: [pass] });
+  });
+});

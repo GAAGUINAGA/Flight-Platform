@@ -93,24 +93,38 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
     public async Task LoadAsync(string bookingId)
     {
         BookingId = bookingId; Reset();
+        var stamp = Reads.Epoch; var sub = Reads.Sub ?? "";
         var detail = await LoadAsync(ct => api.BookingDetailAsync(bookingId, ct)).ConfigureAwait(true);
-        if (detail is null) { await ShowOfflineAsync().ConfigureAwait(true); return; }
+        if (Reads.Epoch != stamp) return; // otra sesión: nada de lo que llegó se publica
+        if (detail is null) { await ShowOfflineAsync(sub, stamp).ConfigureAwait(true); return; }
         booking = detail.Data.Booking; Pnr = booking.Pnr; HasBooking = true;
         var segments = booking.Itineraries.SelectMany(i => i.Segments).ToList();
         departure = segments.Count == 0 ? DateTimeOffset.MinValue : segments.Min(s => s.Departure.At); arrival = segments.Count == 0 ? DateTimeOffset.MinValue : segments.Max(s => s.Arrival.At);
         CanCheckIn = booking.Offers(BookingActions.CheckIn) && detail.Data.Passes is not { Count: > 0 }; // lo que el servidor ofrece; con pases ya emitidos no hay nada que hacer
         if (service.HasUnconfirmed(AfterSalesKind.CheckIn, bookingId)) { Panel.Unconfirmed = true; Panel.Set(AfterSalesService.BlockedText, true); }
         Notice = TripFormat.DegradedNotice(detail.Degraded);
-        if (detail.Data.Passes is { Count: > 0 } passes) await ShowPassesAsync(passes).ConfigureAwait(true);
-        else if (detail.Data.Passes is null) { PassesNotLoaded = true; await ShowOfflineAsync().ConfigureAwait(true); }
+        if (detail.Data.Passes is { Count: > 0 } passes) await ShowPassesAsync(passes, stamp).ConfigureAwait(true);
+        else if (detail.Data.Passes is null) { PassesNotLoaded = true; await ShowOfflineAsync(sub, stamp).ConfigureAwait(true); }
+        else await DropSavedAsync(sub, stamp).ConfigureAwait(true); // el servidor devuelve la reserva SIN pases (p. ej. cancelada): lo guardado se borra YA y sin conexión no vuelve
+        if (offline is not null && sub.Length > 0 && booking.Status is not (BookingStatuses.Confirmed or BookingStatuses.ChangePending)) await DropSavedAsync(sub, stamp).ConfigureAwait(true);
+    }
+
+    /// <summary>El servidor manda: sin pases (o pases invalidados) se borra la copia guardada y se quita de la pantalla.</summary>
+    private async Task DropSavedAsync(string sub, int stamp)
+    {
+        if (offline is null || sub.Length == 0) return;
+        await offline.DeleteAsync(sub, BookingId).ConfigureAwait(true);
+        if (Reads.Epoch != stamp) return;
+        Passes.Clear(); HasPasses = false; OfflineMode = false;
     }
 
     /// <summary>Sin conexión: los pases guardados en este teléfono (solo de una salida futura, de esta cuenta).</summary>
-    private async Task ShowOfflineAsync()
+    private async Task ShowOfflineAsync(string sub, int stamp)
     {
-        var sub = Reads.Sub ?? "";
         if (offline is null || sub.Length == 0) return;
-        if (await offline.LoadAsync(sub, BookingId).ConfigureAwait(true) is { Count: > 0 } saved)
+        var saved = await offline.LoadAsync(sub, BookingId).ConfigureAwait(true);
+        if (Reads.Epoch != stamp || Reads.Sub != sub) return; // la lectura del almacén terminó con OTRA sesión: se descarta y no se publica
+        if (saved is { Count: > 0 })
         {
             Passes.Clear(); foreach (var pass in saved) Passes.Add(Card(pass));
             HasPasses = Passes.Count > 0; OfflineMode = true; ErrorMessage = null; CanRetry = true;
@@ -118,12 +132,13 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
         }
     }
 
-    private async Task ShowPassesAsync(IReadOnlyList<BoardingPass> passes)
+    private async Task ShowPassesAsync(IReadOnlyList<BoardingPass> passes, int stamp)
     {
+        if (Reads.Epoch != stamp) return;
         Passes.Clear(); foreach (var pass in passes) Passes.Add(Card(pass));
         HasPasses = Passes.Count > 0; PassesNotLoaded = false; OfflineMode = false;
         var sub = Reads.Sub ?? "";
-        if (offline is not null && sub.Length > 0 && booking is not null) await offline.SaveAsync(sub, BookingId, passes, departure, arrival).ConfigureAwait(true);
+        if (offline is not null && sub.Length > 0 && booking is not null) await offline.SaveAsync(sub, BookingId, passes, departure, arrival, booking.Pnr).ConfigureAwait(true);
     }
 
     private PassCard Card(BoardingPass pass)
@@ -138,14 +153,16 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
     {
         if (Panel.Busy || !(CanCheckIn || Panel.NotApplied)) return;
         Panel.Busy = true; Panel.Set(null);
+        var stamp = Reads.Epoch;
         try
         {
             var result = await service.CheckInAsync(BookingId).ConfigureAwait(true);
+            if (Reads.Epoch != stamp) return;
             var done = Panel.Apply(result, "Check-in completado.", "Tu check-in se está procesando.");
             if (result.Payload is CheckInResponse response)
             {
                 CanCheckIn = false;
-                if (response.Data.Passes is { Count: > 0 } passes) await ShowPassesAsync(passes).ConfigureAwait(true);
+                if (response.Data.Passes is { Count: > 0 } passes) await ShowPassesAsync(passes, stamp).ConfigureAwait(true);
                 else { PassesNotLoaded = true; Panel.Set("Hiciste el check-in. No pudimos cargar tus pases: toca «Ver pases».", true); }
                 if (response.Degraded.Count > 0 && Notice is null) Notice = TripFormat.DegradedNotice(response.Degraded);
                 if (response.Data.CheckIn.Passengers.Any(p => p.Status != "CHECKED_IN")) Panel.Set("El check-in no se completó para todos los pasajeros. Revisa tus pases.", true);
@@ -159,10 +176,12 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
     [RelayCommand]
     private async Task LoadPassesAsync()
     {
+        var stamp = Reads.Epoch; var sub = Reads.Sub ?? "";
         var response = await LoadAsync(ct => api.BoardingPassesAsync(BookingId, ct)).ConfigureAwait(true);
-        if (response is null) { await ShowOfflineAsync().ConfigureAwait(true); return; }
-        if (response.Passes.Count == 0) { Panel.Set("Aún no hay pases disponibles.", true); return; }
-        Panel.Set(null); await ShowPassesAsync(response.Passes).ConfigureAwait(true);
+        if (Reads.Epoch != stamp) return;
+        if (response is null) { await ShowOfflineAsync(sub, stamp).ConfigureAwait(true); return; }
+        if (response.Passes.Count == 0) { await DropSavedAsync(sub, stamp).ConfigureAwait(true); Panel.Set("Aún no hay pases disponibles.", true); return; }
+        Panel.Set(null); await ShowPassesAsync(response.Passes, stamp).ConfigureAwait(true);
     }
 
     [RelayCommand]
@@ -181,4 +200,32 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
 
     [RelayCommand] private void Abandon() { service.Abandon(AfterSalesKind.CheckIn, BookingId); Panel.Clear(); Panel.Set("Descartado. Puedes volver a intentarlo."); }
     [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task BackAsync() => nav.BackAsync();
+}
+
+/// <summary>Un acceso a un pase guardado en el teléfono.</summary>
+public sealed record SavedPassRef(string BookingId, string Title, string Detail);
+
+/// <summary>
+/// «Pase guardado» (D13): sin conexión, desde Inicio, Mis viajes y el Detalle se llega al pase guardado SIN pedir nada al servidor (solo lee el almacén cifrado). Respeta la época de la sesión:
+/// si mientras leía cambió la cuenta, lo leído se descarta y nunca se publica.
+/// </summary>
+public sealed partial class SavedPassesViewModel(OfflinePassStore? store, SessionReads reads, INavigator nav) : ObservableObject
+{
+    public ObservableCollection<SavedPassRef> Items { get; } = [];
+    public bool HasItems => Items.Count > 0;
+
+    public void Clear() { Items.Clear(); OnPropertyChanged(nameof(HasItems)); }
+
+    public async Task RefreshAsync(string? bookingId = null)
+    {
+        Clear();
+        var sub = reads.Sub; var stamp = reads.Epoch;
+        if (store is null || string.IsNullOrEmpty(sub)) return;
+        var found = await store.ListAsync(sub, bookingId).ConfigureAwait(true);
+        if (reads.Epoch != stamp || reads.Sub != sub) return; // otra sesión: se descarta
+        foreach (var saved in found) Items.Add(new SavedPassRef(saved.BookingId, saved.Pnr is { Length: > 0 } pnr ? $"Reserva {pnr}" : "Reserva guardada", $"Salida {TripFormat.Date(saved.Departure.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))}"));
+        OnPropertyChanged(nameof(HasItems));
+    }
+
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task OpenAsync(string bookingId) => nav.GoToAsync(TripRoutes.CheckIn(bookingId));
 }

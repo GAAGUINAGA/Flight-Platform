@@ -32,12 +32,18 @@ public enum BeginKind { Started, Blocked, PreviousConfirmed, PreviousConfirmedWi
 public sealed record BeginResult(BeginKind Kind, string? Message = null, string? BookingId = null)
 {
     public bool Started => Kind == BeginKind.Started;
+    /// <summary>A dónde ir tras una compra anterior que SÍ se aplicó: con la reserva encontrada (por su hold), su detalle (E13); con el resultado en memoria, la confirmación. Nunca una confirmación vacía.</summary>
+    public string? ConfirmedRoute => Kind == BeginKind.PreviousConfirmed ? ViewModels.TripRoutes.AfterPurchase(BookingId) : null;
 }
 
 public enum ResolveKind { NothingPending, Cleared, StillPending, CannotVerify, ConfirmedWithDetail, ConfirmedWithoutDetail }
 
 /// <summary><paramref name="BookingId"/>: la reserva de la compra que sí se realizó, si se pudo encontrar (por el hold, sin haber guardado datos personales).</summary>
-public sealed record ResolveResult(ResolveKind Kind, string? Message = null, string? BookingId = null);
+public sealed record ResolveResult(ResolveKind Kind, string? Message = null, string? BookingId = null)
+{
+    /// <summary>Ver <see cref="BeginResult.ConfirmedRoute"/>.</summary>
+    public string? ConfirmedRoute => Kind == ResolveKind.ConfirmedWithDetail ? ViewModels.TripRoutes.AfterPurchase(BookingId) : null;
+}
 
 /// <summary>La respuesta de una operación de una época anterior (otra sesión u otra cuenta): se descarta sin tocar el estado ni la navegación.</summary>
 public sealed class StaleOperationException() : OperationCanceledException("La operación pertenece a una sesión anterior.");
