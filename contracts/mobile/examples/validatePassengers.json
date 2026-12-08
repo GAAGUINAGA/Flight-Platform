@@ -1,0 +1,111 @@
+{
+  "request": {
+    "passengers": [
+      {
+        "passengerId": "p1",
+        "passengerType": "ADULT",
+        "firstName": "Ana",
+        "lastName": "Pérez",
+        "documentNumber": "1712345678",
+        "nationality": "EC",
+        "documentExpiryDate": "2032-05-20",
+        "birthDate": "1990-05-20",
+        "gender": "F",
+        "contact": {
+          "email": "ana@example",
+          "phone": "+593987654321"
+        }
+      }
+    ],
+    "expected": {
+      "adults": 1
+    }
+  },
+  "responses": {
+    "200": {
+      "valid": false,
+      "fields": [
+        {
+          "path": "passengers.0.contact.email",
+          "passengerIndex": 0,
+          "passengerId": "p1",
+          "field": "email",
+          "uiField": "email",
+          "reason": "INVALID_FORMAT",
+          "message": "Ingresa un correo válido."
+        }
+      ]
+    },
+    "400": {
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "category": "VALIDATION",
+        "message": "Revisa los datos ingresados.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [
+          {
+            "path": "passengers.0.contact.email",
+            "passengerIndex": 0,
+            "passengerId": "p1",
+            "field": "email",
+            "uiField": "email",
+            "reason": "INVALID_FORMAT",
+            "message": "Ingresa un correo válido."
+          }
+        ]
+      }
+    },
+    "401": {
+      "error": {
+        "code": "UNAUTHENTICATED",
+        "category": "UNAUTHENTICATED",
+        "message": "Inicia sesión para continuar.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "413": {
+      "error": {
+        "code": "PAYLOAD_TOO_LARGE",
+        "category": "VALIDATION",
+        "message": "La petición es demasiado grande.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "415": {
+      "error": {
+        "code": "UNSUPPORTED_MEDIA_TYPE",
+        "category": "VALIDATION",
+        "message": "La petición debe ser JSON.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "429": {
+      "error": {
+        "code": "RATE_LIMIT_EXCEEDED",
+        "category": "RATE_LIMITED",
+        "message": "Hiciste demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [],
+        "retryAfterSeconds": 12
+      }
+    },
+    "500": {
+      "error": {
+        "code": "INTERNAL_ERROR",
+        "category": "INTERNAL",
+        "message": "Ocurrió un error inesperado. Inténtalo de nuevo.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    }
+  }
+}

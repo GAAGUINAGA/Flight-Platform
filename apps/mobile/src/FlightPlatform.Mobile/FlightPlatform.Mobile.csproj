@@ -1,0 +1,85 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Valores locales NO versionados (URL del BFF, URL de Supabase y anon key): ver local.build.props.example y el README. En CI llegan con -p: desde variables públicas. -->
+	<Import Project="..\..\local.build.props" Condition="Exists('..\..\local.build.props')" />
+
+	<PropertyGroup>
+		<TargetFrameworks>net10.0-android</TargetFrameworks>
+
+		<OutputType>Exe</OutputType>
+		<RootNamespace>FlightPlatform.Mobile</RootNamespace>
+		<UseMaui>true</UseMaui>
+		<SingleProject>true</SingleProject>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<MauiXamlInflator>SourceGen</MauiXamlInflator>
+		<!-- Misma versión de MAUI (Controls, Resizetizer...) en local y en CI: la que trae el conjunto de cargas de trabajo 10.0.204.1 (manifiesto maui-android 10.0.20). Sin esto, CI tomaba la última (10.0.110) y el Resizetizer fallaba. Subirla es una decisión: cambiar aquí y en mobile-ci.yml a la vez. -->
+		<MauiVersion>10.0.20</MauiVersion>
+
+		<ApplicationTitle>GabatAIR</ApplicationTitle>
+		<ApplicationId>app.gabatair.mobile</ApplicationId>
+		<ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+		<ApplicationVersion>1</ApplicationVersion>
+
+		<!-- API mínima 26 (Android 8.0) y objetivo 36 (Android 16), decisión D5. -->
+		<SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+		<TargetPlatformVersion>36.0</TargetPlatformVersion>
+
+		<!-- APK (no AAB): se distribuye sin tienda. El proyecto NO firma: CI entrega el APK sin firmar y el humano lo firma en local (docs/dev/movil-diseno.md §5.4). -->
+		<AndroidPackageFormat>apk</AndroidPackageFormat>
+		<AndroidUseAapt2>true</AndroidUseAapt2>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)' == 'Release'">
+		<AndroidKeyStore>false</AndroidKeyStore>
+		<DebugSymbols>false</DebugSymbols>
+		<DebugType>none</DebugType>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Marca provisional GabatAIR: el color es el de packages/design-tokens (color.primary). -->
+		<MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0B2A5B" />
+		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0B2A5B" BaseSize="128,128" />
+		<!-- Inter (SIL OFL 1.1, ver Resources\Fonts\OFL.txt): TTF estáticos, una familia por peso. -->
+		<!-- Logotipos de la marca (se llaman logo_dark y logo_light en MAUI): copias de packages/brand/assets/logo-dark.svg y logo.svg; una prueba exige que sean idénticas. -->
+		<MauiImage Include="Resources\Images\logo_dark.svg" BaseSize="184,40" />
+		<MauiImage Include="Resources\Images\logo_light.svg" BaseSize="184,40" />
+		<!-- Iconos de Lucide (ISC) con el trazo en el color de su token: los mismos de la web (el comentario de cada .svg dice cuál). -->
+		<MauiImage Include="Resources\Images\icon_*.svg" Exclude="Resources\Images\icon_plane.svg" BaseSize="32,32" />
+		<!-- El avión del botón «Buscar vuelos» mide 18 dp, como en la web. -->
+		<MauiImage Include="Resources\Images\icon_plane.svg" BaseSize="18,18" />
+		<!-- Fotografías de la marca redimensionadas desde packages/brand (apps/mobile/tools/resize-photos.py): se copian tal cual, sin volver a escalarlas. -->
+		<MauiImage Include="Resources\Images\photo_*.jpg" Resize="false" />
+		<MauiFont Include="Resources\Fonts\*.ttf" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+		<PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+		<ProjectReference Include="..\FlightPlatform.Mobile.Core\FlightPlatform.Mobile.Core.csproj" />
+	</ItemGroup>
+
+	<!-- Tráfico en claro: solo a localhost y solo en Debug (adb reverse). Release usa el network_security_config estricto. -->
+	<ItemGroup Condition="'$(Configuration)' == 'Debug'">
+		<AndroidResource Remove="Platforms\Android\Resources\xml\network_security_config.xml" />
+		<AndroidResource Include="Platforms\Android\DebugOnly\network_security_config.xml" Link="Platforms\Android\Resources\xml\network_security_config.xml" />
+	</ItemGroup>
+
+	<!-- Configuración inyectada al compilar (solo URLs públicas y la anon key; nunca la service_role). Se lee con AppConfigLoader. -->
+	<ItemGroup>
+		<AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+			<_Parameter1>BffBaseUrl</_Parameter1>
+			<_Parameter2>$(BffBaseUrl)</_Parameter2>
+		</AssemblyAttribute>
+		<AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+			<_Parameter1>SupabaseUrl</_Parameter1>
+			<_Parameter2>$(SupabaseUrl)</_Parameter2>
+		</AssemblyAttribute>
+		<AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+			<_Parameter1>SupabaseAnonKey</_Parameter1>
+			<_Parameter2>$(SupabaseAnonKey)</_Parameter2>
+		</AssemblyAttribute>
+	</ItemGroup>
+
+</Project>

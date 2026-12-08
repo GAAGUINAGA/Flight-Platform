@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Menú lateral de la web (.drawer): se abre con el botón de la cabecera, cubre la pantalla con el velo de la marca y se cierra al tocar fuera. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             x:Class="FlightPlatform.Mobile.Controls.MenuDrawer"
+             x:DataType="vm:HeaderViewModel"
+             IsVisible="{Binding MenuOpen}">
+    <Grid ColumnDefinitions="*,360">
+        <BoxView Grid.ColumnSpan="2" Color="{StaticResource ColorOverlay}" SemanticProperties.Description="Cerrar el menú">
+            <BoxView.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding CloseMenuCommand}" />
+            </BoxView.GestureRecognizers>
+        </BoxView>
+        <Border Grid.Column="1" Style="{StaticResource Drawer}">
+            <VerticalStackLayout Spacing="{StaticResource SpaceS2}">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+                    <Label Text="Menú" Style="{StaticResource CardTitle}" VerticalOptions="Center" />
+                    <ImageButton Grid.Column="1" Source="icon_x_text.png" Style="{StaticResource HeaderIconButton}" Command="{Binding CloseMenuCommand}" SemanticProperties.Description="Cerrar menú" />
+                </Grid>
+                <Border Style="{StaticResource DrawerItem}">
+                    <Label Text="Buscar vuelos" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnSearchTapped" /></Border.GestureRecognizers>
+                </Border>
+                <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedIn}">
+                    <Label Text="Mi cuenta" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnAccountTapped" /></Border.GestureRecognizers>
+                </Border>
+                <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedIn}">
+                    <Label Text="Cerrar sesión" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Command="{Binding SignOutCommand}" /></Border.GestureRecognizers>
+                </Border>
+                <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedOut}">
+                    <Label Text="Iniciar sesión" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnLoginTapped" /></Border.GestureRecognizers>
+                </Border>
+                <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedOut}">
+                    <Label Text="Crear cuenta" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnSignUpTapped" /></Border.GestureRecognizers>
+                </Border>
+                <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedOut}">
+                    <Label Text="Recuperar contraseña" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnRecoverTapped" /></Border.GestureRecognizers>
+                </Border>
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</ContentView>

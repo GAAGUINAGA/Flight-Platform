@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Sin barra de título ni pestañas: la cabecera de la marca (BrandHeader) y su menú son la navegación, como en la web. El inicio es público (se busca sin cuenta). -->
+<Shell
+    x:Class="FlightPlatform.Mobile.AppShell"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:local="clr-namespace:FlightPlatform.Mobile"
+    Title="GabatAIR"
+    FlyoutBehavior="Disabled"
+    Shell.NavBarIsVisible="False"
+    Shell.TabBarIsVisible="False"
+    BackgroundColor="{StaticResource ColorPrimary}">
+
+    <ShellContent Route="main" ContentTemplate="{DataTemplate local:SearchPage}" />
+    <ShellContent Route="login" ContentTemplate="{DataTemplate local:LoginPage}" />
+    <ShellContent Route="account" ContentTemplate="{DataTemplate local:AccountPage}" />
+    <ShellContent Route="newpassword" ContentTemplate="{DataTemplate local:NewPasswordPage}" />
+
+</Shell>

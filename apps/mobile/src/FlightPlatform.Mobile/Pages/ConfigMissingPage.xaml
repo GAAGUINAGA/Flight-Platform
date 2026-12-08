@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="FlightPlatform.Mobile.ConfigMissingPage"
+             Title="Configuración">
+    <VerticalStackLayout Padding="{StaticResource PadS6}" Spacing="{StaticResource SpaceS4}">
+        <Label Text="Configuración incompleta" Style="{StaticResource Heading}" />
+        <Label Text="Esta compilación no trae la URL del servicio o la configuración de acceso. Compila de nuevo con local.build.props (ver el README de la app)." />
+    </VerticalStackLayout>
+</ContentPage>

@@ -1,0 +1,10 @@
+{"operationId":"health","operation":"GET /mobile/v1/health","cases":[
+  {"name":"200/ejemplo","status":200,"body":{"bff":"UP","gateway":"UP"}},
+  {"name":"200/min-1","status":200,"body":{"bff":"UP"}},
+  {"name":"200/barrido-ejemplo-gateway=\"WARMING\"","status":200,"body":{"bff":"UP","gateway":"WARMING"}},
+  {"name":"400/ejemplo","status":400,"body":{"error":{"code":"VALIDATION_FAILED","category":"VALIDATION","message":"Revisa los datos ingresados.","retryable":false,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[]}}},
+  {"name":"429/ejemplo","status":429,"body":{"error":{"code":"RATE_LIMIT_EXCEEDED","category":"RATE_LIMITED","message":"Hiciste demasiadas solicitudes. Espera un momento e inténtalo de nuevo.","retryable":true,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[],"retryAfterSeconds":12}}},
+  {"name":"429/recorrido-1","status":429,"body":{"error":{"code":"RATE_LIMIT_EXCEEDED","category":"RATE_LIMITED","message":"Hiciste demasiadas solicitudes. Espera un momento e inténtalo de nuevo.","retryable":true,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[]}}},
+  {"name":"500/ejemplo","status":500,"body":{"error":{"code":"INTERNAL_ERROR","category":"INTERNAL","message":"Ocurrió un error inesperado. Inténtalo de nuevo.","retryable":false,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[]}}},
+  {"name":"500/recorrido-1","status":500,"body":{"error":{"code":"INTERNAL_ERROR","category":"INTERNAL","message":"GOLD","retryable":false,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[]}}}
+]}

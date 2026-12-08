@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Cabecera de la marca (la de la web): franja azul con el logotipo; a la derecha, «Iniciar sesión» (o «Cerrar sesión» con sesión) y el menú. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             x:Class="FlightPlatform.Mobile.Controls.BrandHeader"
+             x:DataType="vm:HeaderViewModel">
+    <Grid Style="{StaticResource HeaderBar}" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpaceS8}">
+        <Image Source="logo_dark.png" Aspect="AspectFit" HeightRequest="36" VerticalOptions="Center" SemanticProperties.Description="GabatAIR, ir al inicio">
+            <Image.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnLogoTapped" />
+            </Image.GestureRecognizers>
+        </Image>
+        <HorizontalStackLayout Grid.Column="1" Spacing="{StaticResource SpaceS4}" VerticalOptions="Center">
+            <Button Text="Iniciar sesión" ImageSource="icon_user_white.png" Style="{StaticResource HeaderPill}" IsVisible="{Binding IsSignedOut}" Clicked="OnLoginClicked" AutomationId="header-login" />
+            <Button Text="Cerrar sesión" ImageSource="icon_log_out_white.png" Style="{StaticResource HeaderPill}" IsVisible="{Binding IsSignedIn}" Command="{Binding SignOutCommand}" AutomationId="header-signout" />
+            <ImageButton Source="icon_menu_white.png" Style="{StaticResource HeaderIconButton}" Command="{Binding OpenMenuCommand}" SemanticProperties.Description="Abrir menú" AutomationId="menu" />
+        </HorizontalStackLayout>
+    </Grid>
+</ContentView>

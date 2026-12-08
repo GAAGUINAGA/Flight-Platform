@@ -1,0 +1,60 @@
+{
+  "responses": {
+    "200": {
+      "airports": [
+        {
+          "iata": "GPS",
+          "city": "Baltra (Galápagos)",
+          "name": "Aeropuerto Seymour",
+          "country": "EC",
+          "zone": "Pacific/Galapagos"
+        },
+        {
+          "iata": "GYE",
+          "city": "Guayaquil",
+          "name": "Aeropuerto José Joaquín de Olmedo",
+          "country": "EC",
+          "zone": "America/Guayaquil"
+        },
+        {
+          "iata": "UIO",
+          "city": "Quito",
+          "name": "Aeropuerto Mariscal Sucre",
+          "country": "EC",
+          "zone": "America/Guayaquil"
+        }
+      ]
+    },
+    "400": {
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "category": "VALIDATION",
+        "message": "Revisa los datos ingresados.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "429": {
+      "error": {
+        "code": "RATE_LIMIT_EXCEEDED",
+        "category": "RATE_LIMITED",
+        "message": "Hiciste demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [],
+        "retryAfterSeconds": 12
+      }
+    },
+    "500": {
+      "error": {
+        "code": "INTERNAL_ERROR",
+        "category": "INTERNAL",
+        "message": "Ocurrió un error inesperado. Inténtalo de nuevo.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    }
+  }
+}

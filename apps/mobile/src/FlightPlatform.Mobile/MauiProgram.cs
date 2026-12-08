@@ -1,0 +1,97 @@
+﻿using System.Reflection;
+using FlightPlatform.Mobile.Core.Auth;
+using FlightPlatform.Mobile.Core.Bff;
+using FlightPlatform.Mobile.Core.Common;
+using FlightPlatform.Mobile.Core.ViewModels;
+using Microsoft.Extensions.Logging;
+
+namespace FlightPlatform.Mobile;
+
+public static class MauiProgram
+{
+	public static MauiApp CreateMauiApp()
+	{
+		var builder = MauiApp.CreateBuilder();
+		builder
+			.UseMauiApp<App>()
+			.ConfigureFonts(fonts =>
+			{
+				fonts.AddFont("Inter-Regular.ttf", "InterRegular");
+				fonts.AddFont("Inter-Medium.ttf", "InterMedium");
+				fonts.AddFont("Inter-SemiBold.ttf", "InterSemiBold");
+				fonts.AddFont("Inter-Bold.ttf", "InterBold");
+			});
+
+#if DEBUG
+		builder.Logging.AddDebug();
+#endif
+
+#if ANDROID
+		// Los campos de la web tienen borde y radio (Border «FieldBox»): se quita el subrayado y el fondo propios de Android.
+		Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FieldWithoutUnderline", (handler, _) => handler.PlatformView.Background = null);
+		Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FieldWithoutUnderline", (handler, _) => handler.PlatformView.Background = null);
+		Microsoft.Maui.Handlers.DatePickerHandler.Mapper.AppendToMapping("FieldWithoutUnderline", (handler, _) => handler.PlatformView.Background = null);
+#endif
+
+		var config = LoadConfig();
+		var services = builder.Services;
+		services.AddSingleton(config);
+		services.AddSingleton(TimeProvider.System);
+		services.AddSingleton<ISecureStore, SecureStoreAdapter>();
+		services.AddSingleton<IPreferenceStore, PreferenceStoreAdapter>();
+		services.AddSingleton<DeviceFingerprint>();
+
+		// Autenticación: DIRECTO a Supabase (sin BFF), con un HttpClient sin los handlers del BFF.
+		services.AddHttpClient<SupabaseAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
+		services.AddSingleton<SessionManager>();
+		services.AddSingleton<HeaderViewModel>(); // cabecera y menú de la marca: un solo estado para todas las pantallas
+
+		// BFF: errores (más externo) → correlación/dispositivo → token con renovación en un solo vuelo.
+		services.AddSingleton<FirstContactTracker>();
+		services.AddSingleton<ReadRunner>(provider => new ReadRunner(provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<FirstContactTracker>()));
+		services.AddTransient<ErrorHandler>();
+		services.AddTransient<CorrelationHandler>();
+		services.AddTransient<AuthHandler>();
+		services.AddHttpClient<IBffClient, BffClient>(client =>
+			{
+				client.BaseAddress = Uri.TryCreate(config.BffBaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var uri) ? uri : new Uri("http://localhost:4100/");
+				client.Timeout = Timeout.InfiniteTimeSpan; // los plazos los fija ReadRunner (25 s; 90 s en «primer contacto»)
+			})
+			.AddHttpMessageHandler<ErrorHandler>()
+			.AddHttpMessageHandler<CorrelationHandler>()
+			.AddHttpMessageHandler<AuthHandler>();
+
+		services.AddTransient<LoginViewModel>();
+		services.AddTransient<SearchViewModel>();
+		services.AddTransient<AccountViewModel>();
+		services.AddTransient<NewPasswordViewModel>();
+		services.AddTransient<LoginPage>();
+		services.AddTransient<SearchPage>();
+		services.AddTransient<AccountPage>();
+		services.AddTransient<NewPasswordPage>();
+		services.AddTransient<ConfigMissingPage>();
+
+		return builder.Build();
+	}
+
+	/// <summary>Lee la configuración inyectada al compilar (AssemblyMetadata). Sin valores, la app muestra una pantalla de configuración incompleta.</summary>
+	private static AppConfig LoadConfig()
+	{
+		var assembly = typeof(MauiProgram).Assembly;
+		string Read(string key) => assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == key)?.Value ?? string.Empty;
+		return new AppConfig(Read("BffBaseUrl"), Read("SupabaseUrl"), Read("SupabaseAnonKey"), AppInfo.Current.VersionString);
+	}
+}
+
+internal sealed class SecureStoreAdapter : ISecureStore
+{
+	public Task<string?> GetAsync(string key) => SecureStorage.Default.GetAsync(key);
+	public Task SetAsync(string key, string value) => SecureStorage.Default.SetAsync(key, value);
+	public void Remove(string key) => SecureStorage.Default.Remove(key);
+}
+
+internal sealed class PreferenceStoreAdapter : IPreferenceStore
+{
+	public string? Get(string key) => Preferences.Default.ContainsKey(key) ? Preferences.Default.Get<string?>(key, null) : null;
+	public void Set(string key, string value) => Preferences.Default.Set(key, value);
+}
