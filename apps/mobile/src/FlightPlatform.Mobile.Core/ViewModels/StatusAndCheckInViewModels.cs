@@ -65,7 +65,11 @@ public sealed partial class FlightStatusViewModel(IBffClient bff, ReadRunner run
 }
 
 /// <summary>Un pase de abordar listo para dibujar: sus datos y el código (matriz de módulos); si el código no cabe, solo el texto.</summary>
-public sealed record PassCard(string Passenger, string Flight, string Seat, string Group, string Gate, BarcodeMatrix? Code, string BarcodeText, string BarcodeType);
+public sealed record PassCard(string Passenger, string Flight, string Seat, string Group, string Gate, BarcodeMatrix? Code, string BarcodeText, string BarcodeType)
+{
+    public bool HasCode => Code is not null;
+    public bool NoCode => Code is null;
+}
 
 /// <summary>
 /// Check-in (E21) y pases (E22). El check-in es una escritura con el patrón de la compra: no se repite si no se supo el resultado (se verifica con E22). Si los pases no cargan después del check-in,

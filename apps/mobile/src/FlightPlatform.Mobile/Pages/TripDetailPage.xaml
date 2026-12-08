@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.TripDetailPage"
+             x:DataType="vm:TripDetailViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Reserva">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Detalle de la reserva" Style="{StaticResource Eyebrow}" />
+                    <Label Text="{Binding Pnr}" Style="{StaticResource Heading}" AutomationId="pnr" />
+                    <controls:LoadStateView x:Name="State" Retry="OnRetry" />
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding NotFound}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="No encontramos esta reserva" Style="{StaticResource CardTitle}" />
+                            <Button Text="Volver" Command="{Binding BackCommand}" Style="{StaticResource Secondary}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <VerticalStackLayout Spacing="{StaticResource SpaceS4}" IsVisible="{Binding HasBooking}">
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS2}">
+                                <Grid ColumnDefinitions="*,Auto"><Label Text="Estado" Style="{StaticResource SummaryLabel}" /><Label Grid.Column="1" Text="{Binding StatusText}" Style="{StaticResource SummaryValue}" AutomationId="status" /></Grid>
+                                <Grid ColumnDefinitions="*,Auto"><Label Text="Total" Style="{StaticResource SummaryLabel}" /><Label Grid.Column="1" Text="{Binding Total}" Style="{StaticResource SummaryValue}" /></Grid>
+                            </VerticalStackLayout>
+                        </Border>
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Itineraries}" Spacing="{StaticResource SpaceS3}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ItineraryLine">
+                                    <Border Style="{StaticResource Card}">
+                                        <VerticalStackLayout Spacing="{StaticResource SpaceS2}">
+                                            <Label Text="{Binding Title}" Style="{StaticResource CardTitle}" />
+                                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Segments}" Spacing="{StaticResource SpaceS2}">
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:SegmentLine">
+                                                        <VerticalStackLayout>
+                                                            <Label Text="{Binding Flight}" FontFamily="{StaticResource FontSemibold}" />
+                                                            <Label Text="{Binding Route}" />
+                                                            <Label Text="{Binding Times}" Style="{StaticResource Muted}" />
+                                                            <Label Text="{Binding Status, StringFormat='Estado del vuelo: {0}'}" Style="{StaticResource Muted}" IsVisible="{Binding HasStatus}" />
+                                                            <Label Text="Ver estado del vuelo" Style="{StaticResource TextLink}">
+                                                                <Label.GestureRecognizers><TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TripDetailViewModel}}, Path=StatusCommand}" CommandParameter="{Binding .}" /></Label.GestureRecognizers>
+                                                            </Label>
+                                                        </VerticalStackLayout>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </VerticalStackLayout>
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="Pasajeros" Style="{StaticResource CardTitle}" />
+                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Passengers}" Spacing="{StaticResource SpaceS3}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PassengerLine">
+                                            <VerticalStackLayout>
+                                                <Label Text="{Binding Name}" FontFamily="{StaticResource FontSemibold}" />
+                                                <Label Text="{Binding DocumentMasked}" Style="{StaticResource Muted}" />
+                                                <Label Text="{Binding Seats, StringFormat='Asientos: {0}'}" />
+                                                <Label Text="{Binding Baggage}" Style="{StaticResource Muted}" />
+                                            </VerticalStackLayout>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </Border>
+                        <Border Style="{StaticResource Card}" IsVisible="{Binding HasPasses}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="Pases de abordar" Style="{StaticResource CardTitle}" />
+                                <Label Text="Sin conexión: se muestran los pases guardados en este teléfono." Style="{StaticResource Muted}" IsVisible="{Binding PassesAreOffline}" />
+                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Passes}" Spacing="{StaticResource SpaceS2}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PassLine">
+                                            <VerticalStackLayout>
+                                                <Label Text="{Binding Passenger}" FontFamily="{StaticResource FontSemibold}" />
+                                                <Label Text="{Binding Flight}" Style="{StaticResource Muted}" />
+                                                <Label Text="{Binding Seat, StringFormat='Asiento {0}'}" />
+                                            </VerticalStackLayout>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </Border>
+                        <Button Text="Check-in y pases" Command="{Binding CheckInCommand}" IsVisible="{Binding ShowCheckInButton}" AutomationId="checkin" />
+                        <Button Text="Gestionar reserva" Command="{Binding ManageCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding CanManage}" AutomationId="manage" />
+                    </VerticalStackLayout>
+                    <Button Text="Volver a mis viajes" Command="{Binding BackCommand}" Style="{StaticResource Secondary}" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>

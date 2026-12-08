@@ -30,6 +30,9 @@ public partial class App : Application
 		if (!config.IsComplete || config.LooksLikeServiceRoleKey) { window.Page = new NavigationPage(Handler?.MauiContext?.Services.GetService<ConfigMissingPage>() ?? new ConfigMissingPage()); return window; }
 		session.SignedInChanged += signedIn => MainThread.BeginInvokeOnMainThread(async () =>
 		{
+			// Los pases guardados son de UNA cuenta: al cerrar sesión se borran todos; al entrar otra cuenta, los de las demás (D13).
+			try { var store = IPlatformApplication.Current?.Services.GetService<Core.Passes.OfflinePassStore>(); if (store is not null) await (signedIn ? store.PurgeAllAsync(session.Sub) : store.PurgeAllAsync()); }
+			catch (Exception ex) { Core.Common.Guard.Report(ex, "purga de pases"); }
 			try
 			{
 				// La sesión terminó EN MEDIO de la compra (la renovación fue rechazada): no se pierde el sitio. Se recuerda la pantalla y se pide iniciar sesión.
@@ -53,6 +56,7 @@ public partial class App : Application
 		});
 		window.Resumed += (_, _) => _ = ResolvePendingPurchaseAsync(); // al reanudar la app: una compra sin resolver se verifica con E09 (hold ORIGINAL)
 		_ = RestoreAsync(shell);
+		_ = Task.Run(async () => { try { var store = IPlatformApplication.Current?.Services.GetService<Core.Passes.OfflinePassStore>(); if (store is not null) await store.PurgeExpiredAsync(); } catch (Exception ex) { Core.Common.Guard.Report(ex, "pases vencidos"); } });
 		return window;
 	}
 

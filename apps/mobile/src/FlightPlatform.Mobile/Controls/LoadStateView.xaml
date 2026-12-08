@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Estados de una carga (los de la web): esqueleto, «el servicio está despertando», error con reintento, sesión requerida y aviso de partes que no cargaron. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             x:Class="FlightPlatform.Mobile.Controls.LoadStateView"
+             x:DataType="vm:Loadable">
+    <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+        <VerticalStackLayout IsVisible="{Binding ShowSkeleton}" Spacing="{StaticResource SpaceS2}">
+            <BoxView Style="{StaticResource Skeleton}" />
+            <BoxView Style="{StaticResource Skeleton}" />
+        </VerticalStackLayout>
+        <Border IsVisible="{Binding ShowWakingMessage}" Style="{StaticResource WaitPanel}" AutomationId="waking">
+            <HorizontalStackLayout Spacing="{StaticResource SpaceS3}">
+                <ActivityIndicator IsRunning="{Binding ShowWakingMessage}" />
+                <Label Text="{Binding WakingText}" SemanticProperties.Description="{Binding WakingText}" />
+            </HorizontalStackLayout>
+        </Border>
+        <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding NeedsLogin}">
+            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                <Label Text="Inicia sesión para ver tus viajes." />
+                <Button Text="Iniciar sesión" Clicked="OnSignIn" AutomationId="load-signin" />
+            </VerticalStackLayout>
+        </Border>
+        <Border Style="{StaticResource NoticeError}" IsVisible="{Binding HasError}">
+            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                <Label Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}" />
+                <Button Text="Reintentar" Style="{StaticResource Secondary}" IsVisible="{Binding CanRetry}" Clicked="OnRetry" AutomationId="load-retry" />
+            </VerticalStackLayout>
+        </Border>
+        <Border Style="{StaticResource NoticeWarning}" IsVisible="{Binding HasNotice}">
+            <Label Text="{Binding Notice}" AutomationId="notice" />
+        </Border>
+    </VerticalStackLayout>
+</ContentView>

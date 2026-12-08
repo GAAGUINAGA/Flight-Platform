@@ -18,7 +18,7 @@ public sealed record TripRow(string BookingId, string Pnr, string Route, string 
     public string AccessibleName => $"Reserva {Pnr}, {Route}, {Date}, {Status}";
 }
 
-public sealed record TripCard(TripRow Row, string Flight, string Departure, string Arrival, string? FlightStatus);
+public sealed record TripCard(TripRow Row, string Flight, string Departure, string Arrival, string? FlightStatus) { public bool HasFlightStatus => FlightStatus is not null; }
 
 /// <summary>Inicio (E07): el próximo viaje y las reservas activas. Si una parte opcional falla (p. ej. el estado del vuelo) se muestra el resto con un aviso.</summary>
 public sealed partial class HomeViewModel(IAfterSalesClient api, SessionReads reads, INavigator nav) : Loadable(reads)
@@ -26,11 +26,12 @@ public sealed partial class HomeViewModel(IAfterSalesClient api, SessionReads re
     public ObservableCollection<TripRow> Bookings { get; } = [];
     [ObservableProperty] private TripCard? nextTrip;
     public bool HasNextTrip => NextTrip is not null;
+    public bool HasBookings => Bookings.Count > 0;
     public bool IsEmpty => !IsLoading && !HasError && !NeedsLogin && Bookings.Count == 0 && NextTrip is null && loaded;
     private bool loaded;
     partial void OnNextTripChanged(TripCard? value) { OnPropertyChanged(nameof(HasNextTrip)); OnPropertyChanged(nameof(IsEmpty)); }
 
-    public override void Reset() { Bookings.Clear(); NextTrip = null; Notice = null; ErrorMessage = null; loaded = false; OnPropertyChanged(nameof(IsEmpty)); }
+    public override void Reset() { Bookings.Clear(); OnPropertyChanged(nameof(HasBookings)); NextTrip = null; Notice = null; ErrorMessage = null; loaded = false; OnPropertyChanged(nameof(IsEmpty)); }
 
     [RelayCommand]
     public async Task LoadAsync()
@@ -39,6 +40,7 @@ public sealed partial class HomeViewModel(IAfterSalesClient api, SessionReads re
         var response = await LoadAsync(ct => api.HomeAsync(ct)).ConfigureAwait(true);
         if (response is null) { OnPropertyChanged(nameof(IsEmpty)); return; }
         foreach (var item in response.Data.Bookings) Bookings.Add(TripRow.From(item));
+        OnPropertyChanged(nameof(HasBookings));
         if (response.Data.NextTrip is { } trip)
             NextTrip = new TripCard(TripRow.From(trip.Booking), trip.FlightNumber ?? "", trip.Departure is { } d ? $"{d.IataCode} · {TripFormat.Time(d.At)}" : "", trip.Arrival is { } a ? $"{a.IataCode} · {TripFormat.Time(a.At)}" : "",
                 trip.FlightStatus is { } fs ? TripFormat.FlightStatusLabel(fs.Status) : null);
@@ -124,7 +126,7 @@ public sealed partial class TripsViewModel(IAfterSalesClient api, SessionReads r
 }
 
 public sealed record PassengerLine(string Name, string DocumentMasked, string Seats, string Baggage);
-public sealed record SegmentLine(string SegmentId, string Flight, string Route, string Times, string? Status, string FlightNumber, string Date);
+public sealed record SegmentLine(string SegmentId, string Flight, string Route, string Times, string? Status, string FlightNumber, string Date) { public bool HasStatus => Status is not null; }
 public sealed record ItineraryLine(string Title, IReadOnlyList<SegmentLine> Segments);
 public sealed record PassLine(string Passenger, string Flight, string Seat, string? Group, string? Gate, BoardingPass Pass);
 
@@ -150,6 +152,9 @@ public sealed partial class TripDetailViewModel(IAfterSalesClient api, SessionRe
     [ObservableProperty] private bool passesAreOffline;
     private IReadOnlyList<BoardingPass>? lastServerPasses;
     public bool IsCancelled { get; private set; }
+    public bool ShowCheckInButton => CanCheckIn || HasPasses;
+    partial void OnCanCheckInChanged(bool value) => OnPropertyChanged(nameof(ShowCheckInButton));
+    partial void OnHasPassesChanged(bool value) => OnPropertyChanged(nameof(ShowCheckInButton));
 
     public override void Reset()
     {

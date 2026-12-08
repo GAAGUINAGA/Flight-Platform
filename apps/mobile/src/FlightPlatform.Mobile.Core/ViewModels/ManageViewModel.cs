@@ -96,6 +96,12 @@ public sealed partial class ManageViewModel(IAfterSalesClient api, IBffClient bf
     [ObservableProperty] private bool hasBooking;
     [ObservableProperty] private CancellationQuote? cancelQuote;
     [ObservableProperty] private string cancelReason = "";
+    public bool NothingToManage => HasBooking && !CanAddBaggage && !CanChangeSeats && !CanChangeDate && !CanCancel;
+    partial void OnHasBookingChanged(bool value) => OnPropertyChanged(nameof(NothingToManage));
+    partial void OnCanAddBaggageChanged(bool value) => OnPropertyChanged(nameof(NothingToManage));
+    partial void OnCanChangeSeatsChanged(bool value) => OnPropertyChanged(nameof(NothingToManage));
+    partial void OnCanChangeDateChanged(bool value) => OnPropertyChanged(nameof(NothingToManage));
+    partial void OnCanCancelChanged(bool value) => OnPropertyChanged(nameof(NothingToManage));
     public bool HasCancelQuote => CancelQuote is not null;
     public string CancelQuoteText => CancelQuote is null ? "" : CancelQuote.IsRefundable
         ? $"Reembolso: {TripFormat.Amount(CancelQuote.RefundAmount, CancelQuote.Currency)} · Penalidad: {TripFormat.Amount(CancelQuote.PenaltyAmount, CancelQuote.Currency)}" : $"Esta tarifa no es reembolsable. Penalidad: {TripFormat.Amount(CancelQuote.PenaltyAmount, CancelQuote.Currency)}";

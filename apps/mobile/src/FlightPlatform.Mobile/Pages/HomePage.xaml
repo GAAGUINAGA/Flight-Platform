@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Inicio con sesión (E07): el próximo viaje y las reservas activas. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.HomePage"
+             x:DataType="vm:HomeViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Mis viajes">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Tu próximo viaje" Style="{StaticResource Eyebrow}" />
+                    <Label Text="Inicio" Style="{StaticResource Heading}" />
+                    <controls:LoadStateView x:Name="State" Retry="OnRetry" />
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding HasNextTrip}" AutomationId="next-trip">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS2}" x:DataType="vm:HomeViewModel">
+                            <Label Text="{Binding NextTrip.Row.Route}" Style="{StaticResource CardTitle}" />
+                            <Label Text="{Binding NextTrip.Row.Date}" Style="{StaticResource Muted}" />
+                            <Label Text="{Binding NextTrip.Flight}" FontFamily="{StaticResource FontSemibold}" />
+                            <Label Text="{Binding NextTrip.Departure}" Style="{StaticResource SummaryValue}" />
+                            <Label Text="{Binding NextTrip.Arrival}" Style="{StaticResource SummaryValue}" />
+                            <Label Text="{Binding NextTrip.FlightStatus, StringFormat='Estado del vuelo: {0}'}" Style="{StaticResource Muted}" IsVisible="{Binding NextTrip.HasFlightStatus}" />
+                            <Label Text="{Binding NextTrip.Row.Pnr, StringFormat='Reserva {0}'}" Style="{StaticResource PnrText}" />
+                            <Button Text="Ver reserva" Command="{Binding OpenCommand}" CommandParameter="{Binding NextTrip.Row.BookingId}" AutomationId="open-next" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Label Text="Reservas activas" Style="{StaticResource SectionTitle}" IsVisible="{Binding HasBookings}" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Bookings}" Spacing="{StaticResource SpaceS2}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TripRow">
+                                <Border Style="{StaticResource FareBox}" SemanticProperties.Description="{Binding AccessibleName}">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:HomeViewModel}}, Path=OpenCommand}" CommandParameter="{Binding BookingId}" />
+                                    </Border.GestureRecognizers>
+                                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                                        <Label Text="{Binding Route}" FontFamily="{StaticResource FontSemibold}" />
+                                        <Label Grid.Column="1" Text="{Binding Pnr}" Style="{StaticResource PnrText}" />
+                                        <Label Grid.Row="1" Text="{Binding Date}" Style="{StaticResource Muted}" />
+                                        <Label Grid.Row="1" Grid.Column="1" Text="{Binding Status}" Style="{StaticResource Muted}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding IsEmpty}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="Aún no tienes viajes" Style="{StaticResource CardTitle}" />
+                            <Label Text="Cuando compres un vuelo lo verás aquí." Style="{StaticResource Muted}" />
+                            <Button Text="Buscar vuelos" Command="{Binding SearchCommand}" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Button Text="Todos mis viajes" Command="{Binding AllTripsCommand}" Style="{StaticResource Secondary}" AutomationId="all-trips" />
+                    <Button Text="Estado de un vuelo" Command="{Binding StatusCommand}" Style="{StaticResource Secondary}" AutomationId="flight-status" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>
