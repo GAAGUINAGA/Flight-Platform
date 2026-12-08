@@ -10,6 +10,8 @@ export interface GatewayRequest {
 export interface GatewayResponse { status: number; body: unknown; retryAfter: string | null; invalidBody: boolean }
 export interface GatewayPort { send(request: GatewayRequest): Promise<GatewayResponse> }
 /** Fallo de red o de plazo al llamar al Gateway (el adaptador lo lanza; el cliente lo traduce a GATEWAY_UNAVAILABLE). */
+/** El Gateway RESPONDIÓ, pero con algo que el BFF no puede usar (redirección, protocolo roto, cuerpo cortado o demasiado grande): el cliente lo traduce a 502 BAD_GATEWAY, frío o activo. */
+export class GatewayBadResponseError extends Error { constructor(readonly reason: string) { super('gateway bad response'); this.name = 'GatewayBadResponseError'; } }
 /** El Gateway no respondió: `timedOut` = se agotó el plazo (→ 504); si no, no se pudo conectar (→ 503). */
 export class GatewayNetworkError extends Error { constructor(readonly timedOut = false) { super('gateway network error'); this.name = 'GatewayNetworkError'; } }
 

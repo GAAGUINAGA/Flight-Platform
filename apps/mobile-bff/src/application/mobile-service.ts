@@ -8,6 +8,11 @@ import { check, flightDate, flightNumber, searchInput, validatePassengersInput }
 
 type Json = Record<string, unknown>;
 const V2 = '/api/v2/vuelos';
+const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+/** Lo que el BFF exige de un 200 del Gateway (H3.2): campos obligatorios del contrato; si falta alguno es 502, nunca un 200 con datos incompletos. */
+export const validSearchBody = (body: unknown): boolean => isObject(body) && Number.isInteger(body.totalOffers) && Array.isArray(body.offers)
+  && body.offers.every((offer) => isObject(offer) && typeof offer.offerId === 'string' && Array.isArray(offer.itineraries) && offer.grandTotal !== undefined && offer.grandTotal !== null);
+export const validStatusBody = (body: unknown): boolean => isObject(body) && typeof body.flightNumber === 'string' && body.flightNumber !== '' && typeof body.status === 'string' && body.status !== '';
 const asJson = (value: unknown): Json => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Json : {});
 const asList = (value: unknown): Json[] => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'object' && entry !== null) as Json[] : []);
 const pick = (source: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
@@ -45,7 +50,7 @@ export class MobileService {
     const input = check(searchInput, body);
     assertSearchRules(input.itineraries, input.passengers, new Date(this.clock.now()));
     if (!ctx.fingerprint) throw validationFailed([{ path: 'X-Device-Fingerprint', passengerIndex: null, passengerId: null, field: 'X-Device-Fingerprint', uiField: 'X-Device-Fingerprint', itemIndex: null, reason: 'REQUIRED' }]);
-    const response = await this.gateway.read(ctx, { method: 'POST', path: `${V2}/search`, body: { itineraries: input.itineraries, passengers: input.passengers } });
+    const response = await this.gateway.read(ctx, { method: 'POST', path: `${V2}/search`, body: { itineraries: input.itineraries, passengers: input.passengers }, accept: [200], validate: validSearchBody });
     const raw = asJson(response.body); const offers = asList(raw.offers).map(offerView);
     return { totalOffers: typeof raw.totalOffers === 'number' ? raw.totalOffers : offers.length, offers };
   }
@@ -53,7 +58,7 @@ export class MobileService {
   /** E05. Público; el controlador pone `Cache-Control: public, max-age=30`. */
   async flightStatus(ctx: RequestContext, number: string, date: string | undefined): Promise<Json> {
     const parsedNumber = check(flightNumber, number); const parsedDate = check(flightDate, date);
-    const response = await this.gateway.read(ctx, { method: 'GET', path: `${V2}/flights/${parsedNumber}/status`, query: { date: parsedDate }, accept: [200, 404] });
+    const response = await this.gateway.read(ctx, { method: 'GET', path: `${V2}/flights/${parsedNumber}/status`, query: { date: parsedDate }, accept: [200, 404], validate: validStatusBody });
     if (response.status === 404) throw notFound();
     return statusView(response.body);
   }

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { classifyGatewayStatus, fromGatewayFailure, gatewayTimeout, gatewayUnavailable, safeInvalidParams, WAKING_GATEWAY_STATUSES } from '../domain/errors';
+import { badGateway, classifyGatewayStatus, fromGatewayFailure, gatewayTimeout, gatewayUnavailable, safeInvalidParams, WAKING_GATEWAY_STATUSES } from '../domain/errors';
 import { fieldsFromInvalidParams } from '../domain/fields';
 import { isValidTracestate, isValidTraceparent } from '../domain/correlation';
-import { GatewayNetworkError, type Clock, type GatewayPort, type GatewayResponse, type RequestContext, type Telemetry } from './ports';
+import { GatewayBadResponseError, GatewayNetworkError, type Clock, type GatewayPort, type GatewayResponse, type RequestContext, type Telemetry } from './ports';
 
 const V2 = '/api/v2/vuelos';
 /**
@@ -16,7 +16,7 @@ export const ALLOWED_GATEWAY_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; pat
 ];
 
 export interface GatewayPolicy { timeoutMs: number; coldTimeoutMs: number; coldAfterMs: number }
-export interface GatewayCall { method: 'GET' | 'POST'; path: string; query?: Record<string, string | undefined>; body?: unknown; auth?: boolean; idempotencyKey?: string; accept?: readonly number[] }
+export interface GatewayCall { method: 'GET' | 'POST'; path: string; query?: Record<string, string | undefined>; body?: unknown; auth?: boolean; idempotencyKey?: string; /** Estados que NO son falla: el conjunto EXACTO de éxitos de esa operación en el Gateway (H3.3); sin él, cualquier 2xx. */ accept?: readonly number[]; /** Forma que debe tener el cuerpo de un 2xx; si no, 502 (nunca un 200 con datos incompletos, H3.2). */ validate?: (body: unknown) => boolean }
 
 /**
  * Cliente del Gateway con la política de arranques en frío (diseño §2.8). Guarda en memoria `lastGatewayOkAt`:
@@ -60,6 +60,7 @@ export class GatewayClient {
       return response;
     } catch (error) {
       if (error instanceof GatewayNetworkError) { this.telemetry.recordError(error); throw warmingOnFailure ? gatewayUnavailable(true) : error.timedOut ? gatewayTimeout() : gatewayUnavailable(false); }
+      if (error instanceof GatewayBadResponseError) { this.telemetry.recordError(error); throw badGateway(); }
       throw error;
     } finally { span.end(); }
   }
@@ -73,12 +74,18 @@ export class GatewayClient {
     throw error;
   }
 
+  private accepted(call: GatewayCall, status: number): boolean { return call.accept ? call.accept.includes(status) : classifyGatewayStatus(status) === 'success'; }
+  private checkBody(call: GatewayCall, response: GatewayResponse): void {
+    if (call.validate && classifyGatewayStatus(response.status) === 'success' && !call.validate(response.body)) throw badGateway();
+  }
+
   /** Lectura (sin efectos). */
   async read(ctx: RequestContext, call: GatewayCall): Promise<GatewayResponse> {
     const cold = this.possiblyCold();
     const response = await this.send(ctx, call, cold ? this.policy.coldTimeoutMs : this.policy.timeoutMs, cold);
-    const accepted = call.accept ? call.accept.includes(response.status) : classifyGatewayStatus(response.status) === 'success';
+    const accepted = this.accepted(call, response.status);
     if (!accepted || (response.invalidBody && response.status !== 204)) this.failure(response, ctx, cold);
+    this.checkBody(call, response);
     return response;
   }
 
@@ -89,8 +96,9 @@ export class GatewayClient {
       if (this.possiblyCold()) throw gatewayUnavailable(true); // no despertó: no se envía nada
     }
     const response = await this.send(ctx, call, this.policy.timeoutMs, false);
-    const accepted = call.accept ? call.accept.includes(response.status) : classifyGatewayStatus(response.status) === 'success';
+    const accepted = this.accepted(call, response.status);
     if (!accepted || (response.invalidBody && response.status !== 204)) this.failure(response, ctx, false);
+    this.checkBody(call, response);
     return response;
   }
 
