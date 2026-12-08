@@ -16,6 +16,24 @@
                     <Label Text="Tu próximo viaje" Style="{StaticResource Eyebrow}" />
                     <Label Text="Inicio" Style="{StaticResource Heading}" />
                     <controls:LoadStateView x:Name="State" Retry="OnRetry" />
+                    <VerticalStackLayout BindingContext="{Binding Saved}" x:DataType="vm:SavedPassesViewModel" IsVisible="{Binding HasItems}" Spacing="{StaticResource SpaceS2}" AutomationId="saved-passes">
+                        <Label Text="Pase guardado en este teléfono" Style="{StaticResource SectionTitle}" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="{StaticResource SpaceS2}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SavedPassRef">
+                                    <Border Style="{StaticResource FareBox}" SemanticProperties.Description="{Binding Title}">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:SavedPassesViewModel}}, Path=OpenCommand}" CommandParameter="{Binding BookingId}" />
+                                        </Border.GestureRecognizers>
+                                        <VerticalStackLayout>
+                                            <Label Text="{Binding Title}" FontFamily="{StaticResource FontSemibold}" />
+                                            <Label Text="{Binding Detail}" Style="{StaticResource Muted}" />
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
 
                     <Border Style="{StaticResource Card}" IsVisible="{Binding HasNextTrip}" AutomationId="next-trip">
                         <VerticalStackLayout Spacing="{StaticResource SpaceS2}" x:DataType="vm:HomeViewModel">
