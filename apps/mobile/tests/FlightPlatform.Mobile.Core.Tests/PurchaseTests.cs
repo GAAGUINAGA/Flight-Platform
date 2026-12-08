@@ -10,7 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace FlightPlatform.Mobile.Core.Tests;
 
 /// <summary>M2 — la compra en el núcleo de la app: intenciones (claves), recuperación, forma de lo que se envía, reloj de la retención y pantallas (modelos de vista).</summary>
-public class PurchaseTests
+public partial class PurchaseTests
 {
     internal const string HoldId = "8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f";
 
@@ -20,6 +20,8 @@ public class PurchaseTests
         public Func<int, HoldResponse> OnHold { get; set; } = _ => new HoldResponse(HoldId, "HELD", T.Now.AddMinutes(15), 15, new Money("USD", "120.00"));
         public Func<int, HoldStatusResponse> OnStatus { get; set; } = _ => new HoldStatusResponse(HoldId, "HELD", 540, new Money("USD", "120.00"));
         public Func<int, BookingResponse> OnBooking { get; set; } = _ => Booked("COMPLETED");
+        /// <summary>Una respuesta que el prueba controla (lenta, perdida): si está, sustituye a <see cref="OnBooking"/>.</summary>
+        public Func<Task<BookingResponse>>? OnBookingAsync { get; set; }
         public Func<SeatMapsResponse> OnSeats { get; set; } = () => SeatMaps();
         public Func<ValidatePassengersRequest, ValidatePassengersResponse> OnValidate { get; set; } = _ => new ValidatePassengersResponse(true, []);
         public int Count(string op) => Calls.Count(c => c.Op == op);
@@ -28,7 +30,7 @@ public class PurchaseTests
         public Task<HoldResponse> CreateHoldAsync(HoldRequest request, string key, string? correlation = null, CancellationToken ct = default) { Calls.Add(("hold", key, correlation, J(request))); return Run(() => OnHold(Count("hold"))); }
         public Task<HoldStatusResponse> GetHoldAsync(string holdId, string? correlation = null, CancellationToken ct = default) { Calls.Add(("status", null, correlation, holdId)); return Run(() => OnStatus(Count("status"))); }
         public Task<ReleaseHoldResponse> ReleaseHoldAsync(string holdId, string? correlation = null, CancellationToken ct = default) { Calls.Add(("release", null, correlation, holdId)); return Task.FromResult(new ReleaseHoldResponse(holdId, true)); }
-        public Task<BookingResponse> CreateBookingAsync(CreateBookingRequest request, string key, string? correlation = null, CancellationToken ct = default) { Calls.Add(("booking", key, correlation, J(request))); return Run(() => OnBooking(Count("booking"))); }
+        public Task<BookingResponse> CreateBookingAsync(CreateBookingRequest request, string key, string? correlation = null, CancellationToken ct = default) { Calls.Add(("booking", key, correlation, J(request))); return OnBookingAsync is { } slow ? slow() : Run(() => OnBooking(Count("booking"))); }
         public Task<SeatMapsResponse> SeatMapsAsync(string offerId, IReadOnlyList<string> segmentIds, CancellationToken ct = default) { Calls.Add(("seatmaps", null, null, string.Join(',', segmentIds))); return Run(() => OnSeats()); }
         public Task<ValidatePassengersResponse> ValidatePassengersAsync(ValidatePassengersRequest request, CancellationToken ct = default) { Calls.Add(("validate", null, null, J(request))); return Run(() => OnValidate(request)); }
         public Task<PublicConfig> GetConfigAsync(CancellationToken ct = default) => Task.FromResult(new PublicConfig("0.1.0", "test", new CheckInWindow(48, 60), false));
@@ -74,6 +76,7 @@ public class PurchaseTests
         public PurchaseIntents Intents;
         public PurchaseService Service;
         public int Ids;
+        public string Sub => "";
         public Fixture(PassengerCounts? counts = null, bool fill = true)
         {
             Intents = new PurchaseIntents(Store, () => $"id-{++Ids}");
@@ -167,7 +170,7 @@ public class PurchaseTests
         f.Bff.OnBooking = _ => Booked(outcome);
         var result = await f.Service.BuyAsync();
         Assert.Equal(kind, result.Kind); Assert.Equal("XK7P2Q", result.Booking!.Booking.Pnr);
-        Assert.False(f.Intents.Has("booking")); // intención cerrada tras un resultado definitivo
+        Assert.False(f.Intents.Has("booking", f.Sub)); // intención cerrada tras un resultado definitivo
     }
 
     [Fact]
@@ -202,7 +205,7 @@ public class PurchaseTests
         f.Bff.OnBooking = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT");
         var result = await f.Service.BuyAsync();
         Assert.Equal(BuyKind.Unconfirmed, result.Kind); Assert.Equal(1, f.Bff.Count("booking")); Assert.Equal(0, f.Bff.Count("status"));
-        Assert.True(f.Intents.Has("booking")); Assert.True(f.Service.HasPendingPurchase);
+        Assert.True(f.Intents.Has("booking", f.Sub)); Assert.True(f.Service.HasPendingPurchase);
 
         var vm = f.Payment(); await vm.LoadAsync();
         Assert.True(vm.Unconfirmed); Assert.False(vm.CanPay); Assert.True(vm.CanVerify);
@@ -253,7 +256,7 @@ public class PurchaseTests
         var vm = f.Payment(); await vm.LoadAsync(); await vm.PayCommand.ExecuteAsync(null);
         f.Bff.OnStatus = _ => new HoldStatusResponse(HoldId, "EXPIRED", 0, new Money("USD", "120.00"));
         await vm.VerifyCommand.ExecuteAsync(null);
-        Assert.True(vm.ProblemCanSearch); Assert.False(vm.CanPay); Assert.False(vm.Unconfirmed); Assert.False(f.Intents.Has("booking"));
+        Assert.True(vm.ProblemCanSearch); Assert.False(vm.CanPay); Assert.False(vm.Unconfirmed); Assert.False(f.Intents.Has("booking", f.Sub));
     }
 
     [Fact]
@@ -267,7 +270,7 @@ public class PurchaseTests
         Assert.True(vm.CanPay);
         await vm.PayCommand.ExecuteAsync(null);
         Assert.True(vm.ProblemCanSearch); Assert.False(vm.CanPay); Assert.False(vm.Busy); Assert.False(vm.Unconfirmed);
-        Assert.False(f.Intents.Has("booking")); Assert.Equal(1, f.Bff.Count("booking"));
+        Assert.False(f.Intents.Has("booking", f.Sub)); Assert.Equal(1, f.Bff.Count("booking"));
     }
 
     [Fact]
@@ -303,31 +306,30 @@ public class PurchaseTests
         foreach (var marker in new[] { "Ana", "Pérez", "1712345678", "ana@example.com", "987654321", "1990-05-20" }) Assert.DoesNotContain(marker, snapshot);
     }
 
-    private sealed class FakeUser(string? sub) : FlightPlatform.Mobile.Core.Auth.ICurrentUser { public string? Sub { get; set; } = sub; }
-
     [Fact]
     public async Task ReturningFromSignInWithAnotherAccountDiscardsThePurchaseWithoutShowingIt_ButTheSameAccountResumes()
     {
         // H5: el borrador lleva el sub del dueño.
-        var f = new Fixture(); var user = new FakeUser("sub-A");
+        var f = new Fixture(); var user = new TestUser("sub-A");
         var service = new PurchaseService(f.Bff, f.Session, f.Intents, f.Runner(), f.Time, user);
         await service.BeginAsync(SampleOffer(), new PassengerCounts(1)); foreach (var d in f.Session.Drafts) Fixture.Fill(d);
         await service.HoldAsync(); f.Bff.OnBooking = _ => throw Net(); f.Bff.OnStatus = _ => throw Net(); await service.BuyAsync();
-        Assert.True(f.Intents.Has("booking"));
+        Assert.True(f.Intents.Has("booking", "sub-A"));
 
         Assert.True(service.ResumeAllowedFor("sub-A"));                       // la misma cuenta: se retoma, con sus datos
-        Assert.Equal("  Ana  ", f.Session.Drafts[0].FirstName); Assert.True(f.Intents.Has("booking"));
+        Assert.Equal("  Ana  ", f.Session.Drafts[0].FirstName); Assert.True(f.Intents.Has("booking", "sub-A"));
 
         Assert.False(service.ResumeAllowedFor("sub-B"));                      // otra cuenta: todo se borra sin mostrarse
         Assert.False(f.Session.Active); Assert.Empty(f.Session.Drafts); Assert.Null(f.Session.Hold);
-        Assert.False(f.Intents.Has("booking")); Assert.False(f.Intents.Has("hold"));
-        Assert.All(f.Store.Values.Values, v => Assert.True(string.IsNullOrEmpty(v) || !v.Contains("sub-A")));
+        Assert.False(f.Intents.Has("booking", "sub-B")); Assert.False(f.Intents.Has("hold", "sub-A")); // B no ve nada; lo de A (sin datos personales) espera su resolución con E09
+        Assert.True(f.Intents.Has("booking", "sub-A"));
+        Assert.All(f.Store.Values.Values, v => Assert.DoesNotContain("1712345678", v));
     }
 
     [Fact]
     public async Task APurchaseChosenWithoutASessionIsInheritedByWhoeverSignsIn()
     {
-        var f = new Fixture(); var service = new PurchaseService(f.Bff, f.Session, f.Intents, f.Runner(), f.Time, new FakeUser(null));
+        var f = new Fixture(); var service = new PurchaseService(f.Bff, f.Session, f.Intents, f.Runner(), f.Time, new TestUser(null));
         await service.BeginAsync(SampleOffer(), new PassengerCounts(1));
         Assert.True(service.ResumeAllowedFor("sub-A")); Assert.Equal("sub-A", f.Session.OwnerSub);
         Assert.False(service.ResumeAllowedFor("sub-B"));
@@ -340,7 +342,7 @@ public class PurchaseTests
         f.Bff.OnBooking = _ => throw Net();
         var result = await f.Service.BuyAsync();
         Assert.Equal(BuyKind.NotApplied, result.Kind);
-        Assert.True(f.Intents.Has("booking"));
+        Assert.True(f.Intents.Has("booking", f.Sub));
         f.Bff.OnBooking = _ => Booked("COMPLETED");
         var retry = await f.Service.BuyAsync(); // «Reintentar»: la MISMA clave
         Assert.Equal(BuyKind.Completed, retry.Kind);
@@ -365,7 +367,7 @@ public class PurchaseTests
         f.Bff.OnBooking = _ => throw Net(); f.Bff.OnStatus = _ => throw Net();
         var result = await f.Service.BuyAsync();
         Assert.Equal(BuyKind.Unconfirmed, result.Kind);
-        Assert.True(f.Intents.Has("booking")); // la clave se conserva para «Verificar»
+        Assert.True(f.Intents.Has("booking", f.Sub)); // la clave se conserva para «Verificar»
     }
 
     [Fact]
@@ -382,7 +384,7 @@ public class PurchaseTests
         var f = new Fixture(); await f.HoldAsync();
         f.Bff.OnBooking = _ => throw Err("PAYMENT_NOT_AUTHORIZED", "UNPROCESSABLE");
         await Assert.ThrowsAsync<BffException>(() => f.Service.BuyAsync());
-        Assert.False(f.Intents.Has("booking")); Assert.Equal(0, f.Bff.Count("status"));
+        Assert.False(f.Intents.Has("booking", f.Sub)); Assert.Equal(0, f.Bff.Count("status"));
     }
 
     // ---- Lo que se envía ----
@@ -424,7 +426,7 @@ public class PurchaseTests
     {
         var f = new Fixture(); await f.HoldAsync();
         await f.Service.ReleaseAsync();
-        Assert.Null(f.Session.Hold); Assert.False(f.Intents.Has("hold")); Assert.Equal(1, f.Bff.Count("release"));
+        Assert.Null(f.Session.Hold); Assert.False(f.Intents.Has("hold", f.Sub)); Assert.Equal(1, f.Bff.Count("release"));
     }
 
     [Fact]

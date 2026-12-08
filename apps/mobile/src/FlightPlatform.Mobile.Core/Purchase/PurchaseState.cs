@@ -39,6 +39,10 @@ public sealed class PassengerDraft(string passengerId, string passengerType)
 /// </summary>
 public sealed class PurchaseSession
 {
+    /// <summary>La máquina de estados: dice qué puede pasar y qué no (ver <see cref="PurchaseMachine"/>).</summary>
+    public PurchaseMachine Machine { get; } = new();
+    /// <summary>La petición de E11 tal como se envió por primera vez. Mientras la intención esté sin resolver es INMUTABLE: «Verificar» y «Reintentar» usan siempre esta (con la clave original), no los borradores.</summary>
+    public CreateBookingRequest? Frozen { get; set; }
     public Offer? Offer { get; private set; }
     public PassengerCounts Counts { get; private set; } = new(1);
     public Dictionary<string, FareChoice> Selections { get; } = [];
@@ -56,7 +60,9 @@ public sealed class PurchaseSession
     /// <summary>El resultado de la compra terminada (lo muestra la confirmación) y la oferta, para mostrar las horas locales de cada aeropuerto.</summary>
     public BookingResponse? Completed { get; private set; }
     public Offer? CompletedOffer { get; private set; }
-    public void Complete(BookingResponse booking) { Completed = booking; CompletedOffer = Offer; }
+    /// <summary>El <c>sub</c> de la cuenta dueña de la reserva mostrada: la confirmación solo se abre para ella.</summary>
+    public string? CompletedOwner { get; private set; }
+    public void Complete(BookingResponse booking, string? owner) { Completed = booking; CompletedOffer = Offer; CompletedOwner = owner; }
 
     /// <summary>La compra espera a que el usuario inicie sesión: al entrar, la app vuelve a la oferta elegida.</summary>
     public bool AwaitingLogin { get; set; }
@@ -73,7 +79,8 @@ public sealed class PurchaseSession
     /// <summary>Empieza una compra nueva con la oferta elegida: tarifa inicial = la más barata de cada tramo, y un borrador por pasajero.</summary>
     public void Begin(Offer offer, PassengerCounts counts)
     {
-        Reset(); Completed = null; CompletedOffer = null;
+        if (Machine.Unresolved) throw new InvalidPurchaseTransitionException(Machine.State, PurchaseTrigger.Choose); // con una compra sin resolver no se empieza otra
+        Reset(); Completed = null; CompletedOffer = null; CompletedOwner = null; Machine.Fire(PurchaseTrigger.Choose);
         CorrelationId = Guid.NewGuid().ToString();
         Offer = offer; Counts = counts;
         foreach (var itinerary in offer.Itineraries)
@@ -94,6 +101,7 @@ public sealed class PurchaseSession
 
     public void Reset()
     {
+        Machine.Fire(PurchaseTrigger.Reset); Frozen = null;
         Offer = null; ResumeRoute = null; OwnerSub = null; Counts = new(1); Selections.Clear(); Seats.Clear(); Drafts.Clear(); Hold = null; HoldSignature = null; Holder = ""; FieldErrors.Clear();
     }
 }

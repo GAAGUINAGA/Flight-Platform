@@ -99,6 +99,7 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
             var result = await purchase.BuyAsync(ShowScenarios ? Scenario.Value : null).ConfigureAwait(true);
             await HandleAsync(result).ConfigureAwait(true);
         }
+        catch (StaleOperationException) { /* la respuesta es de otra sesión: se descarta sin tocar nada */ }
         catch (BffException ex)
         {
             if (ex.Fields.Count > 0)
@@ -119,9 +120,13 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
     {
         switch (result.Kind)
         {
+            case BuyKind.Discarded: // la respuesta pertenece a otra sesión (cerró sesión o cambió de cuenta): ni estado ni navegación
+                break;
+            case BuyKind.NotAllowed:
+                SelectionLost = !purchase.Session.Machine.Unresolved && purchase.Session.Machine.State is not (PurchaseState.Held or PurchaseState.Passengers);
+                break;
             case BuyKind.Completed:
             case BuyKind.Pending:
-                purchase.Session.Complete(result.Booking!);
                 await purchase.ReleaseLocalAsync().ConfigureAwait(true);
                 await nav.GoToAsync(Routes.Confirmation).ConfigureAwait(true);
                 break;
@@ -149,6 +154,7 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
         if (paying || !CanVerify) return;
         paying = true; Busy = true; ProblemMessage = null; ProblemAction = ProblemAction.None;
         try { await HandleAsync(await purchase.VerifyPurchaseAsync(ShowScenarios ? Scenario.Value : null).ConfigureAwait(true)).ConfigureAwait(true); }
+        catch (StaleOperationException) { /* otra sesión: se descarta */ }
         catch (BffException ex)
         {
             var problem = PurchaseProblem.From(ex);
@@ -162,7 +168,8 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
 
     [RelayCommand]
     private void SelectMethod(PaymentMethod method) { foreach (var m in Methods) m.IsSelected = ReferenceEquals(m, method); SelectedMethod = method; }
-    [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task BackAsync() => nav.BackAsync();
+    // Con una compra sin resolver no se vuelve a los pasajeros (son inmutables): se sale al buscador y la compra se retoma desde allí.
+    [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task BackAsync() => purchase.Session.Machine.Unresolved ? nav.GoToAsync(Routes.Search) : nav.BackAsync();
     [RelayCommand(FlowExceptionsToTaskScheduler = true)] private Task FixAsync() => nav.GoToAsync(Routes.PassengerAt(0));
 
     [RelayCommand]

@@ -1,0 +1,26 @@
+## 2a: Verificar mi compra
+2026-12-08T11:20:06.868Z  GET /mobile/v1/holds/:holdId  ok  200
+2026-12-08T11:20:35.096Z  GET /mobile/v1/airports  ok  200
+2026-12-08T11:20:41.379Z  GET /mobile/v1/holds/:holdId  ok  200
+2026-12-08T11:20:41.641Z  GET /mobile/v1/holds/:holdId  ok  200
+2026-12-08T11:20:42.709Z  DELETE /mobile/v1/holds/:holdId  ok  200
+2026-12-08T11:20:42.724Z  DELETE /mobile/v1/holds/:holdId  ok  200
+2026-12-08T11:22:11.316Z  GET /mobile/v1/airports  ok  200
+2026-12-08T11:22:46.732Z  POST /mobile/v1/flights/search  ok  200
+2026-12-08T11:23:51.451Z  POST /mobile/v1/flights/search  ok  200
+2026-12-08T11:24:22.977Z  GET /mobile/v1/offers/:offerId/seatmaps  ok  200
+2026-12-08T11:24:56.447Z  POST /mobile/v1/holds  ok  200
+2026-12-08T11:24:57.530Z  GET /mobile/v1/holds/:holdId  ok  200
+2026-12-08T11:26:32.426Z  POST /mobile/v1/passengers/validate  ok  200
+2026-12-08T11:26:33.138Z  GET /mobile/v1/config  ok  200
+2026-12-08T11:26:35.264Z  GET /mobile/v1/holds/:holdId  ok  200
+## Reabrir tras matar la app (compra sin respuesta)
+2026-12-08T11:27:43.006Z  GET /mobile/v1/airports  ok  200
+2026-12-08T11:27:49.850Z  GET /mobile/v1/holds/:holdId  ok  200
+2026-12-08T11:27:51.149Z  DELETE /mobile/v1/holds/:holdId  ok  200
+2026-12-08T11:28:24.525Z  POST /mobile/v1/flights/search  ok  200
+2026-12-08T11:28:48.517Z  GET /mobile/v1/offers/:offerId/seatmaps  ok  200
+2026-12-08T11:29:22.263Z  POST /mobile/v1/holds  ok  200
+2026-12-08T11:29:23.608Z  GET /mobile/v1/holds/:holdId  ok  200
+## 1: Pagar con el tope de reservas activas
+2026-12-08T11:17:49.861Z  POST /mobile/v1/bookings  rejected  429  WEB_ACTIVE_BOOKINGS_LIMIT

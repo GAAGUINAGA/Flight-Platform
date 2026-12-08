@@ -38,6 +38,7 @@ public sealed partial class HoldBannerViewModel(PurchaseService purchase, TimePr
         }
         catch (BffException ex) when (ex.Category == "GONE" || ex.Code == "HOLD_EXPIRED") { clock.MarkExpired(); }
         catch (BffException ex) { Error = ex.Message; }
+        catch (StaleOperationException) { return; } // la respuesta es de otra sesión: no toca nada
         Publish();
     }
 

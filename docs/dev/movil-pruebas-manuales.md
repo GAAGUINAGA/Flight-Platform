@@ -56,7 +56,19 @@ En ambos: en los registros del BFF, los reintentos llevan el **mismo** `correlat
 
 1. Con la **cuenta A**, llega a **Datos de los pasajeros** y rellena nombre, documento y fecha. 2. Provoca la pérdida de sesión (cierra sesión desde otro dispositivo o espera a que la renovación sea rechazada) y toca **Continuar al pago**: la app abre **Acceso**. 3. Inicia sesión con la **cuenta B** (distinta). 4. **Debe pasar:** la app vuelve al **buscador**, **sin mostrar** nada de la cuenta A (ni el borrador ni la selección). 5. Repite 1–3 pero inicia sesión con la **misma cuenta A**: **debe pasar** que vuelva a **Datos de los pasajeros** con los datos que ya había.
 
-**Pasa/No pasa:** anota el resultado de cada punto en la bitácora de la auditoría de despliegue. Un fallo en 1, 2 o 5 bloquea el despliegue.
+### 6. Matar la app con el pago sin respuesta y volver a elegir LA MISMA oferta (H1 de MOVIL #12)
+
+Necesita una cuenta **por debajo del tope de reservas activas** (el Gateway responde 429 `WEB_ACTIVE_BOOKINGS_LIMIT` al llegar al límite; cancela reservas de prueba en la web antes). BFF local; detén el BFF **por su puerto**.
+
+1. Llega al **Pago** de una oferta. Toca **Pagar** y, **en cuanto el BFF reciba `POST /bookings`**, detén el BFF por su puerto (o usa un Gateway lento) para que la respuesta no llegue. 2. **Debe pasar:** «no confirmada» y sin poder pagar de nuevo. 3. **Mata la app** (cerrarla desde recientes o `adb shell am force-stop app.gabatair.mobile`), reinicia el BFF y **ábrela**. 4. **Debe pasar (en los registros del BFF):** lo **primero** que hace la app es `GET /holds/{holdId}` con el hold **original**; si la compra se aplicó, aparece el aviso «Tu compra anterior sí se realizó…» y **no** hay `POST /holds` ni `POST /bookings`; si no se aplicó, `DELETE /holds/{holdId}` (se libera) y la app queda libre. 5. Busca y **elige la misma oferta**: ahora sí se retiene una nueva. **Falla** si hay una segunda reserva, un `POST /holds` antes del `GET` del hold original, o un `POST /bookings` con clave nueva.
+
+### 7. Dos cuentas con el pago en curso (H3 de MOVIL #12)
+
+Necesita **dos cuentas** verificadas (A y B) y un Gateway lento (o detener y reanudar el BFF para retrasar la respuesta).
+
+1. Con **A**, llega al **Pago** y toca **Pagar**; mientras `POST /bookings` sigue en curso, **cierra sesión** y entra con **B**. 2. Deja que llegue la respuesta tardía de A. 3. **Debe pasar:** B **no** ve la pantalla de confirmación ni el código de reserva ni los nombres de A; B queda en el buscador. 4. Vuelve a entrar con **A**: la app **consulta el estado** de esa compra (la intención de A sigue guardada, sin datos personales) y, si se aplicó, avisa que sí se realizó. **Falla** si B ve algo de A.
+
+**Pasa/No pasa:** anota el resultado de cada punto en la bitácora de la auditoría de despliegue. Un fallo en 1, 2, 5, 6 o 7 bloquea el despliegue.
 
 ## M1 — Búsqueda y acceso
 

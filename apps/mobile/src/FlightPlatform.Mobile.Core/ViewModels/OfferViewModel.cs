@@ -337,6 +337,9 @@ public sealed partial class OfferViewModel(PurchaseService purchase, INavigator 
             Show(problem);
             if (problem.Action == ProblemAction.SignIn) await purchase.RequireLoginAsync(nav, Routes.Offer).ConfigureAwait(true);
         }
+        catch (PurchaseBlockedException ex) { Show(new PurchaseProblem(ex.Message, ProblemAction.None)); await nav.GoToAsync(Routes.Payment).ConfigureAwait(true); } // hay una compra sin resolver: se verifica en Pago
+        catch (InvalidPurchaseTransitionException) { Show(new PurchaseProblem("Esta compra ya no se puede continuar. Vuelve a buscar.", ProblemAction.Search)); }
+        catch (StaleOperationException) { /* otra sesión: se descarta */ }
         finally { Busy = false; }
     }
 

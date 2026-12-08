@@ -392,7 +392,17 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
     private async Task ChooseOfferAsync(OfferRow row)
     {
         if (purchase is null || nav is null) return;
-        await purchase.BeginAsync(row.Offer, searchedCounts).ConfigureAwait(true);
+        Purchase.BeginResult begun;
+        try { begun = await purchase.BeginAsync(row.Offer, searchedCounts).ConfigureAwait(true); }
+        catch (Purchase.StaleOperationException) { return; }
+        // Una compra anterior sin resolver se resuelve ANTES de empezar otra (E09 con el hold original): nunca se retiene otra ni se manda otro pago a ciegas.
+        if (!begun.Started)
+        {
+            ErrorMessage = begun.Message; Stage = LoadStage.Failed; CanRetry = false;
+            if (begun.Kind == Purchase.BeginKind.PreviousConfirmed) await nav.GoToAsync(Purchase.Routes.Confirmation).ConfigureAwait(true);
+            else if (begun.Kind == Purchase.BeginKind.Blocked && purchase.Session.Machine.Unresolved) await nav.GoToAsync(Purchase.Routes.Payment).ConfigureAwait(true);
+            return;
+        }
         if (sessions is { IsSignedIn: false }) { purchase.Session.AwaitingLogin = true; await nav.GoToAsync(Purchase.Routes.Login).ConfigureAwait(true); return; }
         purchase.Session.AwaitingLogin = false;
         await nav.GoToAsync(Purchase.Routes.Offer).ConfigureAwait(true);

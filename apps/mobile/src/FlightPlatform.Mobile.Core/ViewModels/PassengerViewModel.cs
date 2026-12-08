@@ -81,6 +81,8 @@ public sealed partial class PassengerViewModel(PurchaseService purchase, INaviga
     public async Task LoadAsync(int position)
     {
         var drafts = purchase.Session.Drafts;
+        // E11 ya salió y no se resolvió: los datos son INMUTABLES (se enviaron tal cual y «Verificar»/«Reintentar» usan esos mismos). Solo se vuelve al pago.
+        if (!purchase.CanEditPassengers) { draft = null; OnPropertyChanged(nameof(Ready)); await nav.GoToAsync(Routes.Payment).ConfigureAwait(true); return; }
         if (position < 0 || position >= drafts.Count) { draft = null; OnPropertyChanged(nameof(Ready)); return; }
         index = position; draft = drafts[position];
         Title = $"Pasajero {position + 1} · {PassengerTypes.Label(draft.PassengerType)}";
@@ -102,7 +104,8 @@ public sealed partial class PassengerViewModel(PurchaseService purchase, INaviga
 
     private void Store()
     {
-        if (draft is null) return;
+        if (draft is null || !purchase.CanEditPassengers) return;
+        purchase.NotifyEdited();
         draft.FirstName = FirstName; draft.LastName = LastName; draft.DocumentNumber = DocumentNumber; draft.BirthDate = DateInput.Format(BirthDate); draft.DocumentExpiryDate = DateInput.Format(DocumentExpiryDate);
         draft.Email = Email; draft.PhoneNational = PhoneNational;
         draft.DocumentType = DocumentType?.Value ?? "NATIONAL_ID"; draft.Gender = Gender?.Value ?? ""; draft.Nationality = Nationality?.Code ?? Countries.Default;
@@ -184,6 +187,7 @@ public sealed partial class PassengerViewModel(PurchaseService purchase, INaviga
             GeneralError = problem.Message;
             if (problem.Action == ProblemAction.SignIn) await purchase.RequireLoginAsync(nav, Routes.PassengerAt(index)).ConfigureAwait(true);
         }
+        catch (StaleOperationException) { /* otra sesión: se descarta */ }
         finally { Busy = false; }
     }
 

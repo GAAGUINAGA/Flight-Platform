@@ -10,7 +10,7 @@ public sealed record ConfirmationSegment(string Flight, string Route, string Tim
 public sealed record ConfirmationPassenger(string Name, string Document);
 
 /// <summary>Confirmación con el PNR (la web: <c>ConfirmationPage</c>). El documento solo se muestra enmascarado.</summary>
-public sealed partial class ConfirmationViewModel(PurchaseSession session, INavigator nav) : ObservableObject
+public sealed partial class ConfirmationViewModel(PurchaseSession session, INavigator nav, Auth.ICurrentUser? user = null) : ObservableObject
 {
     public ObservableCollection<ConfirmationSegment> Segments { get; } = [];
     public ObservableCollection<ConfirmationPassenger> Passengers { get; } = [];
@@ -32,8 +32,9 @@ public sealed partial class ConfirmationViewModel(PurchaseSession session, INavi
 
     public void Load()
     {
-        Segments.Clear(); Passengers.Clear();
-        var result = session.Completed;
+        Segments.Clear(); Passengers.Clear(); Pnr = ""; Total = ""; StatusText = ""; Heading = ""; Message = ""; IsPending = false; // nada de una reserva anterior queda a la vista
+        // La reserva solo se muestra a la cuenta dueña: otra cuenta (o ninguna) nunca ve el PNR ni los nombres de los pasajeros.
+        var result = user is null || session.CompletedOwner == user.Sub ? session.Completed : null;
         HasBooking = result is not null;
         if (result is null) return;
         var booking = result.Booking;
