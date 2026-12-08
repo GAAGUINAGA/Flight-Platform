@@ -22,10 +22,10 @@
                             <Label Text="{Binding NextTrip.Row.Route}" Style="{StaticResource CardTitle}" />
                             <Label Text="{Binding NextTrip.Row.Date}" Style="{StaticResource Muted}" />
                             <Label Text="{Binding NextTrip.Flight}" FontFamily="{StaticResource FontSemibold}" />
-                            <Label Text="{Binding NextTrip.Departure}" Style="{StaticResource SummaryValue}" />
-                            <Label Text="{Binding NextTrip.Arrival}" Style="{StaticResource SummaryValue}" />
+                            <Label Text="{Binding NextTrip.Departure}" />
+                            <Label Text="{Binding NextTrip.Arrival}" />
                             <Label Text="{Binding NextTrip.FlightStatus, StringFormat='Estado del vuelo: {0}'}" Style="{StaticResource Muted}" IsVisible="{Binding NextTrip.HasFlightStatus}" />
-                            <Label Text="{Binding NextTrip.Row.Pnr, StringFormat='Reserva {0}'}" Style="{StaticResource PnrText}" />
+                            <Label Text="{Binding NextTrip.Row.Pnr, StringFormat='Reserva {0}'}" FontFamily="{StaticResource FontBold}" FontSize="{StaticResource FontSizeLg}" TextColor="{StaticResource ColorPrimary}" HorizontalOptions="Start" />
                             <Button Text="Ver reserva" Command="{Binding OpenCommand}" CommandParameter="{Binding NextTrip.Row.BookingId}" AutomationId="open-next" />
                         </VerticalStackLayout>
                     </Border>

@@ -39,6 +39,7 @@
                                 </BindableLayout.ItemTemplate>
                             </VerticalStackLayout>
                             <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding BaggagePanel.HasMessage}">
+                                <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding BaggagePanel.IsError}" Value="True"><Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" /></DataTrigger></Border.Triggers>
                                 <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
                                     <Label Text="{Binding BaggagePanel.Message}" AutomationId="baggage-message" />
                                     <Button Text="Verificar" Command="{Binding VerifyCommand}" CommandParameter="baggage" Style="{StaticResource Secondary}" IsVisible="{Binding BaggagePanel.CanVerify}" />
@@ -65,6 +66,7 @@
                             </VerticalStackLayout>
                             <Button Text="Confirmar cambio de asientos" Command="{Binding ChangeSeatsCommand}" IsEnabled="{Binding SeatsPanel.CanAct}" AutomationId="seats-confirm" />
                             <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding SeatsPanel.HasMessage}">
+                                <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding SeatsPanel.IsError}" Value="True"><Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" /></DataTrigger></Border.Triggers>
                                 <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
                                     <Label Text="{Binding SeatsPanel.Message}" />
                                     <Button Text="Verificar" Command="{Binding VerifyCommand}" CommandParameter="seats" Style="{StaticResource Secondary}" IsVisible="{Binding SeatsPanel.CanVerify}" />
@@ -106,6 +108,7 @@
                                 </BindableLayout.ItemTemplate>
                             </VerticalStackLayout>
                             <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding DatePanel.HasMessage}">
+                                <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding DatePanel.IsError}" Value="True"><Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" /></DataTrigger></Border.Triggers>
                                 <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
                                     <Label Text="{Binding DatePanel.Message}" AutomationId="date-message" />
                                     <Button Text="Verificar" Command="{Binding VerifyCommand}" CommandParameter="datechange" Style="{StaticResource Secondary}" IsVisible="{Binding DatePanel.CanVerify}" />
@@ -128,6 +131,7 @@
                                 <Button Text="Confirmar cancelación" Command="{Binding ConfirmCancelCommand}" IsEnabled="{Binding CancelPanel.CanAct}" BackgroundColor="{StaticResource ColorError}" AutomationId="cancel-confirm" />
                             </VerticalStackLayout>
                             <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding CancelPanel.HasMessage}">
+                                <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding CancelPanel.IsError}" Value="True"><Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" /></DataTrigger></Border.Triggers>
                                 <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
                                     <Label Text="{Binding CancelPanel.Message}" AutomationId="cancel-message" />
                                     <Button Text="Verificar" Command="{Binding VerifyCommand}" CommandParameter="cancel" Style="{StaticResource Secondary}" IsVisible="{Binding CancelPanel.CanVerify}" />
