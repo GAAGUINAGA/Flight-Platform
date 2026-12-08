@@ -19,6 +19,8 @@ public sealed partial class HoldBannerViewModel(PurchaseService purchase, TimePr
     [ObservableProperty] private bool isActive;
     [ObservableProperty] private bool isLow;
     [ObservableProperty] private bool isExpired;
+    /// <summary>El contador llegó a 00:00 y el servidor aún no confirmó nada (E09 en curso o fallida): NO se puede pagar (MOVIL #11, H3). Vuelve a false cuando E09 da más tiempo.</summary>
+    [ObservableProperty] private bool isAtZero;
     [ObservableProperty] private string? error;
     [ObservableProperty] private string announcement = "";
     public Money? LockedPrice { get; private set; }
@@ -63,6 +65,7 @@ public sealed partial class HoldBannerViewModel(PurchaseService purchase, TimePr
     {
         IsActive = clock.Phase == HoldPhase.Active && !clock.NeedsConfirmation;
         IsExpired = clock.Phase == HoldPhase.Expired;
+        IsAtZero = clock.NeedsConfirmation;
         IsLow = clock.IsLow;
         Label = clock.Label;
         Announcement = clock.IsLow ? "Queda menos de un minuto para completar la compra." : "";

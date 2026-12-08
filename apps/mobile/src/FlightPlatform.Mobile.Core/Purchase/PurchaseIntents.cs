@@ -7,7 +7,7 @@ using FlightPlatform.Mobile.Core.Bff;
 namespace FlightPlatform.Mobile.Core.Purchase;
 
 /// <summary>Una intención de negocio: UNA Idempotency-Key (UUID v4) y el mismo X-Correlation-Id en la retención y en la reserva.</summary>
-public sealed record Intent(string Action, string IdempotencyKey, string CorrelationId);
+public sealed record Intent(string Action, string IdempotencyKey, string CorrelationId, string? Probe = null);
 
 /// <summary>
 /// Las intenciones de la compra (§2.9). Se guardan en almacenamiento persistente (preferencias, SIN cifrar) ANTES de enviar, y por eso contienen SOLO:
@@ -31,9 +31,9 @@ public sealed class PurchaseIntents
     }
 
     /// <summary>Lo que se ve de una intención sin resolver: nada de datos personales.</summary>
-    public sealed record Pending(string HoldId, string IdempotencyKey, string CorrelationId, string RequestHash);
+    public sealed record Pending(string HoldId, string IdempotencyKey, string CorrelationId, string RequestHash, string? Probe = null);
 
-    private sealed record Stored(string Sub, string? HoldId, string RequestHash, string IdempotencyKey, string CorrelationId);
+    private sealed record Stored(string Sub, string? HoldId, string RequestHash, string IdempotencyKey, string CorrelationId, string? Probe = null);
 
     /// <summary>SHA-256 (hex) de la petición canónica: sirve para reconocer «los mismos datos» sin guardarlos.</summary>
     public static string Hash(string canonicalRequest) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalRequest)));
@@ -42,14 +42,23 @@ public sealed class PurchaseIntents
     private static string Slot(string action, string sub) => $"{Prefix}{action}.{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sub)))[..16]}";
 
     /// <summary>La intención de <paramref name="action"/> para este dueño, hold y datos: la misma si coinciden, una nueva (ya guardada) si no.</summary>
-    public Intent Begin(string action, string canonicalRequest, string sub, string? holdId = null, string? correlationId = null)
+    public Intent Begin(string action, string canonicalRequest, string sub, string? holdId = null, string? correlationId = null, string? probe = null)
     {
         var hash = Hash(canonicalRequest);
         var current = Read(action, sub);
-        if (current is not null && current.Sub == sub && current.HoldId == holdId && current.RequestHash == hash) return new Intent(action, current.IdempotencyKey, current.CorrelationId);
-        var created = new Stored(sub, holdId, hash, generate(), correlationId ?? generate());
+        if (current is not null && current.Sub == sub && current.HoldId == holdId && current.RequestHash == hash) return new Intent(action, current.IdempotencyKey, current.CorrelationId, current.Probe);
+        var created = new Stored(sub, holdId, hash, generate(), correlationId ?? generate(), probe);
         store.Set(Slot(action, sub), JsonSerializer.Serialize(created, BffClient.Json)); // ANTES de enviar
-        return new Intent(action, created.IdempotencyKey, created.CorrelationId);
+        return new Intent(action, created.IdempotencyKey, created.CorrelationId, created.Probe);
+    }
+
+    /// <summary>El dato SIN datos personales que sirve para verificar después si la operación se aplicó (p. ej. las maletas que había antes), o null.</summary>
+    public string? ProbeOf(string action, string sub) => Read(action, sub) is { } s && s.Sub == sub ? s.Probe : null;
+
+    /// <summary>Cambia el dato de verificación de una intención guardada (p. ej. «el servidor sigue procesando»).</summary>
+    public void SetProbe(string action, string sub, string? probe)
+    {
+        if (Read(action, sub) is { } s && s.Sub == sub) store.Set(Slot(action, sub), JsonSerializer.Serialize(s with { Probe = probe }, BffClient.Json));
     }
 
     /// <summary>Cierra la intención salvo que el resultado sea incierto.</summary>
@@ -64,8 +73,11 @@ public sealed class PurchaseIntents
 
     public bool Has(string action, string sub) => Read(action, sub) is not null;
 
+    /// <summary>¿La intención guardada es de ESTA petición (mismos datos y dueño)? Si no, enviar otra con otra clave podría duplicar el efecto.</summary>
+    public bool Matches(string action, string sub, string canonicalRequest) => Read(action, sub) is { } s && s.Sub == sub && s.RequestHash == Hash(canonicalRequest);
+
     /// <summary>La compra de esta cuenta cuyo resultado se desconoce, si la hay (como máximo una).</summary>
-    public Pending? PendingBooking(string sub) => Read("booking", sub) is { HoldId: { } hold } s ? new Pending(hold, s.IdempotencyKey, s.CorrelationId, s.RequestHash) : null;
+    public Pending? PendingBooking(string sub) => Read("booking", sub) is { HoldId: { } hold } s ? new Pending(hold, s.IdempotencyKey, s.CorrelationId, s.RequestHash, s.Probe) : null;
 
     /// <summary>¿Hay una compra de ESTE hold y dueño cuyo resultado se desconoce? (la intención sigue guardada).</summary>
     public bool HasPending(string action, string sub, string holdId) => Read(action, sub) is { } s && s.Sub == sub && s.HoldId == holdId;

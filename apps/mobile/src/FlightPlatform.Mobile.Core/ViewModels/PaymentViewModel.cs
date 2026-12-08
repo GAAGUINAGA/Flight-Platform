@@ -56,7 +56,7 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
     public bool ProblemCanFix => ProblemAction == ProblemAction.FixPassengers;
     public bool ProblemCanSeats => ProblemAction == ProblemAction.ChooseSeats;
     public bool ProblemCanSearch => ProblemAction == ProblemAction.Search;
-    public bool CanPay => !Busy && !Unconfirmed && !SelectionLost && !Hold.IsExpired && Ready;
+    public bool CanPay => !Busy && !Unconfirmed && !SelectionLost && !Hold.IsExpired && !Hold.IsAtZero && Ready;
     public bool CanVerify => Unconfirmed && !Busy;
     public bool ShowPay => !Unconfirmed;
     public bool NotReady => !Ready;
@@ -68,8 +68,11 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
     partial void OnUnconfirmedChanged(bool value) { OnPropertyChanged(nameof(CanPay)); OnPropertyChanged(nameof(CanVerify)); OnPropertyChanged(nameof(ShowPay)); VerifyCommand.NotifyCanExecuteChanged(); }
     partial void OnReadyChanged(bool value) { OnPropertyChanged(nameof(CanPay)); OnPropertyChanged(nameof(NotReady)); }
 
+    private bool wired;
+
     public async Task LoadAsync()
     {
+        if (!wired) { wired = true; hold.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(HoldBannerViewModel.IsExpired) or nameof(HoldBannerViewModel.IsAtZero)) OnPropertyChanged(nameof(CanPay)); }; }
         if (SelectedMethod is null) SelectMethod(Methods[0]);
         var s = purchase.Session;
         Ready = s.Hold is not null && s.Drafts.Count > 0;
@@ -133,6 +136,10 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
             case BuyKind.NotApplied:
                 Unconfirmed = false;
                 Show(new PurchaseProblem("No pudimos completar el pago por un problema de conexión. Tu compra no se realizó: puedes volver a intentarlo.", ProblemAction.Retry));
+                break;
+            case BuyKind.StillProcessing:
+                Unconfirmed = true;
+                Show(new PurchaseProblem(PurchaseService.StillProcessingText, ProblemAction.None, result.Error?.CorrelationId));
                 break;
             case BuyKind.HoldLost:
                 Unconfirmed = false; SelectionLost = true;
