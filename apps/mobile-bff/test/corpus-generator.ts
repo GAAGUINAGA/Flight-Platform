@@ -24,7 +24,7 @@ const resolve = (node: Node): { node: Node; ref: string | undefined } => { let r
 
 function prng(seed: number): () => number { let state = seed >>> 0; return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32; }; }
 
-const TIMESTAMPS = ['2027-01-10T10:00:00-05:00', '2027-01-10T10:00:00Z', '2027-01-10T23:59:59.9999999+14:00', '2000-01-01T00:00:00-14:00', '2099-12-31T23:59:59.1Z', '2028-02-29T12:30:00+05:30'];
+const TIMESTAMPS = ['2027-01-10T10:00:00-05:00', '2027-01-10T10:00:00Z', '2027-01-10T23:59:59.9999999+14:00', '2000-01-01T00:00:00-14:00', '2099-12-31T23:59:59.1Z', '2028-02-29T12:30:00+05:30', '2027-01-11T03:00:00Z', '2027-01-09T23:30:00Z', '2027-01-23T01:30:00.000Z'];
 const POOLS: Record<string, Json[]> = {
   IataCode: ['UIO', 'GYE', 'AAA', 'ZZZ'], CurrencyCode: ['USD', 'EUR', 'XXX'], Amount: ['0', '0.0', '0.00', '1', '99.99', '120.5', '999999999999', '999999999999.9999', '0.0001'],
   CalendarDate: ['2000-01-01', '2099-12-31', '2028-02-29', '2027-01-10'], Timestamp: TIMESTAMPS, FlightNumber: ['GA1', 'GA1234', 'A1B2', 'AB123', 'ABC1'], CarrierCode: ['GA', 'AV', 'LA1', '00', 'A1']

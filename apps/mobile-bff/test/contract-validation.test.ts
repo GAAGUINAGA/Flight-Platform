@@ -86,7 +86,7 @@ function mutate(source: unknown, path: Path, replacement: unknown, remove = fals
   if (remove) { if (Array.isArray(node)) node.splice(last as number, 1); else delete node[last]; } else node[last] = replacement;
   return copy;
 }
-const REPLACEMENTS: unknown[] = [null, '', 'x', 'abc-123', 0, -1, 1.5, 1e12, 2147483648, true, [], {}, [{}], { a: 1 }, '2027-13-45', '2027-01-10T10:00:00-05:00', 'NOPE'];
+const REPLACEMENTS: unknown[] = [null, '', 'x', 'abc-123', 0, -1, 1.5, 1e12, 2147483648, true, [], {}, [{}], { a: 1 }, '2027-13-45', '2027-01-10T10:00:00-05:00', '2027-01-11T03:00:00Z', '2027-01-10T04:59:00Z', 'NOPE'];
 // Generador pseudoaleatorio con semilla (determinista).
 function prng(seed: number): () => number { let state = seed >>> 0; return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32; }; }
 
@@ -94,7 +94,8 @@ function prng(seed: number): () => number { let state = seed >>> 0; return () =>
 interface Target { name: string; schema: string; good: unknown; identity: (body: unknown) => boolean; call: (base: string) => Promise<{ status: number; body: unknown }> }
 /** Oráculo de identidad escrito aparte del servicio: la petición de las pruebas es GA101 el 2027-01-10 (estado) y UIO→GYE el 2027-01-10 (búsqueda). */
 const at = (value: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((node, key) => (typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined), value);
-const day = (value: unknown): unknown => (typeof value === 'string' ? value.slice(0, 10) : undefined);
+/** Fecha LOCAL de Ecuador (UTC−5 fijo, sin horario de verano), calculada a mano e independiente del servicio: el origen de las peticiones de esta prueba es UIO. */
+const day = (value: unknown): unknown => { const ms = typeof value === 'string' ? Date.parse(value) : NaN; return Number.isNaN(ms) ? undefined : new Date(ms - 5 * 3_600_000).toISOString().slice(0, 10); };
 const statusIdentity = (body: unknown): boolean => at(body, 'flightNumber') === 'GA101' && at(body, 'date') === '2027-01-10' && day(at(body, 'departure', 'scheduledAt')) === '2027-01-10';
 const searchIdentity = (body: unknown): boolean => {
   const offers = at(body, 'offers'); if (!Array.isArray(offers)) return false;

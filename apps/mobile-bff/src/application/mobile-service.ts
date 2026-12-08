@@ -4,6 +4,7 @@ import { validatePassengers } from './passenger-validation';
 import type { Clock, RequestContext } from './ports';
 import { assertSearchRules } from './search-validation';
 import { AIRPORTS } from '../vendor/airports';
+import { zoneOf } from '../vendor/airport-zones';
 import { check, flightDate, flightNumber, searchInput, validatePassengersInput } from './validation';
 
 type Json = Record<string, unknown>;
@@ -22,11 +23,27 @@ const pick = (source: Json, keys: readonly string[]): Json => Object.fromEntries
  * IDENTIDAD de la respuesta (auditoría MOVIL #6, H6.3): que el cuerpo cumpla el esquema no basta, tiene que ser la respuesta a lo que se pidió.
  * Una respuesta de otro vuelo, de otra fecha o de otra ruta es un 502; el registro lleva solo la regla que falló (`identity:...`), sin valores ni PII.
  */
-const localDate = (timestamp: unknown): string | undefined => (typeof timestamp === 'string' ? timestamp.slice(0, 10) : undefined); // el desfase del propio dato es el del aeropuerto de origen
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+/**
+ * Fecha LOCAL (`AAAA-MM-DD`) del instante en la zona del aeropuerto de origen (tabla del BFF, §3.7; auditoría MOVIL #7, H7.1). El Gateway entrega las horas en UTC:
+ * nunca se compara el día UTC ni el prefijo del texto. Aeropuerto fuera de la tabla → 502 `identity:originZone`.
+ */
+export function originLocalDate(timestamp: unknown, origin: unknown): string | undefined {
+  const zone = typeof origin === 'string' ? zoneOf(origin) : undefined;
+  if (zone === undefined) throw badGateway('identity:originZone');
+  const instant = typeof timestamp === 'string' ? new Date(timestamp) : undefined;
+  if (instant === undefined || Number.isNaN(instant.getTime())) return undefined;
+  let formatter = zoneFormatters.get(zone);
+  if (formatter === undefined) { formatter = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }); zoneFormatters.set(zone, formatter); }
+  const found: Record<string, string> = {};
+  for (const part of formatter.formatToParts(instant)) found[part.type] = part.value;
+  return `${found.year}-${found.month}-${found.day}`;
+}
 function assertStatusIdentity(view: Json, number: string, date: string): void {
   if (view.flightNumber !== number) throw badGateway('identity:flightNumber');
   if (view.date !== date) throw badGateway('identity:date');
-  if (localDate(asJson(view.departure).scheduledAt) !== date) throw badGateway('identity:scheduledAt');
+  const departure = asJson(view.departure);
+  if (originLocalDate(departure.scheduledAt, departure.iataCode) !== date) throw badGateway('identity:scheduledAt');
 }
 function assertSearchIdentity(offers: Json[], requested: ReadonlyArray<{ origin: string; destination: string; departureDate: string }>): void {
   offers.forEach((offer) => {
@@ -38,7 +55,7 @@ function assertSearchIdentity(offers: Json[], requested: ReadonlyArray<{ origin:
       if (first === undefined || last === undefined) throw badGateway('identity:segments');
       if (asJson(first.departure).iataCode !== want.origin) throw badGateway('identity:origin');
       if (asJson(last.arrival).iataCode !== want.destination) throw badGateway('identity:destination');
-      if (localDate(asJson(first.departure).at) !== want.departureDate) throw badGateway('identity:departureDate');
+      if (originLocalDate(asJson(first.departure).at, want.origin) !== want.departureDate) throw badGateway('identity:departureDate');
     });
   });
 }
