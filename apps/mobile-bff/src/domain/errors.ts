@@ -43,6 +43,7 @@ const MESSAGES: Record<string, string> = {
   HOLD_ALREADY_CONSUMED: 'Esa selección ya se convirtió en una reserva.',
   SEAT_TAKEN: 'Ese asiento acaba de ser ocupado. Elige otro.',
   SEAT_CABIN_MISMATCH: 'Ese asiento no pertenece a la cabina elegida.',
+  INFANT_SEAT_NOT_ALLOWED: 'Los infantes no ocupan asiento.',
   INFANT_WITHOUT_ADULT: 'Cada infante debe viajar con un adulto.',
   PASSENGER_COUNT_MISMATCH: 'La cantidad de pasajeros no coincide con la selección.',
   DOCUMENT_EXPIRED: 'El documento de uno de los pasajeros está vencido.',
