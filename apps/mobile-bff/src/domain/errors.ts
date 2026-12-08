@@ -16,7 +16,7 @@ export class PublicError extends Error {
   readonly code: string; readonly category: ErrorCategory; readonly httpStatus: number; readonly retryAfterSeconds: number | null; readonly fields: FieldError[]; readonly warming: boolean;
   constructor(init: PublicErrorInit, message = messageFor(init.code, init.category)) {
     super(message); this.name = 'PublicError'; this.code = init.code; this.category = init.category; this.httpStatus = init.httpStatus;
-    this.retryAfterSeconds = init.retryAfterSeconds ?? null; this.fields = init.fields ?? []; this.warming = init.warming ?? false;
+    this.retryAfterSeconds = init.retryAfterSeconds === undefined || init.retryAfterSeconds === null ? null : Math.min(RETRY_AFTER_MAX, Math.max(RETRY_AFTER_MIN, Math.floor(init.retryAfterSeconds))); this.fields = init.fields ?? []; this.warming = init.warming ?? false;
   }
   /** Solo la indisponibilidad y el límite de ritmo se pueden reintentar (diseño §2.4). */
   get retryable(): boolean { return this.category === 'UNAVAILABLE' || this.category === 'RATE_LIMITED'; }
@@ -106,6 +106,22 @@ export function classifyGatewayStatus(status: number): GatewayStatusClass {
   return 'bad-gateway';
 }
 
+/** Rango de `retryAfterSeconds` en el contrato (auditoría MOVIL #5, H4.4): 1 a 3600 s. */
+export const RETRY_AFTER_MIN = 1;
+export const RETRY_AFTER_MAX = 3600;
+const clampRetry = (seconds: number): number => Math.min(RETRY_AFTER_MAX, Math.max(RETRY_AFTER_MIN, Math.floor(seconds)));
+/**
+ * `Retry-After` del Gateway es un dato externo: un número (también negativo, decimal o enorme) se limita al rango; una fecha HTTP se convierte en segundos desde ahora y se limita;
+ * cualquier otra cosa se descarta (`null`). Nunca devuelve un valor fuera del rango del contrato.
+ */
+export function parseRetryAfter(value: string | null | undefined, nowMs: number = Date.now()): number | null {
+  if (value === undefined || value === null) return null;
+  const text = value.trim();
+  if (/^[+-]?\d+(\.\d+)?$/.test(text)) { const seconds = Number(text); return Number.isFinite(seconds) ? clampRetry(seconds) : RETRY_AFTER_MAX; }
+  if (/^[A-Za-z]{3},/.test(text)) { const at = Date.parse(text); if (Number.isFinite(at)) return clampRetry((at - nowMs) / 1000); }
+  return null;
+}
+
 export interface GatewayFailure { status: number; body?: unknown; retryAfter?: string | null; invalidBody?: boolean }
 /** Traduce una respuesta de error del Gateway (ProblemDetails v2) a un error público. `fields` los arma `fieldsFromInvalidParams` (fields.ts). */
 export function fromGatewayFailure(failure: GatewayFailure, fields: FieldError[] = []): PublicError {
@@ -122,8 +138,7 @@ export function fromGatewayFailure(failure: GatewayFailure, fields: FieldError[]
   else if (code === 'UNAUTHORIZED' || category === 'UNAUTHENTICATED') code = 'UNAUTHENTICATED';
   else if (category === 'FORBIDDEN') code = 'FORBIDDEN';
   else if (!(code in MESSAGES) || failure.invalidBody) code = category === 'INTERNAL' ? 'INTERNAL_ERROR' : category === 'UNAVAILABLE' ? 'PROVIDER_UNAVAILABLE' : 'UNKNOWN_GATEWAY_ERROR';
-  const seconds = failure.retryAfter !== undefined && failure.retryAfter !== null ? Number(failure.retryAfter) : NaN;
-  return new PublicError({ code, category, httpStatus: failure.status, retryAfterSeconds: Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : null, fields });
+  return new PublicError({ code, category, httpStatus: failure.status, retryAfterSeconds: parseRetryAfter(failure.retryAfter), fields });
 }
 
 export const validationFailed = (fields: FieldError[] = []): PublicError => new PublicError({ code: 'VALIDATION_FAILED', category: 'VALIDATION', httpStatus: 400, fields });

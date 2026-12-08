@@ -119,6 +119,19 @@ public class BffClientTests
         Assert.True(ex.Warming); Assert.True(ex.Retryable); Assert.Equal(5, ex.RetryAfterSeconds);
     }
 
+    // Auditoría MOVIL #5, H4.4: el Retry-After del Gateway llega como dato externo; un valor fuera de rango no puede hacer perder el error estructurado.
+    [Theory]
+    [InlineData("2147483648", 3600)] [InlineData("9223372036854775807", 3600)] [InlineData("99999999999999999999999", 3600)] [InlineData("3601", 3600)]
+    [InlineData("-5", 1)] [InlineData("0", 1)] [InlineData("1.5", 1)] [InlineData("7.9", 7)] [InlineData("1e3", 1000)] [InlineData("42", 42)] [InlineData("null", null)]
+    [InlineData("\"7\"", null)] [InlineData("\"Wed, 21 Oct 2026 07:28:00 GMT\"", null)] [InlineData("true", null)] [InlineData("{}", null)] [InlineData("[1]", null)]
+    public async Task ARateLimitWithAnyRetryAfterKeepsItsStructuredError(string raw, int? expected)
+    {
+        var f = new Fixture((_, _) => T.Json((HttpStatusCode)429,
+            "{\"error\":{\"code\":\"RATE_LIMIT_EXCEEDED\",\"category\":\"RATE_LIMITED\",\"message\":\"x\",\"retryable\":true,\"retryAfterSeconds\":" + raw + ",\"correlationId\":\"c-1\",\"fields\":[]}}"));
+        var ex = await Assert.ThrowsAsync<BffException>(() => f.Client.HealthAsync(false));
+        Assert.Equal("RATE_LIMIT_EXCEEDED", ex.Code); Assert.Equal("RATE_LIMITED", ex.Category); Assert.True(ex.Retryable); Assert.Equal("c-1", ex.CorrelationId); Assert.Equal(expected, ex.RetryAfterSeconds);
+    }
+
     [Theory]
     [InlineData(502)] [InlineData(503)] [InlineData(504)]
     public async Task ABalancerErrorWithoutOurBodyIsTreatedAsWarming(int status)

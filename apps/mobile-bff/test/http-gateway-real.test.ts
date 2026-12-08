@@ -35,14 +35,40 @@ const schemaName = (op: Operation, status: number): string | undefined => {
 };
 
 const SECRET = 'SECRETO-DEL-GATEWAY';
-const offer = { offerId: 'o1', airline: { code: 'GA', name: 'GabatAIR' }, grandTotal: { currency: 'USD', total: '120.00' }, itineraries: [{ itineraryId: 'i1', totalDurationMinutes: 55, stopsCount: 0, segments: [{ segmentId: 's1', flightNumber: 'GA101', departure: { iataCode: 'UIO', at: '2027-01-10T10:00:00-05:00' }, arrival: { iataCode: 'GYE', at: '2027-01-10T10:55:00-05:00' } }], pricingOptions: [{ cabinClass: 'ECONOMY', fareBrand: 'BASIC', availableSeats: 9, fareRules: { isRefundable: false, isChangeable: true }, baggageAllowance: { carryOnIncluded: 1 }, pricePerPassengerType: [{ passengerType: 'ADULT', price: { currency: 'USD', total: '120.00' } }] }] }] };
-const status200 = { flightNumber: 'GA101', date: '2027-01-10', status: 'SCHEDULED', departure: { iataCode: 'UIO' }, arrival: { iataCode: 'GYE' } };
+const offer = { offerId: 'o1', airline: { code: 'GA', name: 'GabatAIR' }, grandTotal: { currency: 'USD', total: '120.00' }, itineraries: [{ itineraryId: 'i1', totalDurationMinutes: 55, stopsCount: 0, segments: [{ segmentId: 's1', flightNumber: 'GA101', marketingCarrier: 'GA', operatingCarrier: 'GA', departure: { iataCode: 'UIO', at: '2027-01-10T10:00:00-05:00' }, arrival: { iataCode: 'GYE', at: '2027-01-10T10:55:00-05:00' } }], pricingOptions: [{ cabinClass: 'ECONOMY', fareBrand: 'BASIC', availableSeats: 9, fareRules: { isRefundable: false, isChangeable: true }, baggageAllowance: { carryOnIncluded: 1 }, pricePerPassengerType: [{ passengerType: 'ADULT', price: { currency: 'USD', total: '120.00' } }] }] }] };
+const status200 = { flightNumber: 'GA101', date: '2027-01-10', marketingCarrier: 'GA', operatingCarrier: 'GA', status: 'SCHEDULED', delayMinutes: 0, departure: { iataCode: 'UIO', scheduledAt: '2027-01-10T10:00:00-05:00' }, arrival: { iataCode: 'GYE', scheduledAt: '2027-01-10T10:55:00-05:00' } };
 const searchGood = { totalOffers: 1, offers: [offer] };
 
-interface Route { key: string; method: 'get' | 'post'; path: string; gateway: string; good: unknown; operation: string; missing: unknown }
+interface Route { mutations: Array<[string, unknown]>; key: string; method: 'get' | 'post'; path: string; gateway: string; good: unknown; operation: string; missing: unknown }
 const ROUTES: Route[] = [
-  { key: 'POST /mobile/v1/flights/search', method: 'post', path: '/mobile/v1/flights/search', gateway: '/search', good: searchGood, operation: 'POST /mobile/v1/flights/search', missing: { offers: [{}] } },
-  { key: 'GET /mobile/v1/flights/{flightNumber}/status', method: 'get', path: '/mobile/v1/flights/GA101/status?date=2027-01-10', gateway: '/status', good: status200, operation: 'GET /mobile/v1/flights/{flightNumber}/status', missing: { date: '2027-01-10' } }
+  { mutations: [
+      ['oferta con un itinerario vacío {}', { totalOffers: 1, offers: [{ ...offer, itineraries: [{}] }] }],
+      ['oferta con itineraries vacío []', { totalOffers: 1, offers: [{ ...offer, itineraries: [] }] }],
+      ['itinerario sin segments', { totalOffers: 1, offers: [{ ...offer, itineraries: [{ ...offer.itineraries[0], segments: [] }] }] }],
+      ['itinerario sin pricingOptions', { totalOffers: 1, offers: [{ ...offer, itineraries: [{ ...offer.itineraries[0], pricingOptions: [] }] }] }],
+      ['tramo vacío {}', { totalOffers: 1, offers: [{ ...offer, itineraries: [{ ...offer.itineraries[0], segments: [{}] }] }] }],
+      ['precio sin currency', { totalOffers: 1, offers: [{ ...offer, grandTotal: { total: '1' } }] }],
+      ['opción de cabina sin fareRules', { totalOffers: 1, offers: [{ ...offer, itineraries: [{ ...offer.itineraries[0], pricingOptions: [{ ...offer.itineraries[0].pricingOptions[0], fareRules: undefined }] }] }] }],
+      ['totalOffers decimal', { ...searchGood, totalOffers: 1.5 }],
+      ['totalOffers como cadena', { ...searchGood, totalOffers: '1' }],
+      ['oferta que no es un objeto', { totalOffers: 1, offers: [7] }],
+      ['stopsCount fuera de rango', { totalOffers: 1, offers: [{ ...offer, itineraries: [{ ...offer.itineraries[0], stopsCount: 2147483648 }] }] }],
+      ['cabinClass desconocida', { totalOffers: 1, offers: [{ ...offer, itineraries: [{ ...offer.itineraries[0], pricingOptions: [{ ...offer.itineraries[0].pricingOptions[0], cabinClass: 'GOLD' }] }] }] }],
+      ['fecha del tramo inválida', { totalOffers: 1, offers: [{ ...offer, itineraries: [{ ...offer.itineraries[0], segments: [{ ...offer.itineraries[0].segments[0], departure: { iataCode: 'UIO', at: 'ayer' } }] }] }] }]
+    ], key: 'POST /mobile/v1/flights/search', method: 'post', path: '/mobile/v1/flights/search', gateway: '/search', good: searchGood, operation: 'POST /mobile/v1/flights/search', missing: { offers: [{}] } },
+  { mutations: [
+      ['delayMinutes como cadena', { ...status200, delayMinutes: '15' }],
+      ['delayMinutes decimal', { ...status200, delayMinutes: 15.5 }],
+      ['delayMinutes fuera de rango (2147483648)', { ...status200, delayMinutes: 2147483648 }],
+      ['delayMinutes fuera de rango (negativo enorme)', { ...status200, delayMinutes: -2147483649 }],
+      ['delayMinutes fuera de rango (más de una semana)', { ...status200, delayMinutes: 10081 }],
+      ['status desconocido', { ...status200, status: 'EXPLODED' }],
+      ['sin marketingCarrier', { ...status200, marketingCarrier: undefined }],
+      ['departure vacío {}', { ...status200, departure: {} }],
+      ['arrival sin scheduledAt', { ...status200, arrival: { iataCode: 'GYE' } }],
+      ['scheduledAt inválido', { ...status200, departure: { iataCode: 'UIO', scheduledAt: 'pronto' } }],
+      ['date inválida', { ...status200, date: '2027-02-31' }]
+    ], key: 'GET /mobile/v1/flights/{flightNumber}/status', method: 'get', path: '/mobile/v1/flights/GA101/status?date=2027-01-10', gateway: '/status', good: status200, operation: 'GET /mobile/v1/flights/{flightNumber}/status', missing: { date: '2027-01-10' } }
 ];
 const searchBody = { itineraries: [{ origin: 'UIO', destination: 'GYE', departureDate: '2027-01-10' }], passengers: { adults: 1 } };
 
@@ -53,6 +79,7 @@ const TIMEOUT = 400;
 interface Case { name: string; behavior: Behavior; cold: [number, string, boolean?]; active: [number, string, boolean?] }
 const BAD: [number, string] = [502, 'BAD_GATEWAY'];
 const CASES: Case[] = [
+  { name: '101 Switching Protocols sin cambio de protocolo y cierre (UND_ERR_SOCKET)', behavior: (req) => { req.socket.end('HTTP/1.1 101 Switching Protocols\r\nConnection: close\r\n\r\n'); }, cold: BAD, active: BAD },
   { name: '3xx con Location (302)', behavior: (_q, res) => { res.writeHead(302, { Location: `http://interno.invalid/${SECRET}` }); res.end(); }, cold: BAD, active: BAD },
   { name: '3xx con Location (308) y cuerpo', behavior: (_q, res) => { res.writeHead(308, { Location: '/otro' }); res.end(SECRET); }, cold: BAD, active: BAD },
   { name: '200 con el cuerpo cortado, retenido hasta agotar el plazo', behavior: (_q, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '900' }); res.write('{"flightNumber":"GA101","totalOf'); /* no termina */ }, cold: [503, 'GATEWAY_UNAVAILABLE', true], active: [504, 'GATEWAY_TIMEOUT'] },
@@ -65,7 +92,7 @@ const CASES: Case[] = [
   { name: 'cuerpo enorme (sobre el límite, con Content-Length)', behavior: (_q, res) => json(res, 200, JSON.stringify({ pad: SECRET.repeat(200) })), cold: BAD, active: BAD },
   { name: 'cuerpo enorme (sobre el límite, por trozos, sin Content-Length)', behavior: (_q, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.write('{"pad":"'); for (let i = 0; i < 60; i++) res.write(SECRET.repeat(2)); res.end('"}'); }, cold: BAD, active: BAD },
   { name: 'conexión cerrada a mitad del cuerpo', behavior: (_q, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '900' }); res.write('{"flightNumber":"GA'); setTimeout(() => res.socket?.destroy(), 20); }, cold: BAD, active: BAD },
-  { name: 'conexión cerrada sin responder', behavior: (req) => { req.socket.destroy(); }, cold: [503, 'GATEWAY_UNAVAILABLE', true], active: [503, 'GATEWAY_UNAVAILABLE', false] },
+  { name: 'conexión cerrada sin responder (UND_ERR_SOCKET, después de conectar)', behavior: (req) => { req.socket.destroy(); }, cold: BAD, active: BAD },
   { name: '201 con JSON válido', behavior: (_q, res, route) => json(res, 201, JSON.stringify(route.good)), cold: BAD, active: BAD },
   { name: '202 con JSON válido', behavior: (_q, res, route) => json(res, 202, JSON.stringify(route.good)), cold: BAD, active: BAD },
   { name: '204 sin cuerpo', behavior: (_q, res) => { res.writeHead(204); res.end(); }, cold: BAD, active: BAD },
@@ -80,6 +107,11 @@ const CASES: Case[] = [
   { name: 'cabeceras duplicadas de Content-Length (protocolo inválido)', behavior: (req) => { req.socket.end(`HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nContent-Length: 5\r\n\r\n{}`); }, cold: BAD, active: BAD }
 ];
 
+// [descripción, cabecera Retry-After, retryAfterSeconds esperado]: siempre dentro de 1..3600 o descartado (nunca fuera de rango).
+const RETRY_AFTER: Array<[string, string | undefined, number | null]> = [
+  ['2147483648', '2147483648', 3600], ['9223372036854775807', '9223372036854775807', 3600], ['negativo (-5)', '-5', 1], ['cero', '0', 1], ['decimal (7.9)', '7.9', 7], ['razonable (30)', '30', 30],
+  ['no numérico (abc)', 'abc', null], ['vacío', '', null], ['fecha HTTP lejana', 'Tue, 08 Dec 2099 12:00:00 GMT', 3600], ['fecha HTTP pasada', 'Mon, 07 Dec 2020 12:00:00 GMT', 1], ['ausente', undefined, null]
+];
 let server: Server; let port = 0; let behavior: Behavior; let target = 0;
 const sockets = new Set<Socket>();
 
@@ -105,9 +137,9 @@ async function make(): Promise<{ app: Awaited<ReturnType<typeof createApp>>; cli
 const apps: Array<{ close(): Promise<void> }> = [];
 afterAll(async () => { await Promise.all(apps.map((a) => a.close())); });
 const goodBehavior: Behavior = (_q, res, route) => json(res, 200, JSON.stringify(route.good));
-async function hit(app: Awaited<ReturnType<typeof createApp>>, route: Route): Promise<{ status: number; body: Record<string, unknown> }> {
+async function hit(app: Awaited<ReturnType<typeof createApp>>, route: Route): Promise<{ status: number; body: Record<string, unknown>; headers?: Record<string, string> }> {
   const http = request(app.getHttpServer()); const req = route.method === 'get' ? http.get(route.path) : http.post(route.path).send(searchBody);
-  const res = await req.set('X-Device-Fingerprint', 'device-fingerprint-0001'); return { status: res.status, body: res.body as Record<string, unknown> };
+  const res = await req.set('X-Device-Fingerprint', 'device-fingerprint-0001'); return { status: res.status, body: res.body as Record<string, unknown>, headers: res.headers as Record<string, string> };
 }
 function check(route: Route, seen: { status: number; body: Record<string, unknown> }): void {
   const entry = Object.entries(doc.paths).flatMap(([p, ms]) => Object.entries(ms).map(([m, op]) => ({ key: `${m.toUpperCase()} ${p}`, op }))).find((o) => o.key === route.operation)!;
@@ -119,6 +151,19 @@ function check(route: Route, seen: { status: number; body: Record<string, unknow
 
 describe('H3.1–H3.3: adaptador HTTP real contra un servidor node:http real', () => {
   for (const route of ROUTES) describe(route.key, () => {
+    for (const [name, body] of route.mutations) for (const mode of ['cold', 'active'] as const) it(`200 con datos incompletos o fuera de contrato: ${name} — Gateway ${mode === 'cold' ? 'frío' : 'activo'}`, async () => {
+      current = route; const { app } = await make(); apps.push(app);
+      if (mode === 'active') { behavior = goodBehavior; expect((await hit(app, route)).status).toBe(200); }
+      behavior = (_q, res) => json(res, 200, JSON.stringify(body));
+      const seen = await hit(app, route); expect({ status: seen.status, code: (seen.body as { error?: { code?: string } }).error?.code }).toEqual({ status: 502, code: 'BAD_GATEWAY' }); check(route, seen);
+    });
+    for (const [name, header, expected] of RETRY_AFTER) it(`429 con Retry-After ${name} → 429 con retryAfterSeconds ${expected === null ? 'descartado (null)' : `= ${expected}`}`, async () => {
+      current = route; const { app } = await make(); apps.push(app); behavior = goodBehavior; expect((await hit(app, route)).status).toBe(200);
+      behavior = (_q, res) => json(res, 429, JSON.stringify({ code: 'RATE_LIMIT_EXCEEDED', detail: SECRET }), header === undefined ? {} : { 'Retry-After': header });
+      const seen = await hit(app, route); const error = (seen.body as { error: { code: string; retryAfterSeconds: number | null } }).error;
+      expect({ status: seen.status, code: error.code, retryAfterSeconds: error.retryAfterSeconds }).toEqual({ status: 429, code: 'RATE_LIMIT_EXCEEDED', retryAfterSeconds: expected });
+      expect(seen.headers?.['retry-after']).toBe(expected === null ? undefined : String(expected)); check(route, seen);
+    });
     it('respuesta correcta: 200 con los datos (frío y activo)', async () => {
       current = route; behavior = goodBehavior; const { app } = await make(); apps.push(app);
       for (const mode of ['frío', 'activo']) { const seen = await hit(app, route); expect({ mode, status: seen.status }).toEqual({ mode, status: 200 }); check(route, seen); }

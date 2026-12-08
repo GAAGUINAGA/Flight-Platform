@@ -3,6 +3,7 @@ import process from 'node:process';
 export interface LogEntry {
   operation: string; status: number; outcome: 'ok' | 'error' | 'rejected'; ms: number; gatewayCalls: number;
   correlationId: string; requestId: string; traceId?: string; spanId?: string; errorCode?: string; ownerId?: string;
+  /** Ruta (sin valores) del campo de una respuesta que no cumplió el contrato (validación de salida, MOVIL #5). */ contractViolation?: string;
 }
 export interface Logger { record(entry: LogEntry): void }
 
@@ -15,7 +16,7 @@ export class JsonLogger implements Logger {
       correlation_id: entry.correlationId, correlationId: entry.correlationId, request_id: entry.requestId,
       ...(entry.traceId ? { trace_id: entry.traceId } : {}), ...(entry.spanId ? { span_id: entry.spanId } : {}),
       operation: entry.operation, outcome: entry.outcome, status: entry.status, latency_ms: entry.ms, ms: entry.ms, gatewayCalls: entry.gatewayCalls,
-      ...(entry.errorCode ? { errorCode: entry.errorCode } : {}), ...(entry.ownerId ? { ownerId: entry.ownerId } : {})
+      ...(entry.errorCode ? { errorCode: entry.errorCode } : {}), ...(entry.ownerId ? { ownerId: entry.ownerId } : {}), ...(entry.contractViolation ? { contractViolation: entry.contractViolation } : {})
     }));
   }
 }

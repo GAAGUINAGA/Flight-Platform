@@ -14,7 +14,8 @@ export const validSearchBody = (body: unknown): boolean => isObject(body) && Num
   && body.offers.every((offer) => isObject(offer) && typeof offer.offerId === 'string' && Array.isArray(offer.itineraries) && offer.grandTotal !== undefined && offer.grandTotal !== null);
 export const validStatusBody = (body: unknown): boolean => isObject(body) && typeof body.flightNumber === 'string' && body.flightNumber !== '' && typeof body.status === 'string' && body.status !== '';
 const asJson = (value: unknown): Json => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Json : {});
-const asList = (value: unknown): Json[] => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'object' && entry !== null) as Json[] : []);
+/** Un elemento que no es un objeto se vuelve `{}` (nunca se descarta en silencio): la validación de salida lo rechaza por sus campos obligatorios. */
+const asList = (value: unknown): Json[] => (Array.isArray(value) ? value.map((entry) => asJson(entry)) : []);
 const pick = (source: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
 
 export interface PublicConfig { minAppVersion: string; envName: string; checkIn: { openHours: number; closeMinutes: number }; testPaymentScenarios: boolean }
@@ -22,9 +23,16 @@ export interface PublicConfig { minAppVersion: string; envName: string; checkIn:
 /** Lista blanca por endpoint (diseño §2.6): lo que el Gateway devuelva y no esté aquí no sale hacia la app. */
 const endpoint = (raw: unknown): Json => ({ ...pick(asJson(raw), ['iataCode', 'at', 'terminal']) });
 const segment = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['segmentId', 'flightNumber', 'layoverMinutes', 'marketingCarrier', 'operatingCarrier', 'aircraft', 'durationMinutes', 'status']), departure: endpoint(s.departure), arrival: endpoint(s.arrival) }; };
-const pricing = (raw: unknown): Json => { const p = asJson(raw); return pick(p, ['cabinClass', 'fareBrand', 'availableSeats', 'fareRules', 'baggageAllowance', 'extraCheckedBaggagePrice', 'pricePerPassengerType']); };
+const money = (raw: unknown): Json => pick(asJson(raw), ['currency', 'total']);
+const pricing = (raw: unknown): Json => {
+  const p = asJson(raw);
+  return { ...pick(p, ['cabinClass', 'fareBrand', 'availableSeats', 'baggageAllowance']),
+    fareRules: pick(asJson(p.fareRules), ['isRefundable', 'isChangeable']),
+    ...(p.extraCheckedBaggagePrice !== undefined && p.extraCheckedBaggagePrice !== null ? { extraCheckedBaggagePrice: money(p.extraCheckedBaggagePrice) } : {}),
+    ...(Array.isArray(p.pricePerPassengerType) ? { pricePerPassengerType: asList(p.pricePerPassengerType).map((entry) => ({ ...pick(entry, ['passengerType']), price: money(entry.price) })) } : {}) };
+};
 const itinerary = (raw: unknown): Json => { const i = asJson(raw); return { ...pick(i, ['itineraryId', 'totalDurationMinutes', 'stopsCount']), segments: asList(i.segments).map(segment), pricingOptions: asList(i.pricingOptions).map(pricing) }; };
-export const offerView = (raw: unknown): Json => { const o = asJson(raw); return { ...pick(o, ['offerId', 'grandTotal']), airline: pick(asJson(o.airline), ['code', 'name']), itineraries: asList(o.itineraries).map(itinerary) }; };
+export const offerView = (raw: unknown): Json => { const o = asJson(raw); return { ...pick(o, ['offerId']), grandTotal: money(o.grandTotal), airline: pick(asJson(o.airline), ['code', 'name']), itineraries: asList(o.itineraries).map(itinerary) }; };
 const statusEndpoint = (raw: unknown): Json => pick(asJson(raw), ['iataCode', 'terminal', 'gate', 'scheduledAt', 'estimatedAt', 'actualAt']);
 const statusView = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['flightNumber', 'date', 'marketingCarrier', 'operatingCarrier', 'aircraft', 'status', 'delayMinutes', 'updatedAt']), departure: statusEndpoint(s.departure), arrival: statusEndpoint(s.arrival) }; };
 

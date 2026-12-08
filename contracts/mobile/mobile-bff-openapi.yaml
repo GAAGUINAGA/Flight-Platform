@@ -222,82 +222,93 @@ components:
     Money:
       type: object
       required: [currency, total]
-      properties: { currency: { type: string }, total: { type: string } }
+      additionalProperties: false
+      properties: { currency: { type: string, minLength: 1 }, total: { type: string, minLength: 1 } }
     SearchResponse:
       type: object
       required: [totalOffers, offers]
+      additionalProperties: false
       properties:
-        totalOffers: { type: integer }
-        offers: { type: array, items: { $ref: '#/components/schemas/Offer' } }
+        totalOffers: { type: integer, minimum: 0, maximum: 10000 }
+        offers: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/Offer' } }
     Offer:
       type: object
-      required: [offerId, itineraries, grandTotal]
+      required: [offerId, airline, itineraries, grandTotal]
+      additionalProperties: false
       properties:
-        offerId: { type: string }
-        airline: { type: object, properties: { code: { type: string }, name: { type: string } } }
+        offerId: { type: string, minLength: 1 }
+        airline: { type: object, additionalProperties: false, properties: { code: { type: string }, name: { type: string } } }
         grandTotal: { $ref: '#/components/schemas/Money' }
-        itineraries: { type: array, items: { $ref: '#/components/schemas/Itinerary' } }
+        itineraries: { type: array, minItems: 1, maxItems: 6, items: { $ref: '#/components/schemas/Itinerary' } }
     Itinerary:
       type: object
       required: [itineraryId, totalDurationMinutes, stopsCount, segments, pricingOptions]
+      additionalProperties: false
       properties:
-        itineraryId: { type: string }
-        totalDurationMinutes: { type: integer }
-        stopsCount: { type: integer }
-        segments: { type: array, items: { $ref: '#/components/schemas/Segment' } }
-        pricingOptions: { type: array, items: { $ref: '#/components/schemas/CabinPricing' } }
+        itineraryId: { type: string, minLength: 1 }
+        totalDurationMinutes: { type: integer, minimum: 0, maximum: 100000 }
+        stopsCount: { type: integer, minimum: 0, maximum: 10 }
+        segments: { type: array, minItems: 1, maxItems: 12, items: { $ref: '#/components/schemas/Segment' } }
+        pricingOptions: { type: array, minItems: 1, maxItems: 8, items: { $ref: '#/components/schemas/CabinPricing' } }
     Segment:
       type: object
-      required: [segmentId, flightNumber, departure, arrival]
+      required: [segmentId, flightNumber, departure, arrival, marketingCarrier, operatingCarrier]
+      additionalProperties: false
       properties:
-        segmentId: { type: string }
-        flightNumber: { type: string }
+        segmentId: { type: string, minLength: 1 }
+        flightNumber: { type: string, minLength: 1 }
         departure: { $ref: '#/components/schemas/Endpoint' }
         arrival: { $ref: '#/components/schemas/Endpoint' }
-        layoverMinutes: { type: integer, nullable: true }
-        marketingCarrier: { type: string }
-        operatingCarrier: { type: string }
+        layoverMinutes: { type: integer, nullable: true, minimum: 0, maximum: 100000 }
+        marketingCarrier: { type: string, minLength: 1 }
+        operatingCarrier: { type: string, minLength: 1 }
         aircraft: { type: string, nullable: true }
-        durationMinutes: { type: integer, nullable: true }
-        status: { type: string, nullable: true }
+        durationMinutes: { type: integer, nullable: true, minimum: 0, maximum: 100000 }
+        status: { type: string, nullable: true, enum: [SCHEDULED, BOARDING, DEPARTED, DELAYED, ARRIVED, CANCELLED, DIVERTED, null] }
     Endpoint:
       type: object
       required: [iataCode, at]
+      additionalProperties: false
       properties:
-        iataCode: { type: string }
+        iataCode: { type: string, pattern: '^[A-Z]{3}$' }
         at: { type: string, format: date-time, description: Con el desfase horario del aeropuerto }
         terminal: { type: string, nullable: true }
     CabinPricing:
       type: object
-      required: [cabinClass, fareBrand, availableSeats, fareRules]
+      required: [cabinClass, fareBrand, availableSeats, fareRules, baggageAllowance, pricePerPassengerType]
+      additionalProperties: false
       properties:
         cabinClass: { type: string, enum: [ECONOMY, PREMIUM_ECONOMY, BUSINESS, FIRST] }
-        fareBrand: { type: string }
-        availableSeats: { type: integer }
-        fareRules: { type: object, properties: { isRefundable: { type: boolean }, isChangeable: { type: boolean } } }
+        fareBrand: { type: string, minLength: 1 }
+        availableSeats: { type: integer, minimum: 0, maximum: 1000 }
+        fareRules: { type: object, required: [isRefundable, isChangeable], additionalProperties: false, properties: { isRefundable: { type: boolean }, isChangeable: { type: boolean } } }
         baggageAllowance: { type: object }
         extraCheckedBaggagePrice: { $ref: '#/components/schemas/Money' }
         pricePerPassengerType:
           type: array
-          items: { type: object, properties: { passengerType: { type: string }, price: { $ref: '#/components/schemas/Money' } } }
+          maxItems: 4
+          items: { type: object, required: [passengerType, price], additionalProperties: false, properties: { passengerType: { type: string, enum: [ADULT, YOUTH, CHILD, INFANT] }, price: { $ref: '#/components/schemas/Money' } } }
     FlightStatus:
       type: object
-      required: [flightNumber, status]
+      required: [flightNumber, date, marketingCarrier, operatingCarrier, departure, arrival, status]
+      additionalProperties: false
       properties:
-        flightNumber: { type: string }
+        flightNumber: { type: string, minLength: 1 }
         date: { type: string, format: date }
-        marketingCarrier: { type: string }
-        operatingCarrier: { type: string }
+        marketingCarrier: { type: string, minLength: 1 }
+        operatingCarrier: { type: string, minLength: 1 }
         aircraft: { type: string, nullable: true }
-        status: { type: string }
-        delayMinutes: { type: integer, nullable: true }
+        status: { type: string, enum: [SCHEDULED, BOARDING, DEPARTED, DELAYED, ARRIVED, CANCELLED, DIVERTED] }
+        delayMinutes: { type: integer, nullable: true, minimum: -1440, maximum: 10080, description: 'Minutos de retraso (negativo = adelantado); fuera de ±1 semana no es un dato creíble' }
         updatedAt: { type: string, format: date-time }
         departure: { $ref: '#/components/schemas/StatusEndpoint' }
         arrival: { $ref: '#/components/schemas/StatusEndpoint' }
     StatusEndpoint:
       type: object
+      required: [iataCode, scheduledAt]
+      additionalProperties: false
       properties:
-        iataCode: { type: string }
+        iataCode: { type: string, pattern: '^[A-Z]{3}$' }
         terminal: { type: string, nullable: true }
         gate: { type: string, nullable: true }
         scheduledAt: { type: string, format: date-time }
@@ -339,6 +350,7 @@ components:
     FieldError:
       type: object
       required: [path, field, uiField]
+      additionalProperties: false
       properties:
         path: { type: string, description: 'Nombre original, por ejemplo `passengers.1.contact.email`' }
         passengerIndex: { type: integer, nullable: true }
@@ -351,16 +363,18 @@ components:
     ErrorEnvelope:
       type: object
       required: [error]
+      additionalProperties: false
       properties:
         error:
           type: object
           required: [code, category, message, retryable, correlationId, fields]
+          additionalProperties: false
           properties:
             code: { type: string }
             category: { type: string, enum: [VALIDATION, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, GONE, UNPROCESSABLE, RATE_LIMITED, UNAVAILABLE, INTERNAL] }
             message: { type: string }
             retryable: { type: boolean }
-            retryAfterSeconds: { type: integer, nullable: true }
+            retryAfterSeconds: { type: integer, nullable: true, minimum: 1, maximum: 3600, description: 'Segundos de espera sugeridos; el BFF limita a 1..3600 el Retry-After del Gateway y descarta lo que no es numérico' }
             warming: { type: boolean, description: 'El BFF o el Gateway están despertando (arranque en frío): es una espera, no un error' }
             correlationId: { type: string }
             fields: { type: array, items: { $ref: '#/components/schemas/FieldError' } }

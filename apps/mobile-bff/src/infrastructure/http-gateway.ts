@@ -5,9 +5,21 @@ import { GatewayBadResponseError, GatewayNetworkError, type GatewayPort, type Ga
 /** Tamaño máximo de una respuesta del Gateway (decisión MOVIL #4). Una búsqueda real pesa decenas de KB; por encima de esto la respuesta se descarta (502). */
 export const MAX_GATEWAY_RESPONSE_BYTES = 5 * 1024 * 1024;
 
-/** Códigos de error de red (de `error.cause.code`) que significan «no pude conectar con el Gateway» (503); cualquier otro fallo de protocolo con respuesta recibida es 502. */
-const CONNECT_FAILURES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET']);
-const causeCode = (error: unknown): string => { const cause = (error as { cause?: { code?: unknown } } | undefined)?.cause; return typeof cause?.code === 'string' ? cause.code : ''; };
+/**
+ * LISTA CERRADA de errores de CONEXIÓN (decisión del humano, auditoría MOVIL #5, H4.1): solo estos significan «no pude conectar con el Gateway» (503, o `warming` en frío).
+ * Son los que ocurren ANTES de que exista una conexión con el Gateway: el puerto no escucha (`ECONNREFUSED`), el nombre no resuelve (`ENOTFOUND`, `EAI_AGAIN`),
+ * no hay ruta (`EHOSTUNREACH`, `ENETUNREACH`) o el establecimiento de la conexión no termina (`ETIMEDOUT` del connect, `UND_ERR_CONNECT_TIMEOUT`).
+ * Cualquier otro error de red o de protocolo (`UND_ERR_SOCKET`, `ECONNRESET`, `EPIPE`, un cierre a mitad de la respuesta, un 101 sin cambio de protocolo, TLS, un error sin código…)
+ * ocurre con el Gateway ya conectado o es indeterminado: se trata como una respuesta inválida (502). Los plazos agotados se deciden antes, por la señal.
+ */
+export const CONNECT_FAILURES: ReadonlySet<string> = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT']);
+/** Con Happy Eyeballs (varias direcciones) Node agrupa los fallos en un `AggregateError`: es de conexión solo si TODOS lo son. */
+const isConnectFailure = (error: unknown): boolean => {
+  const cause = (error as { cause?: { code?: unknown; errors?: Array<{ code?: unknown }> } } | undefined)?.cause;
+  if (!cause) return false;
+  if (typeof cause.code === 'string' && CONNECT_FAILURES.has(cause.code)) return true;
+  return Array.isArray(cause.errors) && cause.errors.length > 0 && cause.errors.every((inner) => typeof inner.code === 'string' && CONNECT_FAILURES.has(inner.code));
+};
 const isJson = (contentType: string | null): boolean => /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i.test(contentType ?? '');
 
 /**
@@ -30,10 +42,8 @@ export class HttpGateway implements GatewayPort {
       response = await this.fetchImpl(url, { method: request.method, headers, ...(request.body !== undefined ? { body: JSON.stringify(request.body) } : {}), signal, redirect: 'manual' });
     } catch (error) {
       if (signal.aborted) throw timedOut();
-      const code = causeCode(error);
-      // Sin código conocido de conexión, pero con un código de protocolo de la respuesta (HPE_*, UND_ERR_*): el Gateway contestó algo inválido.
-      if (!CONNECT_FAILURES.has(code) && (code.startsWith('HPE_') || code.startsWith('UND_ERR_'))) throw new GatewayBadResponseError('protocol');
-      throw new GatewayNetworkError(false);
+      if (isConnectFailure(error)) throw new GatewayNetworkError(false);
+      throw new GatewayBadResponseError('after-connect'); // cualquier otro fallo de red o protocolo: lista cerrada, 502
     }
     const retryAfter = response.headers.get('retry-after');
     if (response.status >= 300 && response.status < 400) { await response.body?.cancel().catch(() => undefined); return { status: response.status, body: undefined, retryAfter: null, invalidBody: false }; }

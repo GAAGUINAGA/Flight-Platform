@@ -41,7 +41,30 @@ public sealed record FlightStatus(string FlightNumber, string? Date, string Stat
 /// <summary>Un campo con error (§2.4): ruta original, pasajero, control de la interfaz y motivo de una lista cerrada.</summary>
 public sealed record FieldError(string Path, string Field, string UiField, int? PassengerIndex = null, string? PassengerId = null, int? ItemIndex = null, string? Reason = null, string? Message = null);
 public sealed record ErrorEnvelope([property: JsonPropertyName("error")] ErrorBody? Error);
-public sealed record ErrorBody(string Code, string Category, string Message, bool Retryable, string? CorrelationId, IReadOnlyList<FieldError>? Fields, int? RetryAfterSeconds = null, bool? Warming = null);
+public sealed record ErrorBody(string Code, string Category, string Message, bool Retryable, string? CorrelationId, IReadOnlyList<FieldError>? Fields, [property: JsonConverter(typeof(RetryAfterSecondsConverter))] int? RetryAfterSeconds = null, bool? Warming = null);
+
+/// <summary>
+/// `retryAfterSeconds` viene de datos externos (el Retry-After del Gateway): el contrato lo acota a 1..3600, pero un valor fuera de rango, decimal o de otro tipo
+/// NUNCA debe hacer perder el error estructurado (auditoría MOVIL #5, H4.4). Se limita a 1..3600; lo que no es un número se descarta (null).
+/// </summary>
+public sealed class RetryAfterSecondsConverter : JsonConverter<int?>
+{
+    public const int Min = 1, Max = 3600;
+    public override bool HandleNull => true;
+    public override int? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+    {
+        if (reader.TokenType == System.Text.Json.JsonTokenType.Number)
+        {
+            if (reader.TryGetInt64(out var whole)) return (int)Math.Clamp(whole, Min, Max);
+            var real = reader.GetDouble();
+            return double.IsNaN(real) ? null : (int)Math.Clamp(Math.Floor(real), Min, Max);
+        }
+        reader.Skip(); // null, cadena, objeto, arreglo…: se descarta
+        return null;
+    }
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, int? value, System.Text.Json.JsonSerializerOptions options)
+    { if (value is { } v) writer.WriteNumberValue(v); else writer.WriteNullValue(); }
+}
 
 // E24 (validación de pasajeros con las reglas compartidas): se usa desde M2 (compra). Los DTO están aquí para que la prueba de ejemplos (contracts/mobile/examples) cubra todo el contrato de M1.
 public sealed record PassengerContactInput(string? Email = null, string? Phone = null);

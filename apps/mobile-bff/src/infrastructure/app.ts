@@ -9,8 +9,9 @@ import { GatewayClient } from '../application/gateway-client';
 import { MobileService } from '../application/mobile-service';
 import type { Clock, RequestContext, Telemetry, TokenVerifier } from '../application/ports';
 import { isSafeCorrelationId, isSafeFingerprint, isValidTraceparent, isValidTracestate, spanIdOf, traceIdOf } from '../domain/correlation';
-import { PublicError, rateLimited, unauthenticated } from '../domain/errors';
+import { badGateway, PublicError, rateLimited, unauthenticated } from '../domain/errors';
 import type { BffConfig } from './config';
+import { contractValidator } from './contract-validator';
 import type { Logger } from './logger';
 import type { RateLimiter } from './rate-limiter';
 
@@ -25,6 +26,17 @@ export const errorBody = (error: PublicError, correlationId: string): Record<str
     ...(error.warming ? { warming: true } : {}), fields: error.fields
   }
 });
+
+/**
+ * Validación de salida (MOVIL #5): el éxito se valida contra el esquema de su operación y estado ANTES de enviarse; si no cumple, 502 BAD_GATEWAY sin detalle
+ * y el campo que falló (solo su ruta) queda en el registro de la petición.
+ */
+function reply(res: Response, status: number, body: unknown): void {
+  const operation = res.locals.operation as string | undefined;
+  const violation = operation ? contractValidator.check(operation, status, body) : null;
+  if (violation) { res.locals.contractViolation = violation; throw badGateway(); }
+  res.status(status).json(body);
+}
 
 type Limit = 'public' | 'auth' | 'validate';
 interface Scope { ctx: RequestContext }
@@ -61,46 +73,46 @@ export class MobileController {
   @Get('health')
   async health(@Req() req: Request, @Res() res: Response, @Query('deep') deep?: string): Promise<void> {
     const { ctx } = await this.begin(req, res, { auth: false, limit: 'public', operation: 'GET /mobile/v1/health' });
-    res.setHeader('Cache-Control', 'no-store'); res.json(await this.deps.service.health(ctx, deep === '1'));
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.service.health(ctx, deep === '1'));
   }
 
   @Get('config')
   async config(@Req() req: Request, @Res() res: Response): Promise<void> {
     await this.begin(req, res, { auth: false, limit: 'public', operation: 'GET /mobile/v1/config' });
-    res.setHeader('Cache-Control', 'public, max-age=300'); res.json(this.deps.service.publicConfig());
+    res.setHeader('Cache-Control', 'public, max-age=300'); reply(res, 200, this.deps.service.publicConfig());
   }
 
   @Get('airports')
   async airports(@Req() req: Request, @Res() res: Response): Promise<void> {
     await this.begin(req, res, { auth: false, limit: 'public', operation: 'GET /mobile/v1/airports' });
-    res.setHeader('Cache-Control', 'public, max-age=3600'); res.json(this.deps.service.airports());
+    res.setHeader('Cache-Control', 'public, max-age=3600'); reply(res, 200, this.deps.service.airports());
   }
 
   @Post('flights/search')
   @HttpCode(200)
   async search(@Req() req: Request, @Res() res: Response, @Body() body: unknown): Promise<void> {
     const { ctx } = await this.begin(req, res, { auth: false, limit: 'public', operation: 'POST /mobile/v1/flights/search' });
-    res.setHeader('Cache-Control', 'no-store'); res.json(await this.deps.service.search(ctx, body));
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.service.search(ctx, body));
   }
 
   @Get('flights/:flightNumber/status')
   async flightStatus(@Req() req: Request, @Res() res: Response, @Param('flightNumber') flightNumber: string, @Query('date') date?: string): Promise<void> {
     const { ctx } = await this.begin(req, res, { auth: false, limit: 'public', operation: 'GET /mobile/v1/flights/:flightNumber/status' });
     const view = await this.deps.service.flightStatus(ctx, flightNumber, date);
-    res.setHeader('Cache-Control', 'public, max-age=30'); res.json(view);
+    res.setHeader('Cache-Control', 'public, max-age=30'); reply(res, 200, view);
   }
 
   @Get('me')
   async me(@Req() req: Request, @Res() res: Response): Promise<void> {
     const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/me' });
-    res.setHeader('Cache-Control', 'no-store'); res.json(this.deps.service.me(ctx));
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, this.deps.service.me(ctx));
   }
 
   @Post('passengers/validate')
   @HttpCode(200)
   async validatePassengers(@Req() req: Request, @Res() res: Response, @Body() body: unknown): Promise<void> {
     await this.begin(req, res, { auth: true, limit: 'validate', operation: 'POST /mobile/v1/passengers/validate' });
-    res.setHeader('Cache-Control', 'no-store'); res.json(this.deps.service.validatePassengers(body));
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, this.deps.service.validatePassengers(body));
   }
 }
 
@@ -138,7 +150,7 @@ export function configureApp(app: INestApplication, deps: AppDeps): void {
         operation: (res.locals.operation as string | undefined) ?? `${req.method} ${req.route?.path ?? 'unmatched'}`, status: res.statusCode,
         outcome: res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'rejected' : 'ok', ms: Date.now() - (res.locals.startedAt as number), gatewayCalls: ctx?.gatewayCalls ?? 0,
         correlationId, requestId: res.locals.requestId as string, ...(traceIdOf(traceparent) ? { traceId: traceIdOf(traceparent) } : {}), ...(spanIdOf(traceparent) ? { spanId: spanIdOf(traceparent) } : {}),
-        ...(code ? { errorCode: code } : {}), ...(res.locals.owner ? { ownerId: res.locals.owner as string } : {})
+        ...(code ? { errorCode: code } : {}), ...(res.locals.owner ? { ownerId: res.locals.owner as string } : {}), ...(res.locals.contractViolation ? { contractViolation: res.locals.contractViolation as string } : {})
       });
     });
     next();
@@ -176,7 +188,14 @@ function send(res: Response, error: PublicError): void {
   res.locals.errorCode = error.code;
   if (error.retryAfterSeconds && error.category === 'RATE_LIMITED') res.setHeader('Retry-After', String(error.retryAfterSeconds));
   res.setHeader('Cache-Control', 'no-store');
-  res.status(error.httpStatus).json(errorBody(error, res.locals.correlationId as string));
+  const body = errorBody(error, res.locals.correlationId as string);
+  const operation = res.locals.operation as string | undefined;
+  const violation = operation ? contractValidator.check(operation, error.httpStatus, body) : null;
+  if (violation) { // un error que tampoco cumple el contrato nunca sale tal cual
+    const replacement = badGateway(); res.locals.contractViolation = violation; res.locals.errorCode = replacement.code;
+    res.status(replacement.httpStatus).json(errorBody(replacement, res.locals.correlationId as string)); return;
+  }
+  res.status(error.httpStatus).json(body);
 }
 
 export async function createApp(deps: AppDeps): Promise<INestApplication> {

@@ -75,7 +75,7 @@ describe('E03 búsqueda', () => {
 
 describe('E05 estado de vuelo', () => {
   it('es público, cacheable 30 s y devuelve solo la lista blanca', async () => {
-    h = await harness({ handler: () => ok({ flightNumber: 'GA101', date: '2027-01-10', status: 'DELAYED', delayMinutes: 15, departure: { iataCode: 'UIO', scheduledAt: '2027-01-10T10:00:00Z', gate: 'A1', pilot: 'x' }, arrival: { iataCode: 'GYE', scheduledAt: '2027-01-10T10:55:00Z' }, internalNote: 'x' }) });
+    h = await harness({ handler: () => ok({ flightNumber: 'GA101', date: '2027-01-10', marketingCarrier: 'GA', operatingCarrier: 'GA', status: 'DELAYED', delayMinutes: 15, departure: { iataCode: 'UIO', scheduledAt: '2027-01-10T10:00:00Z', gate: 'A1', pilot: 'x' }, arrival: { iataCode: 'GYE', scheduledAt: '2027-01-10T10:55:00Z' }, internalNote: 'x' }) });
     const res = await http().get('/mobile/v1/flights/GA101/status?date=2027-01-10');
     expect(res.status).toBe(200); expect(res.headers['cache-control']).toBe('public, max-age=30');
     expect(res.body).toMatchObject({ flightNumber: 'GA101', status: 'DELAYED', departure: { gate: 'A1' } });
