@@ -142,7 +142,7 @@ public class PurchaseTests
     [Fact]
     public void TheDefaultKeysAreUuidV4()
     {
-        var intent = new PurchaseIntents(new MemoryStore()).Begin("booking", "x");
+        var intent = new PurchaseIntents(new MemoryStore()).Begin("booking", "x", "sub-1");
         Assert.True(Guid.TryParse(intent.IdempotencyKey, out var guid)); Assert.Equal(4, guid.Version);
     }
 
@@ -171,26 +171,166 @@ public class PurchaseTests
     }
 
     [Fact]
-    public async Task InProgress409WithRetryAfterWaitsAndAsksAgainWithTheSameKey()
+    public async Task InProgress409WithRetryAfterWaitsAndConsultsTheHoldBeforeAnotherBookingRequest()
+    {
+        // H2 (rama con Retry-After): después del 409 se espera y se consulta E09; E11 NO se reenvía a ciegas mientras la retención siga HELD.
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = n => n == 1 ? throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 5) : Booked("COMPLETED", "ORIGINAL1");
+        f.Bff.OnStatus = n => new HoldStatusResponse(HoldId, n < 3 ? "HELD" : "CONSUMED", 0, new Money("USD", "120.00"));
+        var result = await f.Drive(f.Service.BuyAsync());
+        Assert.Equal(BuyKind.Completed, result.Kind); Assert.Equal("ORIGINAL1", result.Booking!.Booking.Pnr);
+        Assert.Equal(["booking", "status", "status", "status", "booking"], f.Bff.Calls.Where(c => c.Op is "booking" or "status").Select(c => c.Op).ToArray());
+        Assert.Single(f.Bff.Calls.Where(c => c.Op == "booking").Select(c => c.Key).Distinct()); // una sola clave en toda su vida
+    }
+
+    [Fact]
+    public async Task InProgress409ThatNeverFinishesEndsAsUnconfirmedKeepingTheKeyWithoutResendingTheBooking()
     {
         var f = new Fixture(); await f.HoldAsync();
-        f.Bff.OnBooking = n => n < 3 ? throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 5) : Booked("COMPLETED");
+        f.Bff.OnBooking = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 2);
         var result = await f.Drive(f.Service.BuyAsync());
-        Assert.Equal(BuyKind.Completed, result.Kind);
-        Assert.Equal(3, f.Bff.Count("booking"));
+        Assert.Equal(BuyKind.Unconfirmed, result.Kind);
+        Assert.Equal(1, f.Bff.Count("booking")); Assert.Equal(PurchaseService.InProgressAttempts, f.Bff.Count("status"));
+        Assert.True(f.Service.HasPendingPurchase);
+    }
+
+    [Fact]
+    public async Task Reused409WithoutRetryAfterIsUnconfirmedKeepsTheIntentAndItsKeyAndNeverSendsANewKey()
+    {
+        // H2 (rama sin Retry-After): «no confirmada»; la intención y su clave se conservan; el pago queda deshabilitado; nunca una clave nueva con los mismos datos.
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT");
+        var result = await f.Service.BuyAsync();
+        Assert.Equal(BuyKind.Unconfirmed, result.Kind); Assert.Equal(1, f.Bff.Count("booking")); Assert.Equal(0, f.Bff.Count("status"));
+        Assert.True(f.Intents.Has("booking")); Assert.True(f.Service.HasPendingPurchase);
+
+        var vm = f.Payment(); await vm.LoadAsync();
+        Assert.True(vm.Unconfirmed); Assert.False(vm.CanPay); Assert.True(vm.CanVerify);
+        await vm.PayCommand.ExecuteAsync(null); // un segundo toque no hace nada
+        Assert.Equal(1, f.Bff.Count("booking"));
+        await f.Service.BuyAsync(); // y aunque se llame de nuevo con los mismos datos, la clave es la misma
         Assert.Single(f.Bff.Calls.Where(c => c.Op == "booking").Select(c => c.Key).Distinct());
     }
 
     [Fact]
-    public async Task Reused409WithoutRetryAfterIsAnAppErrorAndIsNotRetried()
+    public async Task TheVerifyCommandBoundToTheButtonQueriesE09AndConfirmsTheOriginalBooking()
+    {
+        // H1: el comando REAL del botón (VerifyCommand), no PayCommand.
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = n => n == 1 ? throw Net() : Booked("COMPLETED", "ORIGINAL1");
+        var nav = new FakeNav(); var vm = f.Payment(nav: nav); await vm.LoadAsync();
+        var calls = 0; f.Bff.OnStatus = _ => ++calls == 1 ? throw Net() : new HoldStatusResponse(HoldId, "CONSUMED", 0, new Money("USD", "120.00"));
+        await vm.PayCommand.ExecuteAsync(null);
+        Assert.True(vm.Unconfirmed); Assert.False(vm.CanPay); Assert.True(vm.VerifyCommand.CanExecute(null));
+        var before = f.Bff.Count("status");
+        await vm.VerifyCommand.ExecuteAsync(null);
+        Assert.Equal(before + 1, f.Bff.Count("status")); // consultó E09 otra vez
+        Assert.Equal(Routes.Confirmation, nav.Routes.Last()); Assert.Equal("ORIGINAL1", f.Session.Completed!.Booking.Pnr);
+        Assert.Single(f.Bff.Calls.Where(c => c.Op == "booking").Select(c => c.Key).Distinct());
+    }
+
+    [Fact]
+    public async Task VerifyOffersRetryWithTheSameKeyWhenTheHoldIsStillHeld()
     {
         var f = new Fixture(); await f.HoldAsync();
-        f.Bff.OnBooking = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT");
-        var ex = await Assert.ThrowsAsync<BffException>(() => f.Service.BuyAsync());
-        Assert.Equal("IDEMPOTENCY_KEY_REUSED", ex.Code);
-        Assert.Equal(1, f.Bff.Count("booking")); // sin reintento
-        Assert.Equal(0, f.Bff.Count("status"));
-        Assert.Equal(ProblemAction.None, PurchaseProblem.From(ex).Action);
+        f.Bff.OnBooking = n => n == 1 ? throw Net() : Booked("COMPLETED");
+        f.Bff.OnStatus = _ => throw Net();
+        var vm = f.Payment(); await vm.LoadAsync();
+        await vm.PayCommand.ExecuteAsync(null);                 // E11 cae y E09 cae: «no confirmada»
+        Assert.True(vm.Unconfirmed);
+        f.Bff.OnStatus = _ => new HoldStatusResponse(HoldId, "HELD", 500, new Money("USD", "120.00"));
+        await vm.VerifyCommand.ExecuteAsync(null);              // E09 confirma que no se aplicó y la retención sigue viva
+        Assert.False(vm.Unconfirmed); Assert.True(vm.ProblemCanRetry); Assert.True(vm.CanPay);
+        await vm.PayCommand.ExecuteAsync(null);                 // «Reintentar»: la MISMA clave
+        Assert.Equal(2, f.Bff.Count("booking")); Assert.Single(f.Bff.Calls.Where(c => c.Op == "booking").Select(c => c.Key).Distinct());
+    }
+
+    [Fact]
+    public async Task VerifyWithAnExpiredHoldSaysTheSelectionExpiredAndDisablesPayment()
+    {
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = _ => throw Net(); f.Bff.OnStatus = _ => throw Net();
+        var vm = f.Payment(); await vm.LoadAsync(); await vm.PayCommand.ExecuteAsync(null);
+        f.Bff.OnStatus = _ => new HoldStatusResponse(HoldId, "EXPIRED", 0, new Money("USD", "120.00"));
+        await vm.VerifyCommand.ExecuteAsync(null);
+        Assert.True(vm.ProblemCanSearch); Assert.False(vm.CanPay); Assert.False(vm.Unconfirmed); Assert.False(f.Intents.Has("booking"));
+    }
+
+    [Fact]
+    public async Task APaymentRejectedForAnExpiredHoldIsShownWithoutLeavingTheScreenBroken()
+    {
+        // H3 (riesgo aceptado): aunque el cronómetro no haya podido confirmar el vencimiento, el servidor es la autoridad: E11 con una retención vencida devuelve HOLD_EXPIRED.
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = _ => throw Err("HOLD_EXPIRED", "GONE");
+        f.Bff.OnStatus = _ => throw Net(); // E09 también falla: el cronómetro no pudo confirmar nada
+        var vm = f.Payment(); await vm.LoadAsync();
+        Assert.True(vm.CanPay);
+        await vm.PayCommand.ExecuteAsync(null);
+        Assert.True(vm.ProblemCanSearch); Assert.False(vm.CanPay); Assert.False(vm.Busy); Assert.False(vm.Unconfirmed);
+        Assert.False(f.Intents.Has("booking")); Assert.Equal(1, f.Bff.Count("booking"));
+    }
+
+    [Fact]
+    public async Task OneIntentHasOneKeyForItsWholeLifeAndAnotherHoldGetsAnotherKey()
+    {
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = n => n < 3 ? throw Net() : Booked("COMPLETED");
+        f.Bff.OnStatus = _ => new HoldStatusResponse(HoldId, "HELD", 500, new Money("USD", "120.00"));
+        await f.Service.BuyAsync(); await f.Service.BuyAsync(); await f.Service.BuyAsync();
+        Assert.Single(f.Bff.Calls.Where(c => c.Op == "booking").Select(c => c.Key).Distinct());
+        var key = f.Bff.Calls.First(c => c.Op == "booking").Key;
+        var other = f.Intents.Begin("booking", "otra compra", "sub-1", "otro-hold");
+        Assert.NotEqual(key, other.IdempotencyKey);
+    }
+
+    [Fact]
+    public async Task NoPassengerDataEverReachesTheUnencryptedStore()
+    {
+        // H6: tras todo el flujo (también el resultado incierto y la verificación), el almacén no contiene PII.
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = n => n == 1 ? throw Net() : Booked("COMPLETED"); f.Bff.OnStatus = _ => throw Net();
+        await f.Service.ValidatePassengersAsync();
+        await f.Service.BuyAsync();
+        var snapshot = string.Join("\n", f.Store.Values.Select(kv => kv.Key + "=" + kv.Value));
+        Assert.Contains("gabatair.purchase.intent.booking", snapshot);
+        foreach (var marker in new[] { "Ana", "Pérez", "1712345678", "171234567-8", "ana@example.com", "987654321", "1990-05-20", "+593" }) Assert.DoesNotContain(marker, snapshot);
+        // lo único que se guarda: clave, correlación, holdId, sub y hash
+        using (var doc = System.Text.Json.JsonDocument.Parse(f.Store.Values.Values.First(v => v.Contains("requestHash"))))
+            Assert.Equal(new[] { "sub", "holdId", "requestHash", "idempotencyKey", "correlationId" }.Order(), doc.RootElement.EnumerateObject().Select(p => p.Name).Order());
+        f.Bff.OnStatus = _ => new HoldStatusResponse(HoldId, "CONSUMED", 0, new Money("USD", "120.00"));
+        await f.Service.VerifyPurchaseAsync();
+        snapshot = string.Join("\n", f.Store.Values.Select(kv => kv.Key + "=" + kv.Value));
+        foreach (var marker in new[] { "Ana", "Pérez", "1712345678", "ana@example.com", "987654321", "1990-05-20" }) Assert.DoesNotContain(marker, snapshot);
+    }
+
+    private sealed class FakeUser(string? sub) : FlightPlatform.Mobile.Core.Auth.ICurrentUser { public string? Sub { get; set; } = sub; }
+
+    [Fact]
+    public async Task ReturningFromSignInWithAnotherAccountDiscardsThePurchaseWithoutShowingIt_ButTheSameAccountResumes()
+    {
+        // H5: el borrador lleva el sub del dueño.
+        var f = new Fixture(); var user = new FakeUser("sub-A");
+        var service = new PurchaseService(f.Bff, f.Session, f.Intents, f.Runner(), f.Time, user);
+        await service.BeginAsync(SampleOffer(), new PassengerCounts(1)); foreach (var d in f.Session.Drafts) Fixture.Fill(d);
+        await service.HoldAsync(); f.Bff.OnBooking = _ => throw Net(); f.Bff.OnStatus = _ => throw Net(); await service.BuyAsync();
+        Assert.True(f.Intents.Has("booking"));
+
+        Assert.True(service.ResumeAllowedFor("sub-A"));                       // la misma cuenta: se retoma, con sus datos
+        Assert.Equal("  Ana  ", f.Session.Drafts[0].FirstName); Assert.True(f.Intents.Has("booking"));
+
+        Assert.False(service.ResumeAllowedFor("sub-B"));                      // otra cuenta: todo se borra sin mostrarse
+        Assert.False(f.Session.Active); Assert.Empty(f.Session.Drafts); Assert.Null(f.Session.Hold);
+        Assert.False(f.Intents.Has("booking")); Assert.False(f.Intents.Has("hold"));
+        Assert.All(f.Store.Values.Values, v => Assert.True(string.IsNullOrEmpty(v) || !v.Contains("sub-A")));
+    }
+
+    [Fact]
+    public async Task APurchaseChosenWithoutASessionIsInheritedByWhoeverSignsIn()
+    {
+        var f = new Fixture(); var service = new PurchaseService(f.Bff, f.Session, f.Intents, f.Runner(), f.Time, new FakeUser(null));
+        await service.BeginAsync(SampleOffer(), new PassengerCounts(1));
+        Assert.True(service.ResumeAllowedFor("sub-A")); Assert.Equal("sub-A", f.Session.OwnerSub);
+        Assert.False(service.ResumeAllowedFor("sub-B"));
     }
 
     [Fact]
@@ -589,4 +729,63 @@ public class PurchaseTests
     [InlineData("PAYMENT_NOT_AUTHORIZED", "UNPROCESSABLE", ProblemAction.None)]
     public void ProblemsMapToWhatTheUserCanDo(string code, string category, ProblemAction action)
         => Assert.Equal(action, PurchaseProblem.From(Err(code, category)).Action);
+    // ---- Auditoría MOVIL #11: casos del auditor reproducidos (deben FALLAR en 0f09461 y PASAR después) ----
+    private static string XamlBoundCommandOfVerifyButton()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "global.json"))) dir = dir.Parent;
+        var xaml = File.ReadAllText(Path.Combine(dir!.FullName, "src", "FlightPlatform.Mobile", "Pages", "PaymentPage.xaml"));
+        var match = System.Text.RegularExpressions.Regex.Match(xaml, @"<Button Text=""Verificar mi compra"" Command=""[{]Binding ([A-Za-z]+)[}]""");
+        Assert.True(match.Success, "no se encontró el botón «Verificar mi compra» en PaymentPage.xaml");
+        return match.Groups[1].Value;
+    }
+
+    [Fact]
+    public async Task Audit11_H1_TheVerifyButtonCommandReallyChecksTheStatusAfterTheNetworkReturns()
+    {
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = n => n == 1 ? throw Net() : Booked("COMPLETED");
+        var vm = f.Payment(); await vm.LoadAsync();
+        f.Bff.OnStatus = _ => throw Net();
+        await vm.PayCommand.ExecuteAsync(null);                       // E11 y E09 caen: «no confirmada»
+        f.Bff.OnStatus = _ => new HoldStatusResponse(HoldId, "CONSUMED", 0, new Money("USD", "120.00"));
+        var before = f.Bff.Count("status");
+        var command = (System.Windows.Input.ICommand)typeof(PaymentViewModel).GetProperty(XamlBoundCommandOfVerifyButton())!.GetValue(vm)!;
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)command).ExecuteAsync(null);
+        Assert.True(f.Bff.Count("status") > before, "el botón «Verificar mi compra» no consultó E09");
+    }
+
+    [Fact]
+    public async Task Audit11_H2_InProgressChecksTheHoldBeforeAnotherBookingPost()
+    {
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = n => n == 1 ? throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 5) : Booked("COMPLETED");
+        f.Bff.OnStatus = _ => new HoldStatusResponse(HoldId, "CONSUMED", 0, new Money("USD", "120.00"));
+        await f.Drive(f.Service.BuyAsync());
+        var ops = f.Bff.Calls.Where(c => c.Op is "booking" or "status").Select(c => c.Op).ToList();
+        Assert.True(ops.IndexOf("status") is >= 0 && ops.IndexOf("status") < ops.LastIndexOf("booking"), "E11 se reenvió sin consultar E09: " + string.Join(",", ops));
+    }
+
+    [Fact]
+    public async Task Audit11_H2_ConflictWithoutRetryAfterDoesNotEnableAnotherPostWithANewKey()
+    {
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT");
+        var vm = f.Payment(); await vm.LoadAsync();
+        await vm.PayCommand.ExecuteAsync(null);
+        await vm.PayCommand.ExecuteAsync(null);                       // el segundo toque
+        Assert.Equal(1, f.Bff.Count("booking"));
+        Assert.Single(f.Bff.Calls.Where(c => c.Op == "booking").Select(c => c.Key).Distinct());
+    }
+
+    [Fact]
+    public async Task Audit11_H6_TheIntentStoreHasNoPassengerDetailsBeforeSending()
+    {
+        var f = new Fixture(); await f.HoldAsync();
+        f.Bff.OnBooking = _ => throw Net(); f.Bff.OnStatus = _ => throw Net();
+        await f.Service.BuyAsync();
+        var snapshot = string.Join("\n", f.Store.Values.Values);
+        foreach (var marker in new[] { "1712345678", "ana@example.com", "Pérez", "1990-05-20" }) Assert.DoesNotContain(marker, snapshot);
+    }
+
 }

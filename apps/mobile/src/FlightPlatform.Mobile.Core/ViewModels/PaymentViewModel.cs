@@ -47,6 +47,8 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
     [ObservableProperty] private string totalText = "—";
     [ObservableProperty] private string payText = "Pagar";
     [ObservableProperty] private bool ready;
+    /// <summary>El servidor dijo que la selección ya no existe (venció o se consumió): no se puede pagar; solo volver a buscar.</summary>
+    [ObservableProperty] private bool selectionLost;
 
     public bool HasProblem => !string.IsNullOrEmpty(ProblemMessage);
     public bool HasHolderError => !string.IsNullOrEmpty(HolderError);
@@ -54,15 +56,16 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
     public bool ProblemCanFix => ProblemAction == ProblemAction.FixPassengers;
     public bool ProblemCanSeats => ProblemAction == ProblemAction.ChooseSeats;
     public bool ProblemCanSearch => ProblemAction == ProblemAction.Search;
-    public bool CanPay => !Busy && !Unconfirmed && !Hold.IsExpired && Ready;
+    public bool CanPay => !Busy && !Unconfirmed && !SelectionLost && !Hold.IsExpired && Ready;
     public bool CanVerify => Unconfirmed && !Busy;
     public bool ShowPay => !Unconfirmed;
     public bool NotReady => !Ready;
     partial void OnProblemMessageChanged(string? value) => OnPropertyChanged(nameof(HasProblem));
     partial void OnHolderErrorChanged(string? value) => OnPropertyChanged(nameof(HasHolderError));
     partial void OnProblemActionChanged(ProblemAction value) { OnPropertyChanged(nameof(ProblemCanRetry)); OnPropertyChanged(nameof(ProblemCanFix)); OnPropertyChanged(nameof(ProblemCanSeats)); OnPropertyChanged(nameof(ProblemCanSearch)); }
-    partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(CanPay)); OnPropertyChanged(nameof(CanVerify)); }
-    partial void OnUnconfirmedChanged(bool value) { OnPropertyChanged(nameof(CanPay)); OnPropertyChanged(nameof(CanVerify)); OnPropertyChanged(nameof(ShowPay)); }
+    partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(CanPay)); OnPropertyChanged(nameof(CanVerify)); VerifyCommand.NotifyCanExecuteChanged(); }
+    partial void OnSelectionLostChanged(bool value) => OnPropertyChanged(nameof(CanPay));
+    partial void OnUnconfirmedChanged(bool value) { OnPropertyChanged(nameof(CanPay)); OnPropertyChanged(nameof(CanVerify)); OnPropertyChanged(nameof(ShowPay)); VerifyCommand.NotifyCanExecuteChanged(); }
     partial void OnReadyChanged(bool value) { OnPropertyChanged(nameof(CanPay)); OnPropertyChanged(nameof(NotReady)); }
 
     public async Task LoadAsync()
@@ -71,6 +74,8 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
         var s = purchase.Session;
         Ready = s.Hold is not null && s.Drafts.Count > 0;
         if (!Ready) return;
+        Unconfirmed = purchase.HasPendingPurchase; // una compra anterior de ESTE hold sin resultado: no se puede pagar de nuevo, solo verificar
+        if (Unconfirmed) Show(new PurchaseProblem(UnconfirmedText, ProblemAction.None));
         PassengersText = s.Drafts.Count.ToString();
         if (Holder.Length == 0 && s.Holder.Length > 0) Holder = s.Holder;
         if (Holder.Length == 0) Holder = $"{PurchaseService.NormalizeName(s.Drafts[0].FirstName)} {PurchaseService.NormalizeName(s.Drafts[0].LastName)}".Trim();
@@ -104,6 +109,7 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
             }
             var problem = PurchaseProblem.From(ex);
             Show(problem);
+            if (problem.Action == ProblemAction.Search) SelectionLost = true; // el servidor rechazó el pago por una retención vencida: nada que cobrar, solo volver a buscar
             if (problem.Action == ProblemAction.SignIn) await purchase.RequireLoginAsync(nav, Routes.Payment).ConfigureAwait(true);
         }
         finally { paying = false; Busy = false; }
@@ -124,13 +130,32 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
                 Show(new PurchaseProblem("No pudimos completar el pago por un problema de conexión. Tu compra no se realizó: puedes volver a intentarlo.", ProblemAction.Retry));
                 break;
             case BuyKind.HoldLost:
+                Unconfirmed = false; SelectionLost = true;
                 Show(new PurchaseProblem("Tu selección venció. Vuelve a buscar para elegir de nuevo.", ProblemAction.Search));
                 break;
             default:
                 Unconfirmed = true;
-                Show(new PurchaseProblem("No pudimos confirmar si tu compra se realizó. No vuelvas a pagar: verifica de nuevo en unos segundos.", ProblemAction.None, result.Error?.CorrelationId));
+                Show(new PurchaseProblem(UnconfirmedText, ProblemAction.None, result.Error?.CorrelationId));
                 break;
         }
+    }
+
+    public const string UnconfirmedText = "No pudimos confirmar si tu compra se realizó. No vuelvas a pagar: toca «Verificar mi compra» en unos segundos.";
+
+    /// <summary>«Verificar mi compra»: consulta el estado de la retención (E09), nunca repite el pago a ciegas.</summary>
+    [RelayCommand(CanExecute = nameof(CanVerify))]
+    public async Task VerifyAsync()
+    {
+        if (paying || !CanVerify) return;
+        paying = true; Busy = true; ProblemMessage = null; ProblemAction = ProblemAction.None;
+        try { await HandleAsync(await purchase.VerifyPurchaseAsync(ShowScenarios ? Scenario.Value : null).ConfigureAwait(true)).ConfigureAwait(true); }
+        catch (BffException ex)
+        {
+            var problem = PurchaseProblem.From(ex);
+            Show(problem);
+            if (problem.Action == ProblemAction.SignIn) await purchase.RequireLoginAsync(nav, Routes.Payment).ConfigureAwait(true);
+        }
+        finally { paying = false; Busy = false; }
     }
 
     private void Show(PurchaseProblem problem) { ProblemMessage = problem.Message; ProblemAction = problem.Action; }

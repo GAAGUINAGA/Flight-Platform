@@ -28,15 +28,15 @@ teléfono.** Cada entrega añade su lista aquí; cada punto dice qué dato usar 
    **enmascarado** (`*******678`) y el total. El mismo PNR aparece en la web («Mis reservas»).
 6. Anota el PNR y la hora aproximada.
 
-### 2. Reintento con la misma clave: no duplica
+### 2. Corte del BFF ANTES y DESPUÉS de que el servidor aplique la compra; «Verificar mi compra»
 
-1. Repite hasta el **Pago** (una compra nueva).
-2. Con el BFF **local**: **detén el BFF por su puerto** (nunca todos los procesos de Node) justo antes de tocar **Pagar**; sin cambiar ningún ajuste del teléfono.
-   Debe salir «No pudimos confirmar si tu compra se realizó. No vuelvas a pagar…» (no puede consultar el estado) y **no** ofrece pagar de nuevo.
-3. Vuelve a iniciar el BFF y toca **Verificar mi compra**. (Si el corte ocurre **después** de que el servidor aplicó la compra, la verificación devuelve la reserva original; si
-   ocurre **antes**, la app dice que no se realizó y ofrece **Reintentar** con la misma clave.)
-4. **Debe pasar:** una **sola** reserva con un solo PNR (compruébalo en «Mis reservas» de la web: no hay dos para esa compra). En los registros del BFF el reintento lleva la
-   **misma** `Idempotency-Key` (el valor no se imprime; se ve que `POST /mobile/v1/bookings` se repite con el mismo `correlationId`).
+Se hace **dos veces** (2a y 2b) con una compra nueva cada vez, BFF local. **Detén el BFF por su puerto** (nunca todos los procesos de Node); no cambies ajustes del teléfono.
+
+**2a — corte ANTES de aplicarse.** 1. Llega al **Pago**. 2. Detén el BFF por su puerto y toca **Pagar**. 3. **Debe pasar:** «No pudimos confirmar si tu compra se realizó. No vuelvas a pagar…», **Pagar deshabilitado** y **Verificar mi compra** visible. 4. Vuelve a iniciar el BFF y toca **Verificar mi compra**. 5. **Debe pasar:** la app consulta el estado y dice que la compra **no se realizó**, con **Reintentar** habilitado (misma clave). Toca **Reintentar**: sale la confirmación con **un solo PNR**.
+
+**2b — corte DESPUÉS de aplicarse.** 1. Nueva compra hasta el **Pago**. 2. Toca **Pagar** y, **en cuanto el BFF registre `POST /bookings` en curso**, detenlo por su puerto (o usa un Gateway lento) para que la respuesta no llegue. 3. **Debe pasar:** «no confirmada», sin poder pagar de nuevo. 4. Reinicia el BFF y toca **Verificar mi compra**. 5. **Debe pasar:** la app muestra la **reserva original** (mismo PNR que en la web «Mis reservas») y **no** crea otra.
+
+En ambos: en los registros del BFF, los reintentos llevan el **mismo** `correlationId`; el valor de la clave no se imprime. **Falla** si aparecen dos reservas, si Pagar queda habilitado en «no confirmada», o si «Verificar mi compra» no hace nada.
 
 ### 3. Vencimiento de la retención
 
@@ -52,7 +52,11 @@ teléfono.** Cada entrega añade su lista aquí; cada punto dice qué dato usar 
 3. **Debe pasar:** la app vuelve **a la oferta elegida** («Elige tu tarifa y tus asientos»), no al buscador vacío. Si en cambio tocas «atrás» en Acceso, vuelve al buscador y,
    al iniciar sesión más tarde desde la cabecera, **no** salta a una compra vieja.
 
-**Pasa/No pasa:** anota el resultado de cada punto en la bitácora de la auditoría de despliegue. Un fallo en 1 o 2 bloquea el despliegue.
+### 5. Dos cuentas: otra cuenta no ve la compra de la primera (H5)
+
+1. Con la **cuenta A**, llega a **Datos de los pasajeros** y rellena nombre, documento y fecha. 2. Provoca la pérdida de sesión (cierra sesión desde otro dispositivo o espera a que la renovación sea rechazada) y toca **Continuar al pago**: la app abre **Acceso**. 3. Inicia sesión con la **cuenta B** (distinta). 4. **Debe pasar:** la app vuelve al **buscador**, **sin mostrar** nada de la cuenta A (ni el borrador ni la selección). 5. Repite 1–3 pero inicia sesión con la **misma cuenta A**: **debe pasar** que vuelva a **Datos de los pasajeros** con los datos que ya había.
+
+**Pasa/No pasa:** anota el resultado de cada punto en la bitácora de la auditoría de despliegue. Un fallo en 1, 2 o 5 bloquea el despliegue.
 
 ## M1 — Búsqueda y acceso
 

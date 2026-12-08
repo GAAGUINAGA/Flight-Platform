@@ -89,7 +89,7 @@
                                 <Button Text="Volver a buscar" Command="{Binding SearchAgainCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding ProblemCanSearch}" />
                             </VerticalStackLayout>
                         </Border>
-                        <Button Text="Verificar mi compra" Command="{Binding PayCommand}" IsVisible="{Binding CanVerify}" AutomationId="verify" />
+                        <Button Text="Verificar mi compra" Command="{Binding VerifyCommand}" IsVisible="{Binding CanVerify}" AutomationId="verify" />
                         <Button Text="{Binding PayText}" Command="{Binding PayCommand}" IsEnabled="{Binding CanPay}" IsVisible="{Binding ShowPay}" AutomationId="pay" />
                         <ActivityIndicator IsRunning="{Binding Busy}" IsVisible="{Binding Busy}" />
                         <Button Text="Volver a los pasajeros" Command="{Binding BackCommand}" Style="{StaticResource Secondary}" />

@@ -63,6 +63,9 @@ public sealed class PurchaseSession
     /// <summary>Ruta a la que volver tras iniciar sesión cuando la sesión se perdió EN MEDIO de la compra (los datos del pasajero siguen aquí, en memoria). Null = la oferta.</summary>
     public string? ResumeRoute { get; set; }
 
+    /// <summary>El <c>sub</c> de quien empezó la compra. Si al volver de Acceso entra OTRA cuenta, el borrador y la intención se borran sin mostrarse (auditoría MOVIL #11, H5).</summary>
+    public string? OwnerSub { get; set; }
+
     public bool Active => Offer is not null;
     public int SeatedCount => Counts.Adults + (Counts.Youths ?? 0) + (Counts.Children ?? 0);
     public IEnumerable<BffSegmentRef> Segments => Offer is null ? [] : Offer.Itineraries.SelectMany(i => i.Segments.Select(s => new BffSegmentRef(i.ItineraryId, s.SegmentId, s.FlightNumber, s.Departure.IataCode, s.Arrival.IataCode)));
@@ -91,7 +94,7 @@ public sealed class PurchaseSession
 
     public void Reset()
     {
-        Offer = null; ResumeRoute = null; Counts = new(1); Selections.Clear(); Seats.Clear(); Drafts.Clear(); Hold = null; HoldSignature = null; Holder = ""; FieldErrors.Clear();
+        Offer = null; ResumeRoute = null; OwnerSub = null; Counts = new(1); Selections.Clear(); Seats.Clear(); Drafts.Clear(); Hold = null; HoldSignature = null; Holder = ""; FieldErrors.Clear();
     }
 }
 

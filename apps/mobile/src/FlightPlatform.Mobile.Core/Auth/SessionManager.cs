@@ -5,7 +5,7 @@ namespace FlightPlatform.Mobile.Core.Auth;
 /// una sola va a Supabase y las demás esperan su resultado (el refresh token rota: dos renovaciones simultáneas invalidarían una).
 /// Renovación proactiva a ≤ 60 s de <c>exp</c> y una vez tras un 401.
 /// </summary>
-public sealed class SessionManager(SupabaseAuthClient auth, ISecureStore store, TimeProvider time)
+public sealed class SessionManager(SupabaseAuthClient auth, ISecureStore store, TimeProvider time) : ICurrentUser
 {
     public const string StoreKey = "gabatair.session";
     public const string VerifierKey = "gabatair.pkce_verifier";
@@ -28,6 +28,7 @@ public sealed class SessionManager(SupabaseAuthClient auth, ISecureStore store, 
     public bool EndedByServer { get; private set; }
 
     public Session? Current => current;
+    public string? Sub => current?.Claims.Subject;
     public bool IsSignedIn => current is not null;
     /// <summary>Hay una sesión de recuperación canjeada que espera la contraseña nueva. Vive solo en memoria: no se guarda ni cuenta como sesión abierta hasta definirla.</summary>
     public bool HasPendingRecovery => pendingRecovery is not null;

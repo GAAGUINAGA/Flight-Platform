@@ -24,8 +24,9 @@ public sealed record BuyResult(BuyKind Kind, BookingResponse? Booking = null, Bf
 /// Casos de uso de la compra (§2.9): retener (E08), consultar/liberar (E09/E10), validar pasajeros (E24) y comprar (E11) con idempotencia y recuperación.
 /// La app NUNCA envía importes: el precio es el que el servidor congela en la retención.
 /// </summary>
-public sealed class PurchaseService(IBffClient bff, PurchaseSession session, PurchaseIntents intents, ReadRunner runner, TimeProvider time)
+public sealed class PurchaseService(IBffClient bff, PurchaseSession session, PurchaseIntents intents, ReadRunner runner, TimeProvider time, Auth.ICurrentUser? user = null)
 {
+    private string Sub => user?.Sub ?? session.OwnerSub ?? "";
     public static readonly TimeSpan WarmingBudget = TimeSpan.FromSeconds(90);
     public static readonly TimeSpan WarmingEvery = TimeSpan.FromSeconds(5);
     public const int InProgressAttempts = 6;
@@ -39,7 +40,21 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
         if (session.Hold is not null) await ReleaseAsync(ct).ConfigureAwait(false);
         intents.Clear();
         session.Begin(offer, counts);
+        session.OwnerSub = user?.Sub;
     }
+
+    /// <summary>Tras iniciar sesión: ¿la compra en curso es de ESTA cuenta? Si no, se borra todo (borrador e intenciones) sin mostrarlo y devuelve false (la app vuelve a la búsqueda). Con la misma cuenta, se retoma.</summary>
+    public bool ResumeAllowedFor(string? sub)
+    {
+        if (!session.Active) return false;
+        if (session.OwnerSub is null && sub is not null) { session.OwnerSub = sub; return true; } // la oferta se eligió SIN sesión: aún no hay datos de nadie, la hereda quien inicia sesión
+        if (session.OwnerSub is not null && session.OwnerSub == sub) return true;
+        DiscardLocal();
+        return false;
+    }
+
+    /// <summary>Borra la compra en curso y sus intenciones de este dispositivo (cierre de sesión, otra cuenta, o terminada). No libera la retención: otra cuenta no podría.</summary>
+    public void DiscardLocal() { session.SetHold(null, null); session.Reset(); session.AwaitingLogin = false; intents.Clear(); }
 
     // ---- Mapas de asientos (E04, lectura) ----
     public Task<SeatMapsResponse> SeatMapsAsync(IProgress<LoadStage>? progress = null, CancellationToken ct = default)
@@ -67,7 +82,7 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
         var signature = Signature(request);
         if (session.Hold is not null && session.HoldSignature == signature) return session.Hold;
         if (session.Hold is not null) await ReleaseAsync(ct).ConfigureAwait(false);
-        var intent = intents.Begin("hold", signature, session.CorrelationId);
+        var intent = intents.Begin("hold", signature, Sub, null, session.CorrelationId);
         try
         {
             var hold = await RunEffectAsync(() => bff.CreateHoldAsync(request, intent.IdempotencyKey, intent.CorrelationId, ct), ct).ConfigureAwait(false);
@@ -153,29 +168,42 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
         return new CreateBookingRequest(hold.HoldId, BuildPassengers(), scenario);
     }
 
+    /// <summary>¿Hay una compra de este hold cuyo resultado se desconoce? (la intención sigue guardada): el pago queda deshabilitado y solo se puede verificar.</summary>
+    public bool HasPendingPurchase => session.Hold is { } hold && intents.HasPending("booking", Sub, hold.HoldId);
+
+    private Intent BookingIntent(CreateBookingRequest request) => intents.Begin("booking", Signature(request), Sub, request.HoldId, session.CorrelationId);
+
     public async Task<BuyResult> BuyAsync(string? scenario = null, CancellationToken ct = default)
     {
         var request = BuildBooking(scenario);
-        var intent = intents.Begin("booking", Signature(request), session.CorrelationId);
+        var intent = BookingIntent(request);
         BffException failure;
         try
         {
             var response = await RunEffectAsync(() => bff.CreateBookingAsync(request, intent.IdempotencyKey, intent.CorrelationId, ct), ct).ConfigureAwait(false);
-            return Done(response, intent);
+            return Done(response);
         }
         catch (BffException ex) { failure = ex; }
 
         if (failure.Code == "IDEMPOTENCY_KEY_REUSED")
         {
-            // CON Retry-After: «en curso» → esperar y volver a preguntar. SIN él: «reusada con otros datos» = error de la app; se cierra la intención y NO se reintenta.
-            if (failure.RetryAfterSeconds is null) { intents.Settle("booking"); throw failure; }
+            // CON Retry-After: «en curso» → esperar y CONSULTAR E09 (nunca reenviar E11 a ciegas). SIN él: «no confirmada»: se conserva la intención y su clave, el pago queda deshabilitado
+            // y solo «Verificar mi compra» puede avanzar (una clave nueva podría duplicar la compra).
+            if (failure.RetryAfterSeconds is null) return new BuyResult(BuyKind.Unconfirmed, Error: failure);
             return await WaitWhileInProgressAsync(request, intent, failure, ct).ConfigureAwait(false);
         }
         if (!PurchaseIntents.IsUncertain(failure)) { intents.Settle("booking", failure); throw failure; }
-        return await VerifyAsync(request, intent, failure, ct).ConfigureAwait(false);
+        return await CheckAsync(request, intent, failure, ct).ConfigureAwait(false);
     }
 
-    private BuyResult Done(BookingResponse response, Intent intent)
+    /// <summary>«Verificar mi compra»: consulta E09 (nunca E11 a ciegas). CONSUMED = se aplicó → pide la reserva original con LA MISMA clave; HELD = no se aplicó y la retención sigue viva → «Reintentar» con la misma clave; vencida = hay que elegir de nuevo; si E09 falla, sigue «no confirmada».</summary>
+    public Task<BuyResult> VerifyPurchaseAsync(string? scenario = null, CancellationToken ct = default)
+    {
+        var request = BuildBooking(scenario);
+        return CheckAsync(request, BookingIntent(request), null, ct);
+    }
+
+    private BuyResult Done(BookingResponse response)
     {
         intents.Settle("booking");
         return new BuyResult(response.Outcome == "COMPLETED" ? BuyKind.Completed : BuyKind.Pending, response);
@@ -188,20 +216,34 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
         {
             var wait = Math.Clamp(last.RetryAfterSeconds ?? 1, 1, MaxInProgressWaitSeconds);
             await Task.Delay(TimeSpan.FromSeconds(wait), time, ct).ConfigureAwait(false);
-            try
+            HoldStatusResponse status;
+            try { status = await bff.GetHoldAsync(request.HoldId, intent.CorrelationId, ct).ConfigureAwait(false); }
+            catch (BffException) { return new BuyResult(BuyKind.Unconfirmed, Error: last); }
+            switch (status.Status)
             {
-                // Misma clave: el Gateway devuelve la reserva original (sin duplicar) cuando ya terminó, o «en curso» otra vez.
-                return Done(await bff.CreateBookingAsync(request, intent.IdempotencyKey, intent.CorrelationId, ct).ConfigureAwait(false), intent);
+                case "HELD": continue; // el servidor aún la está procesando
+                case "CONSUMED":
+                    var replay = await ReplayAsync(request, intent, ct).ConfigureAwait(false);
+                    if (replay is not null) return replay;
+                    continue;
+                default:
+                    intents.Settle("booking");
+                    return new BuyResult(BuyKind.HoldLost, Error: last);
             }
-            catch (BffException ex) when (ex.Code == "IDEMPOTENCY_KEY_REUSED" && ex.RetryAfterSeconds is not null) { last = ex; }
-            catch (BffException ex) when (PurchaseIntents.IsUncertain(ex)) { last = ex; break; }
-            catch (BffException ex) { intents.Settle("booking", ex); throw; }
         }
-        return await VerifyAsync(request, intent, last, ct).ConfigureAwait(false);
+        return new BuyResult(BuyKind.Unconfirmed, Error: last);
     }
 
-    /// <summary>Compra sin respuesta (§2.9): se consulta la retención (E09) ANTES de ofrecer reintentar. HELD = no se aplicó; CONSUMED = se aplicó (se pide la reserva original con la misma clave).</summary>
-    private async Task<BuyResult> VerifyAsync(CreateBookingRequest request, Intent intent, BffException cause, CancellationToken ct)
+    /// <summary>La retención ya se consumió (la compra se aplicó): la misma clave devuelve la reserva original sin duplicar. Null = el servidor aún la termina (409 con Retry-After).</summary>
+    private async Task<BuyResult?> ReplayAsync(CreateBookingRequest request, Intent intent, CancellationToken ct)
+    {
+        try { return Done(await bff.CreateBookingAsync(request, intent.IdempotencyKey, intent.CorrelationId, ct).ConfigureAwait(false)); }
+        catch (BffException ex) when (ex.Code == "IDEMPOTENCY_KEY_REUSED" && ex.RetryAfterSeconds is not null) { return null; }
+        catch (BffException ex) { return new BuyResult(BuyKind.Unconfirmed, Error: ex); }
+    }
+
+    /// <summary>Compra sin respuesta (§2.9): se consulta la retención (E09) ANTES de ofrecer reintentar.</summary>
+    private async Task<BuyResult> CheckAsync(CreateBookingRequest request, Intent intent, BffException? cause, CancellationToken ct)
     {
         HoldStatusResponse status;
         try { status = await bff.GetHoldAsync(request.HoldId, intent.CorrelationId, ct).ConfigureAwait(false); }
@@ -209,9 +251,7 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
         switch (status.Status)
         {
             case "HELD": return new BuyResult(BuyKind.NotApplied, Error: cause);
-            case "CONSUMED":
-                try { return Done(await bff.CreateBookingAsync(request, intent.IdempotencyKey, intent.CorrelationId, ct).ConfigureAwait(false), intent); }
-                catch (BffException) { return new BuyResult(BuyKind.Unconfirmed, Error: cause); }
+            case "CONSUMED": return await ReplayAsync(request, intent, ct).ConfigureAwait(false) ?? new BuyResult(BuyKind.Unconfirmed, Error: cause);
             default:
                 intents.Settle("booking");
                 return new BuyResult(BuyKind.HoldLost, Error: cause);

@@ -9,13 +9,15 @@ public partial class App : Application
 	private readonly SessionManager session;
 	private readonly AppConfig config;
 	private readonly PurchaseSession purchase;
+	private readonly PurchaseService purchaseService;
 
-	public App(SessionManager session, AppConfig config, PurchaseSession purchase)
+	public App(SessionManager session, AppConfig config, PurchaseSession purchase, PurchaseService purchaseService)
 	{
 		InitializeComponent();
 		this.session = session;
 		this.config = config;
 		this.purchase = purchase;
+		this.purchaseService = purchaseService;
 		// Solo tema claro (D10): la web no tiene modo oscuro y los tokens solo definen la paleta clara.
 		UserAppTheme = AppTheme.Light;
 	}
@@ -38,9 +40,13 @@ public partial class App : Application
 					return;
 				}
 				if (!signedIn && purchase.AwaitingLogin) return; // ya está en Acceso para retomar la compra
+				// Cerró sesión a propósito (no la perdió): la compra y sus intenciones se borran de este dispositivo.
+				if (!signedIn) purchaseService.DiscardLocal();
+				// Volvió de Acceso con OTRA cuenta: se borran el borrador y la intención SIN mostrarlos y se vuelve a la búsqueda.
+				var resumeAllowed = !signedIn || !purchase.AwaitingLogin || purchaseService.ResumeAllowedFor(session.Sub);
 				await Shell.Current.GoToAsync("//main"); // con o sin sesión se vuelve al inicio: la web también se usa sin cuenta
 				// La compra exige sesión: si el usuario entró para comprar, vuelve a donde estaba (la oferta elegida o el paso en que se perdió la sesión).
-				if (signedIn && purchase.AwaitingLogin && purchase.Active) { var resume = purchase.ResumeRoute ?? Routes.Offer; purchase.AwaitingLogin = false; purchase.ResumeRoute = null; await Shell.Current.GoToAsync(resume); }
+				if (signedIn && resumeAllowed && purchase.AwaitingLogin && purchase.Active) { var resume = purchase.ResumeRoute ?? Routes.Offer; purchase.AwaitingLogin = false; purchase.ResumeRoute = null; await Shell.Current.GoToAsync(resume); }
 			}
 			catch (InvalidOperationException) { /* la navegación aún no está lista */ }
 		});

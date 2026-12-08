@@ -14,7 +14,7 @@ async function bootstrap(): Promise<void> {
   const config = loadConfig();
   const clock = { now: (): number => Date.now() };
   const telemetry = new NoopTelemetry();
-  const gateway = new GatewayClient(new HttpGateway(config.gatewayBaseUrl), { timeoutMs: config.gatewayTimeoutMs, coldTimeoutMs: config.gatewayColdTimeoutMs, coldAfterMs: config.gatewayColdAfterMs }, clock, telemetry);
+  const gateway = new GatewayClient(new HttpGateway(config.gatewayBaseUrl), { timeoutMs: config.gatewayTimeoutMs, writeTimeoutMs: config.gatewayWriteTimeoutMs, coldTimeoutMs: config.gatewayColdTimeoutMs, coldAfterMs: config.gatewayColdAfterMs }, clock, telemetry);
   const service = new MobileService(gateway, { minAppVersion: config.minAppVersion, envName: config.envName, checkIn: { openHours: config.checkInOpenHours, closeMinutes: config.checkInCloseMinutes }, testPaymentScenarios: config.testPaymentScenarios }, clock, config.healthDeepTimeoutMs);
   const app = await createApp({ config, service, gateway, verifier: new JoseTokenVerifier(config.jwtIssuers), logger: new JsonLogger(), limiter: new RateLimiter(), telemetry, clock });
   await app.listen(config.port, '0.0.0.0');
