@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Oferta elegida (la web: OfferPage): tarifa por tramo y mapa de asientos; al continuar crea la retención. Solo estilos de Styles.xaml. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.OfferPage"
+             x:DataType="vm:OfferViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Elige tu tarifa y tus asientos">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Paso 1 de 4 · Asientos" Style="{StaticResource Eyebrow}" />
+                    <Label Text="Elige tu tarifa y tus asientos" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding Lead}" Style="{StaticResource Muted}" IsVisible="{Binding HasOffer}" />
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding NoOffer}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="Tu selección ya no está disponible" Style="{StaticResource CardTitle}" />
+                            <Label Text="Vuelve a los resultados para elegir de nuevo: conservamos tus criterios de búsqueda." Style="{StaticResource Muted}" />
+                            <Button Text="Volver a los resultados" Command="{Binding BackToResultsCommand}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <VerticalStackLayout Spacing="{StaticResource SpaceS4}" IsVisible="{Binding HasOffer}">
+                        <!-- Tarifas -->
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Fares}" Spacing="{StaticResource SpaceS4}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:FareGroup">
+                                    <Border Style="{StaticResource Card}">
+                                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                            <Label Text="{Binding Title}" Style="{StaticResource CardTitle}" />
+                                            <Label Text="{Binding Path}" Style="{StaticResource Muted}" />
+                                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Options}" Spacing="{StaticResource SpaceS2}">
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:FareOption">
+                                                        <Border Style="{StaticResource FareBox}" SemanticProperties.Description="{Binding AccessibleName}">
+                                                            <Border.Triggers>
+                                                                <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="Stroke" Value="{StaticResource ColorPrimary}" />
+                                                                    <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                                                </DataTrigger>
+                                                            </Border.Triggers>
+                                                            <Border.GestureRecognizers>
+                                                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OfferViewModel}}, Path=SelectFareCommand}" CommandParameter="{Binding .}" />
+                                                            </Border.GestureRecognizers>
+                                                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                                                <Label Text="{Binding Title}" FontFamily="{StaticResource FontSemibold}" />
+                                                                <Label Text="{Binding PriceText}" Style="{StaticResource Price}" />
+                                                                <Label Text="{Binding RulesText}" Style="{StaticResource Muted}" />
+                                                            </VerticalStackLayout>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </VerticalStackLayout>
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                        <!-- Asientos -->
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="Asientos" Style="{StaticResource CardTitle}" />
+                                <Border Style="{StaticResource NoticeSuccess}" IsVisible="{Binding Locked}">
+                                    <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                        <Label Text="Tus asientos están reservados." FontFamily="{StaticResource FontSemibold}" />
+                                        <Label Text="Continúa con los datos de los pasajeros, o cámbialos si lo prefieres." />
+                                        <Button Text="Cambiar asientos o tarifa" Command="{Binding ChangeCommand}" Style="{StaticResource Secondary}" IsEnabled="{Binding NotBusy}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                                <Label Text="{Binding SeatsNote}" Style="{StaticResource Muted}" IsVisible="{Binding HasSeatsNote}" />
+
+                                <ScrollView Orientation="Horizontal" IsVisible="{Binding HasSegmentTabs}" HorizontalScrollBarVisibility="Never">
+                                    <HorizontalStackLayout BindableLayout.ItemsSource="{Binding SegmentTabs}" Spacing="{StaticResource SpaceS2}">
+                                        <BindableLayout.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:SegmentTab">
+                                                <Border Style="{StaticResource TabBox}">
+                                                    <Border.Triggers>
+                                                        <DataTrigger TargetType="Border" Binding="{Binding IsActive}" Value="True">
+                                                            <Setter Property="Stroke" Value="{StaticResource ColorPrimary}" />
+                                                            <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                                        </DataTrigger>
+                                                    </Border.Triggers>
+                                                    <Border.GestureRecognizers>
+                                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OfferViewModel}}, Path=SelectSegmentCommand}" CommandParameter="{Binding .}" />
+                                                    </Border.GestureRecognizers>
+                                                    <Label Text="{Binding Label}" VerticalOptions="Center" FontFamily="{StaticResource FontSemibold}" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </BindableLayout.ItemTemplate>
+                                    </HorizontalStackLayout>
+                                </ScrollView>
+
+                                <VerticalStackLayout Spacing="{StaticResource SpaceS2}" IsVisible="{Binding HasPaxTabs}">
+                                    <Label Text="¿Para quién eliges el asiento?" Style="{StaticResource FieldLabel}" />
+                                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding PaxTabs}" Spacing="{StaticResource SpaceS2}">
+                                        <BindableLayout.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PaxTab">
+                                                <Border Style="{StaticResource TabBox}">
+                                                    <Border.Triggers>
+                                                        <DataTrigger TargetType="Border" Binding="{Binding IsActive}" Value="True">
+                                                            <Setter Property="Stroke" Value="{StaticResource ColorPrimary}" />
+                                                            <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                                        </DataTrigger>
+                                                    </Border.Triggers>
+                                                    <Border.GestureRecognizers>
+                                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OfferViewModel}}, Path=SelectPassengerCommand}" CommandParameter="{Binding .}" />
+                                                    </Border.GestureRecognizers>
+                                                    <VerticalStackLayout>
+                                                        <Label Text="{Binding Label}" FontFamily="{StaticResource FontSemibold}" />
+                                                        <Label Text="{Binding SeatText}" Style="{StaticResource Muted}" />
+                                                    </VerticalStackLayout>
+                                                </Border>
+                                            </DataTemplate>
+                                        </BindableLayout.ItemTemplate>
+                                    </VerticalStackLayout>
+                                </VerticalStackLayout>
+                                <Label Text="Los infantes viajan en brazos de un adulto y no ocupan asiento." Style="{StaticResource Muted}" IsVisible="{Binding HasInfants}" />
+
+                                <!-- Leyenda: cada estado con su símbolo Y su texto (el color nunca es lo único). -->
+                                <Label Text="Libre · ✓ Elegido por ti · ⏳ Apartado por otro viajero · ✕ Ocupado" Style="{StaticResource Muted}" IsVisible="{Binding MapVisible}" />
+                                <ActivityIndicator IsRunning="{Binding MapsLoading}" IsVisible="{Binding MapsLoading}" />
+                                <Label Text="Cargando el mapa de asientos…" Style="{StaticResource Muted}" IsVisible="{Binding MapsLoading}" />
+                                <Border Style="{StaticResource NoticeError}" IsVisible="{Binding HasMapError}">
+                                    <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                        <Label Text="{Binding MapError}" Style="{StaticResource ErrorText}" />
+                                        <Button Text="Reintentar" Command="{Binding LoadMapsCommand}" Style="{StaticResource Secondary}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                                <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding HasMapNotice}">
+                                    <Label Text="{Binding MapNotice}" Style="{StaticResource InfoText}" />
+                                </Border>
+
+                                <Border Style="{StaticResource SeatMapBox}" IsVisible="{Binding MapVisible}">
+                                    <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                                        <VerticalStackLayout Spacing="{StaticResource SpaceS1}" HorizontalOptions="Center">
+                                            <HorizontalStackLayout Spacing="{StaticResource SpaceS1}" BindableLayout.ItemsSource="{Binding Heads}">
+                                                <BindableLayout.EmptyView><BoxView WidthRequest="0" HeightRequest="0" /></BindableLayout.EmptyView>
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:SeatColumnHead">
+                                                        <Label Text="{Binding Letter}" Style="{StaticResource SeatRowNumber}" WidthRequest="40">
+                                                            <Label.Triggers>
+                                                                <DataTrigger TargetType="Label" Binding="{Binding GapAfter}" Value="True">
+                                                                    <Setter Property="Margin" Value="0,0,16,0" />
+                                                                </DataTrigger>
+                                                            </Label.Triggers>
+                                                        </Label>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </HorizontalStackLayout>
+                                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Rows}" Spacing="{StaticResource SpaceS1}">
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:SeatRowView">
+                                                        <HorizontalStackLayout Spacing="{StaticResource SpaceS1}" SemanticProperties.Description="{Binding RowNumber, StringFormat='Fila {0}'}">
+                                                            <Label Text="{Binding RowNumber}" Style="{StaticResource SeatRowNumber}" />
+                                                            <HorizontalStackLayout BindableLayout.ItemsSource="{Binding Cells}" Spacing="{StaticResource SpaceS1}">
+                                                                <BindableLayout.ItemTemplate>
+                                                                    <DataTemplate x:DataType="vm:SeatCell">
+                                                                        <Border Style="{StaticResource SeatBox}" SemanticProperties.Description="{Binding AccessibleName}" AutomationId="{Binding SeatNumber, StringFormat='seat-{0}'}">
+                                                                            <Border.Triggers>
+                                                                                <DataTrigger TargetType="Border" Binding="{Binding IsChosen}" Value="True">
+                                                                                    <Setter Property="BackgroundColor" Value="{StaticResource ColorSeatChosen}" />
+                                                                                    <Setter Property="Stroke" Value="{StaticResource ColorSeatChosen}" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger TargetType="Border" Binding="{Binding IsHeld}" Value="True">
+                                                                                    <Setter Property="BackgroundColor" Value="{StaticResource ColorSeatHeld}" />
+                                                                                    <Setter Property="Stroke" Value="{StaticResource ColorSeatHeldBorder}" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger TargetType="Border" Binding="{Binding IsOccupied}" Value="True">
+                                                                                    <Setter Property="BackgroundColor" Value="{StaticResource ColorSeatOccupied}" />
+                                                                                    <Setter Property="Stroke" Value="{StaticResource ColorSeatOccupiedBorder}" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger TargetType="Border" Binding="{Binding GapAfter}" Value="True">
+                                                                                    <Setter Property="Margin" Value="0,0,16,0" />
+                                                                                </DataTrigger>
+                                                                            </Border.Triggers>
+                                                                            <Border.GestureRecognizers>
+                                                                                <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OfferViewModel}}, Path=TapSeatCommand}" CommandParameter="{Binding .}" />
+                                                                            </Border.GestureRecognizers>
+                                                                            <Label Text="{Binding Symbol}" Style="{StaticResource SeatSymbol}">
+                                                                                <Label.Triggers>
+                                                                                    <DataTrigger TargetType="Label" Binding="{Binding IsChosen}" Value="True">
+                                                                                        <Setter Property="TextColor" Value="{StaticResource ColorOnPrimary}" />
+                                                                                    </DataTrigger>
+                                                                                    <DataTrigger TargetType="Label" Binding="{Binding IsOccupied}" Value="True">
+                                                                                        <Setter Property="TextColor" Value="{StaticResource ColorTextMuted}" />
+                                                                                    </DataTrigger>
+                                                                                </Label.Triggers>
+                                                                            </Label>
+                                                                        </Border>
+                                                                    </DataTemplate>
+                                                                </BindableLayout.ItemTemplate>
+                                                            </HorizontalStackLayout>
+                                                            <Label Text="{Binding RowNumber}" Style="{StaticResource SeatRowNumber}" />
+                                                        </HorizontalStackLayout>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </VerticalStackLayout>
+                                        </VerticalStackLayout>
+                                    </ScrollView>
+                                </Border>
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <!-- Resumen -->
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="Tu viaje" Style="{StaticResource CardTitle}" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Label Text="Asientos elegidos" Style="{StaticResource SummaryLabel}" />
+                                    <Label Grid.Column="1" Text="{Binding SeatsSummary}" Style="{StaticResource SummaryValue}" />
+                                </Grid>
+                                <BoxView Style="{StaticResource Divider}" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Label Text="Total estimado" Style="{StaticResource TotalLabel}" />
+                                    <Label Grid.Column="1" Text="{Binding Estimate}" Style="{StaticResource TotalLabel}" />
+                                </Grid>
+                                <Label Text="{Binding SummaryNote}" Style="{StaticResource Muted}" />
+                                <Border Style="{StaticResource NoticeWarning}" IsVisible="{Binding Missing}">
+                                    <Label Text="Elige un asiento para cada pasajero en todos los tramos." Style="{StaticResource WarningText}" />
+                                </Border>
+                                <Border Style="{StaticResource NoticeError}" IsVisible="{Binding HasProblem}">
+                                    <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                        <Label Text="{Binding ProblemMessage}" Style="{StaticResource ErrorText}" />
+                                        <Button Text="Reintentar" Command="{Binding ContinueCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding ProblemCanRetry}" />
+                                        <Button Text="Actualizar los asientos" Command="{Binding RefreshSeatsCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding ProblemCanRefreshSeats}" />
+                                        <Button Text="Volver a buscar" Command="{Binding SearchAgainCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding ProblemCanSearch}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                                <Button Text="Continuar a datos de pasajeros" Command="{Binding ContinueCommand}" IsEnabled="{Binding NotBusy}" AutomationId="offer-continue" />
+                                <ActivityIndicator IsRunning="{Binding Busy}" IsVisible="{Binding Busy}" />
+                                <Button Text="Volver a los resultados" Command="{Binding BackToResultsCommand}" Style="{StaticResource Secondary}" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>

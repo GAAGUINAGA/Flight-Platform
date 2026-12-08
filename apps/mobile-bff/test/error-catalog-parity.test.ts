@@ -28,13 +28,13 @@ const BFF_ONLY: Record<string, string> = {
   GATEWAY_TIMEOUT: 'traducción cerrada del BFF (decisión del humano, MOVIL #3): 408/504 del Gateway y plazo agotado → 504; GraphQL reenvía el estado del Gateway',
   BAD_GATEWAY: 'traducción cerrada del BFF (decisión del humano, MOVIL #3): cualquier otro estado inesperado del Gateway → 502 sin cuerpo; GraphQL reenvía el estado del Gateway'
 };
-/** Códigos de GraphQL que el BFF todavía no necesita, y por qué. Al llegar la pantalla que los usa, pasan al catálogo del BFF (y salen de esta tabla). */
+/** Códigos de GraphQL que el BFF todavía no necesita (los de la compra, M2, ya están en el catálogo del BFF), y por qué. Al llegar la pantalla que los usa, pasan al catálogo del BFF (y salen de esta tabla). */
 const NOT_YET_IN_BFF: Record<string, string> = {
   GRAPHQL_VALIDATION_FAILED: 'no aplica: son de la capa GraphQL', GRAPHQL_OPERATION_NOT_ALLOWED: 'no aplica: son de la capa GraphQL', GRAPHQL_QUERY_TOO_COMPLEX: 'no aplica: son de la capa GraphQL',
   GRAPHQL_PARSE_FAILED: 'no aplica: son de la capa GraphQL', GRAPHQL_BAD_REQUEST: 'no aplica: son de la capa GraphQL', GRAPHQL_TIMEOUT: 'no aplica: son de la capa GraphQL',
-  HOLD_EXPIRED: 'compra (M2)', HOLD_ALREADY_CONSUMED: 'compra (M2)', SEAT_TAKEN: 'compra (M2)', SEAT_CABIN_MISMATCH: 'compra (M2)', INFANT_SEAT_NOT_ALLOWED: 'compra (M2)', INFANT_WITHOUT_ADULT: 'compra (M2)',
-  PASSENGER_COUNT_MISMATCH: 'compra (M2)', DOCUMENT_EXPIRED: 'compra (M2)', PASSPORT_REQUIRED_INTERNATIONAL: 'compra (M2)', PAYMENT_REFERENCE_INVALID: 'compra (M2)', PAYMENT_NOT_AUTHORIZED: 'compra (M2)',
-  AMOUNT_MISMATCH: 'compra (M2)', PNR_CREATION_FAILED: 'compra (M2)', BOOKING_NOT_CONFIRMED: 'compra (M2)', TICKET_ISSUANCE_FAILED: 'compra (M2)', TICKET_ALREADY_ISSUED: 'compra (M2)',
+ 
+ 
+ 
   BAGGAGE_LIMIT_EXCEEDED: 'postventa (M3)', FARE_NOT_CHANGEABLE: 'postventa (M3)', CHANGE_OFFER_EXPIRED: 'postventa (M3)', QUOTE_EXPIRED: 'postventa (M3)', ALREADY_CANCELLED: 'postventa (M3)',
   BOOKING_NOT_CANCELLABLE: 'postventa (M3)', CUTOFF_PASSED: 'postventa (M3)', CHECK_IN_NOT_AVAILABLE: 'check-in (M4)', CHECK_IN_FAILED: 'check-in (M4)', BOARDING_PASS_NOT_AVAILABLE: 'check-in (M4)',
   FLIGHT_ALREADY_DEPARTED: 'check-in / estado (M3-M4)', FLIGHT_CANCELLED: 'check-in / estado (M3-M4)', INVALID_STATUS_TRANSITION: 'administración: la app no la tiene', FLIGHT_ALREADY_EXISTS: 'administración: la app no la tiene',
@@ -86,9 +86,9 @@ describe('catálogo de errores del BFF frente al de GraphQL (H5)', () => {
     for (const status of [100, 301, 405, 500, 501, 502, 505, 599]) expect(pick(fromGatewayFailure({ status, body: { code: 'SEAT_TAKEN', detail: 'interno' } }))).toMatchObject({ code: 'BAD_GATEWAY', httpStatus: 502, message: 'El servicio respondió algo inesperado. Inténtalo en unos segundos.' });
     expect(graphql.fromGatewayFailure({ status: 501, body: {} }).httpStatus).toBe(501); // lo que el BFF ya NO hace
   });
-  it('diferencia intencional comprobada: un código de compra que el BFF aún no tiene cae al genérico, no al texto de GraphQL', () => {
-    expect(fromGatewayFailure({ status: 409, body: { code: 'HOLD_EXPIRED' } })).toMatchObject({ code: 'UNKNOWN_GATEWAY_ERROR', message: 'No pudimos completar la operación.' });
-    expect(graphql.fromGatewayFailure({ status: 409, body: { code: 'HOLD_EXPIRED' } }).code).toBe('HOLD_EXPIRED');
+  it('diferencia intencional comprobada: un código de postventa que el BFF aún no tiene (M3) cae al genérico, no al texto de GraphQL', () => {
+    expect(fromGatewayFailure({ status: 409, body: { code: 'QUOTE_EXPIRED' } })).toMatchObject({ code: 'UNKNOWN_GATEWAY_ERROR', message: 'No pudimos completar la operación.' });
+    expect(graphql.fromGatewayFailure({ status: 409, body: { code: 'QUOTE_EXPIRED' } }).code).toBe('QUOTE_EXPIRED');
   });
 });
 const pick = (e: { code: string; category: string; message: string; httpStatus: number; retryAfterSeconds: number | null }): Record<string, unknown> => ({ code: e.code, category: e.category, message: e.message, httpStatus: e.httpStatus, retryAfterSeconds: e.retryAfterSeconds });

@@ -1,11 +1,12 @@
-import { badGateway, notFound, validationFailed } from '../domain/errors';
+import { badGateway, notFound, PublicError, validationFailed } from '../domain/errors';
+import { maskDocument } from '../domain/privacy';
 import { GatewayClient } from './gateway-client';
 import { validatePassengers } from './passenger-validation';
 import type { Clock, RequestContext } from './ports';
 import { assertSearchRules } from './search-validation';
 import { AIRPORTS } from '../vendor/airports';
 import { zoneOf } from '../vendor/airport-zones';
-import { check, flightDate, flightNumber, searchInput, validatePassengersInput } from './validation';
+import { check, createBookingInput, flightDate, flightNumber, holdIdParam, holdInput, idempotencyKeyHeader, offerIdParam, searchInput, segmentIdsQuery, validatePassengersInput } from './validation';
 
 type Json = Record<string, unknown>;
 const V2 = '/api/v2/vuelos';
@@ -59,6 +60,41 @@ function assertSearchIdentity(offers: Json[], requested: ReadonlyArray<{ origin:
     });
   });
 }
+
+// ---- M2: la compra. Vistas con lista blanca (nada del Gateway sale si no está aquí) y comprobaciones de forma del cuerpo del Gateway. ----
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SEAT_NUMBER = /^\d{1,3}[A-Z]$/;
+const SEAT_STATUSES: ReadonlySet<string> = new Set(['AVAILABLE', 'HELD', 'BOOKED', 'TICKETED', 'CHECKED_IN', 'BOARDED']);
+/** Un mapa que el BFF no puede dibujar es una parte fallida (502 dentro del agregador: la compra sigue sin asientos), nunca un mapa a medias. */
+export const validSeatMapBody = (body: unknown): boolean => isObject(body) && typeof body.segmentId === 'string' && Array.isArray(body.cabins) && body.cabins.every((cabin) => isObject(cabin) && typeof cabin.cabinClass === 'string'
+  && Array.isArray(cabin.rows) && cabin.rows.every((row) => isObject(row) && Number.isInteger(row.rowNumber) && Array.isArray(row.seats)
+    && row.seats.every((seat) => isObject(seat) && typeof seat.seatNumber === 'string' && SEAT_NUMBER.test(seat.seatNumber) && typeof seat.status === 'string' && SEAT_STATUSES.has(seat.status))));
+export const validHoldBody = (body: unknown): boolean => isObject(body) && typeof body.holdId === 'string' && UUID_TEXT.test(body.holdId) && typeof body.status === 'string' && typeof body.expiresAt === 'string' && isObject(body.lockedPrice);
+export const validHoldStatusBody = (body: unknown): boolean => isObject(body) && typeof body.status === 'string' && Number.isInteger(body.remainingSeconds) && isObject(body.lockedPrice);
+export const validBookingBody = (body: unknown): boolean => isObject(body) && typeof body.bookingId === 'string' && typeof body.pnr === 'string' && typeof body.status === 'string' && isObject(body.grandTotal) && typeof body.createdAt === 'string';
+const seatMapView = (raw: unknown): Json => {
+  const m = asJson(raw);
+  return { segmentId: m.segmentId, cabins: asList(m.cabins).map((cabin) => ({ cabinClass: cabin.cabinClass, rows: asList(cabin.rows).map((row) => ({ rowNumber: row.rowNumber,
+    seats: asList(row.seats).map((seat) => ({ seatNumber: seat.seatNumber, status: seat.status, characteristics: Array.isArray(seat.characteristics) ? seat.characteristics : [] })) })) })) };
+};
+/** `CONSUMED` en el estado de una retención significa que la compra ya se aplicó (la app lo usa para no comprar dos veces). */
+const holdView = (raw: unknown): Json => { const h = asJson(raw); return { ...pick(h, ['holdId', 'status', 'expiresAt', 'ttlMinutes']), lockedPrice: money(h.lockedPrice) }; };
+const holdStatusView = (raw: unknown): Json => { const h = asJson(raw); return { ...pick(h, ['holdId', 'status', 'expiresAt', 'remainingSeconds']), lockedPrice: money(h.lockedPrice) }; };
+const bookingSegment = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['segmentId', 'flightNumber', 'marketingCarrier', 'operatingCarrier']), departure: endpoint(s.departure), arrival: endpoint(s.arrival) }; };
+/** Lo que la confirmación muestra. Nunca la referencia de pago, el canal, el número de documento completo ni los enlaces internos. */
+export const bookingView = (raw: unknown): Json => {
+  const b = asJson(raw);
+  return {
+    ...pick(b, ['bookingId', 'pnr', 'status', 'createdAt', 'holdId']), grandTotal: money(b.grandTotal),
+    ...(Array.isArray(b.itineraries) ? { itineraries: asList(b.itineraries).map((i) => ({ ...pick(i, ['itineraryId']), segments: asList(i.segments).map(bookingSegment) })) } : {}),
+    ...(Array.isArray(b.passengers) ? { passengers: asList(b.passengers).map((p) => ({ ...pick(p, ['passengerId', 'passengerType', 'firstName', 'lastName']), documentNumberMasked: maskDocument(p.documentNumber) })) } : {})
+  };
+};
+/** La referencia del pago SIMULADO la arma el BFF a partir de la `Idempotency-Key` (la misma en cada reintento): el APK no lleva las cadenas `pay_ok_*`. Nunca sale hacia la app. */
+export const paymentReferenceFor = (scenario: 'ok' | 'denied' | 'pending', idempotencyKey: string): string => `pay_${scenario}_${idempotencyKey.replace(/-/g, '').toLowerCase()}`.slice(0, 64);
+const outcomeOf = (status: number, booking: Json): 'COMPLETED' | 'PENDING' => (status === 202 ? 'PENDING' : status === 201 ? 'COMPLETED' : booking.status === 'CONFIRMED' ? 'COMPLETED' : 'PENDING');
+/** Estados de una parte de un agregador que tumban toda la respuesta (la oferta no existe o venció, límite de ritmo, entrada inválida); el resto se degrada. */
+const PROPAGATED_PART_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 410, 429]);
 
 export interface PublicConfig { minAppVersion: string; envName: string; checkIn: { openHours: number; closeMinutes: number }; testPaymentScenarios: boolean }
 
@@ -120,6 +156,72 @@ export class MobileService {
   me(ctx: RequestContext): Json {
     const viewer = ctx.viewer; if (!viewer) throw new Error('me() requiere sesión');
     return { userId: viewer.userId, emailVerified: viewer.emailVerified, name: viewer.name };
+  }
+
+  /** E04 (agregador): un mapa por tramo, en paralelo (≤ 6 llamadas). Una parte fallida queda sin `seatMap` y en `degraded` (la compra NO exige asiento); que la oferta no exista o venza (404/410) tumba la respuesta. */
+  async seatMaps(ctx: RequestContext, offerId: string, segmentIds: unknown): Promise<Json> {
+    const offer = check(offerIdParam, offerId); const ids = check(segmentIdsQuery, segmentIds);
+    const results = await Promise.allSettled(ids.map((segmentId) => this.gateway.read(ctx, { method: 'GET', path: `${V2}/offers/${encodeURIComponent(offer)}/seatmap`, query: { segmentId }, accept: [200], validate: validSeatMapBody })));
+    const seatMaps: Json[] = []; const degraded: Json[] = [];
+    results.forEach((result, index) => {
+      const segmentId = ids[index];
+      if (result.status === 'fulfilled') {
+        const view = seatMapView(result.value.body); if (view.segmentId !== segmentId) throw badGateway('identity:segmentId');
+        seatMaps.push({ segmentId, seatMap: view }); return;
+      }
+      const error: unknown = result.reason;
+      if (!(error instanceof PublicError) || PROPAGATED_PART_STATUSES.has(error.httpStatus)) throw error;
+      seatMaps.push({ segmentId }); degraded.push({ part: segmentId, code: error.code, retryable: error.retryable });
+    });
+    return { data: { seatMaps }, degraded };
+  }
+
+  /** E08. Con sesión; `Idempotency-Key` obligatoria. La app no envía precios: el servidor los fija y vuelven en `lockedPrice`. */
+  async createHold(ctx: RequestContext, key: unknown, body: unknown): Promise<Json> {
+    const input = check(holdInput, body); const idempotencyKey = this.requireKey(key);
+    const request = { offerId: input.offerId, itinerarySelections: input.selections, passengersBreakdown: input.passengers, ...(input.seats?.length ? { assignedSeats: input.seats } : {}) };
+    const response = await this.gateway.effect(ctx, { method: 'POST', path: `${V2}/offers/hold`, body: request, auth: true, idempotencyKey, accept: [200, 201], validate: validHoldBody });
+    return holdView(response.body);
+  }
+
+  /** E09: para reanudar tras matar el proceso y para saber si la compra se aplicó (`CONSUMED`). */
+  async getHold(ctx: RequestContext, holdId: string): Promise<Json> {
+    const id = check(holdIdParam, holdId);
+    const response = await this.gateway.read(ctx, { method: 'GET', path: `${V2}/offers/hold/${id}`, auth: true, accept: [200], validate: validHoldStatusBody });
+    const view = holdStatusView(response.body);
+    if (view.holdId !== undefined && String(view.holdId).toLowerCase() !== id.toLowerCase()) throw badGateway('identity:holdId');
+    return { ...view, holdId: id };
+  }
+
+  /** E10: liberar (idempotente en el Gateway: un hold ya liberado o vencido responde 204). */
+  async releaseHold(ctx: RequestContext, holdId: string): Promise<Json> {
+    const id = check(holdIdParam, holdId);
+    await this.gateway.effect(ctx, { method: 'DELETE', path: `${V2}/offers/hold/${id}`, auth: true, accept: [204] });
+    return { holdId: id, released: true };
+  }
+
+  /** E11. Con sesión; `Idempotency-Key` obligatoria. Nunca acepta importes; la referencia de pago la arma el BFF. 201 → completada, 202 → pendiente. */
+  async createBooking(ctx: RequestContext, key: unknown, body: unknown): Promise<Json> {
+    const input = check(createBookingInput, body); const idempotencyKey = this.requireKey(key);
+    if (input.paymentScenario !== undefined && !this.config.testPaymentScenarios) throw validationFailed([{ path: 'paymentScenario', passengerIndex: null, passengerId: null, field: 'paymentScenario', uiField: 'paymentScenario', itemIndex: null, reason: 'INVALID_FORMAT' }]);
+    ctx.passengerIds = input.passengers.map((passenger) => passenger.passengerId);
+    const passengers = input.passengers.map((p) => ({ ...p, assignedSeats: p.assignedSeats ?? [], extraBaggage: [] }));
+    const request = { holdId: input.holdId, passengers, payment: { paymentReference: paymentReferenceFor(input.paymentScenario ?? 'ok', idempotencyKey) } };
+    const response = await this.gateway.effect(ctx, { method: 'POST', path: `${V2}/bookings`, body: request, auth: true, idempotencyKey, accept: [200, 201, 202], validate: validBookingBody });
+    const booking = bookingView(response.body);
+    // Identidad: es la reserva de ESTA retención y de ESTOS pasajeros.
+    if (booking.holdId !== undefined && String(booking.holdId).toLowerCase() !== input.holdId.toLowerCase()) throw badGateway('identity:holdId');
+    if (Array.isArray(booking.passengers)) {
+      const sent = input.passengers.map((p) => p.passengerId).sort(); const got = (booking.passengers as Json[]).map((p) => p.passengerId).sort();
+      if (sent.length !== got.length || sent.some((id, i) => id !== got[i])) throw badGateway('identity:passengers');
+    }
+    return { outcome: outcomeOf(response.status, booking), booking };
+  }
+
+  private requireKey(key: unknown): string {
+    const parsed = idempotencyKeyHeader.safeParse(key);
+    if (!parsed.success) throw validationFailed([{ path: 'Idempotency-Key', passengerIndex: null, passengerId: null, field: 'Idempotency-Key', uiField: 'Idempotency-Key', itemIndex: null, reason: key === undefined ? 'REQUIRED' : 'INVALID_FORMAT' }]);
+    return parsed.data;
   }
 
   /** E24 (ADR-M0-04). */

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Confirmación con el PNR (la web: ConfirmationPage). El documento solo se ve enmascarado. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.ConfirmationPage"
+             x:DataType="vm:ConfirmationViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Confirmación">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Paso 4 de 4 · Confirmación" Style="{StaticResource Eyebrow}" />
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding NoBooking}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="No hay una reserva para mostrar" Style="{StaticResource CardTitle}" />
+                            <Button Text="Volver al inicio" Command="{Binding HomeCommand}" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <VerticalStackLayout Spacing="{StaticResource SpaceS4}" IsVisible="{Binding HasBooking}">
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}" HorizontalOptions="Fill">
+                                <Label Text="{Binding Heading}" Style="{StaticResource Heading}" HorizontalTextAlignment="Center" AutomationId="confirmation-heading" />
+                                <Label Text="{Binding Message}" Style="{StaticResource Muted}" HorizontalTextAlignment="Center" />
+                                <Label Text="Código de reserva" Style="{StaticResource FieldLabel}" HorizontalTextAlignment="Center" />
+                                <Label Text="{Binding Pnr}" Style="{StaticResource PnrText}" AutomationId="pnr" SemanticProperties.Description="{Binding Pnr, StringFormat='Código de reserva {0}'}" />
+                                <Grid ColumnDefinitions="*,Auto"><Label Text="Estado" Style="{StaticResource SummaryLabel}" /><Label Grid.Column="1" Text="{Binding StatusText}" Style="{StaticResource SummaryValue}" /></Grid>
+                                <Grid ColumnDefinitions="*,Auto"><Label Text="Total" Style="{StaticResource SummaryLabel}" /><Label Grid.Column="1" Text="{Binding Total}" Style="{StaticResource SummaryValue}" /></Grid>
+                            </VerticalStackLayout>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="Vuelos" Style="{StaticResource CardTitle}" />
+                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Segments}" Spacing="{StaticResource SpaceS3}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ConfirmationSegment">
+                                            <VerticalStackLayout>
+                                                <Label Text="{Binding Route}" FontFamily="{StaticResource FontSemibold}" />
+                                                <Label Text="{Binding Flight}" Style="{StaticResource Muted}" />
+                                                <Label Text="{Binding Times}" Style="{StaticResource Muted}" />
+                                            </VerticalStackLayout>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="Pasajeros" Style="{StaticResource CardTitle}" />
+                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Passengers}" Spacing="{StaticResource SpaceS2}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:ConfirmationPassenger">
+                                            <Grid ColumnDefinitions="*,Auto"><Label Text="{Binding Name}" /><Label Grid.Column="1" Text="{Binding Document}" Style="{StaticResource Muted}" /></Grid>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </Border>
+                        <Button Text="Volver al inicio" Command="{Binding HomeCommand}" AutomationId="confirmation-home" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>

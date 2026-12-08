@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
-import { Body, Controller, Get, HttpCode, Inject, Module, Param, Post, Query, Req, Res, type DynamicModule, type INestApplication } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Module, Param, Post, Query, Req, Res, type DynamicModule, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -40,8 +40,12 @@ export function guardOutput(res: Response): void {
   res.json = ((body?: unknown) => {
     if (typeof body === 'object' && body !== null && VALIDATED.has(body)) return original(body);
     res.locals.contractViolation = 'unvalidated-output'; res.locals.errorCode = 'BAD_GATEWAY'; res.removeHeader('Retry-After');
-    const replacement = errorBody(badGateway(), res.locals.correlationId as string); VALIDATED.add(replacement);
-    res.status(502); return original(replacement);
+    const replacement = errorBody(badGateway(), res.locals.correlationId as string);
+    // El 502 de reemplazo también se valida (backlog heredado de M1): contra el esquema de la operación y `ErrorEnvelope`. Si ni así cumpliera, sale sin cuerpo antes que un cuerpo sin validar.
+    const violation = errorViolation(res, 502, replacement);
+    res.status(502);
+    if (violation) { res.locals.contractViolation = violation; return res.end(); }
+    VALIDATED.add(replacement); return original(replacement);
   }) as Response['json'];
 }
 
@@ -124,6 +128,38 @@ export class MobileController {
   async me(@Req() req: Request, @Res() res: Response): Promise<void> {
     const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/me' });
     res.setHeader('Cache-Control', 'no-store'); reply(res, 200, this.deps.service.me(ctx));
+  }
+
+  @Get('offers/:offerId/seatmaps')
+  async seatMaps(@Req() req: Request, @Res() res: Response, @Param('offerId') offerId: string, @Query('segmentIds') segmentIds?: string): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: false, limit: 'public', operation: 'GET /mobile/v1/offers/:offerId/seatmaps' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.service.seatMaps(ctx, offerId, segmentIds));
+  }
+
+  @Post('holds')
+  @HttpCode(200)
+  async createHold(@Req() req: Request, @Res() res: Response, @Body() body: unknown): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'POST /mobile/v1/holds' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.service.createHold(ctx, req.header('idempotency-key'), body));
+  }
+
+  @Get('holds/:holdId')
+  async getHold(@Req() req: Request, @Res() res: Response, @Param('holdId') holdId: string): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/holds/:holdId' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.service.getHold(ctx, holdId));
+  }
+
+  @Delete('holds/:holdId')
+  async releaseHold(@Req() req: Request, @Res() res: Response, @Param('holdId') holdId: string): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'DELETE /mobile/v1/holds/:holdId' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.service.releaseHold(ctx, holdId));
+  }
+
+  @Post('bookings')
+  @HttpCode(200)
+  async createBooking(@Req() req: Request, @Res() res: Response, @Body() body: unknown): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'POST /mobile/v1/bookings' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.service.createBooking(ctx, req.header('idempotency-key'), body));
   }
 
   @Post('passengers/validate')

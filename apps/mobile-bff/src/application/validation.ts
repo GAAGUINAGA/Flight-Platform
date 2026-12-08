@@ -49,3 +49,41 @@ export function check<T>(schema: z.ZodType<T>, value: unknown): T {
   });
   throw validationFailed(fields);
 }
+
+// ---- M2: la compra (E04, E08–E11). La app NUNCA envía importes, canal, proveedor ni referencia de pago: strictObject rechaza cualquier clave que no esté aquí. ----
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+export const holdIdParam = uuid;
+export const offerIdParam = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
+/** El Gateway exige UUID v4 en la Idempotency-Key (H-4 de la bitácora de M1): aquí se rechaza antes de salir, con un 400 en el campo, en vez de un 4xx del Gateway. */
+export const idempotencyKeyHeader = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+const cabin = z.enum(['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS', 'FIRST']);
+const seatAssignment = z.strictObject({ segmentId: opaqueId, seatNumber: z.string().regex(/^\d{1,3}[A-Z]$/) });
+const peopleCounts = z.strictObject({
+  adults: z.number().int().min(1).max(9), youths: z.number().int().min(0).max(9).optional(),
+  children: z.number().int().min(0).max(9).optional(), infants: z.number().int().min(0).max(9).optional()
+}).refine((value) => value.adults + (value.youths ?? 0) + (value.children ?? 0) <= 9 && (value.infants ?? 0) <= value.adults, { message: 'passengers' });
+
+/** E04: `segmentIds=a,b` (de 1 a 6, sin repetir). */
+export const segmentIdsQuery = z.string().max(800).transform((value) => value.split(',')).pipe(z.array(opaqueId).min(1).max(6).refine((ids) => new Set(ids).size === ids.length));
+
+/** E08: igual que `holdInput` de GraphQL, sin `ttlMinutes` (el servidor decide cuánto dura la retención). */
+export const holdInput = z.strictObject({
+  offerId: offerIdParam,
+  selections: z.array(z.strictObject({ itineraryId: opaqueId, cabinClass: cabin, fareBrand: z.string().trim().min(1).max(32) })).min(1).max(6),
+  passengers: peopleCounts,
+  seats: z.array(seatAssignment).max(18).optional()
+});
+
+const boundedText = (max: number): z.ZodString => z.string().trim().min(1).max(max);
+/** E11: igual que `createBookingInput` de GraphQL, sin equipaje adicional (llega con la postventa, M3) y con `paymentScenario` solo si `testPaymentScenarios`. */
+export const createBookingInput = z.strictObject({
+  holdId: uuid,
+  passengers: z.array(z.strictObject({
+    passengerId: opaqueId, passengerType: z.enum(['ADULT', 'YOUTH', 'CHILD', 'INFANT']), associatedAdultId: opaqueId.optional(),
+    firstName: boundedText(60), lastName: boundedText(60), documentType: z.enum(['PASSPORT', 'NATIONAL_ID']), documentNumber: z.string().regex(/^[A-Za-z0-9-]{4,20}$/),
+    nationality: z.string().regex(/^[A-Z]{2,3}$/), documentExpiryDate: date.optional(), birthDate: date, gender: z.enum(['M', 'F', 'X']),
+    contact: z.strictObject({ email: z.string().max(120).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/), phone: z.string().regex(/^\+?[0-9 ()-]{6,20}$/) }),
+    assignedSeats: z.array(seatAssignment).max(18).optional()
+  })).min(1).max(9),
+  paymentScenario: z.enum(['ok', 'denied', 'pending']).optional()
+});

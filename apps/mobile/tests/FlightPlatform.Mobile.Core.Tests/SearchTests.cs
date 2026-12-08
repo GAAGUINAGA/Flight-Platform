@@ -54,6 +54,12 @@ public class SearchViewModelTests
         public Task<PublicConfig> GetConfigAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<FlightStatus> FlightStatusAsync(string flightNumber, DateOnly date, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<MeResponse> MeAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ValidatePassengersResponse> ValidatePassengersAsync(ValidatePassengersRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<SeatMapsResponse> SeatMapsAsync(string offerId, IReadOnlyList<string> segmentIds, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<HoldResponse> CreateHoldAsync(HoldRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<HoldStatusResponse> GetHoldAsync(string holdId, string? correlationId = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ReleaseHoldResponse> ReleaseHoldAsync(string holdId, string? correlationId = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<BookingResponse> CreateBookingAsync(CreateBookingRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private static Offer SampleOffer(params string[] cabins) => new("o1", new Airline("GA", "GabatAIR"),

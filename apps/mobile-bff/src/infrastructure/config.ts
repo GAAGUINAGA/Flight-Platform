@@ -7,6 +7,7 @@ export interface BffConfig {
   gatewayTimeoutMs: number; gatewayColdTimeoutMs: number; gatewayColdAfterMs: number; operationTimeoutMs: number; healthDeepTimeoutMs: number;
   rateLimitPublicPerMin: number; rateLimitAuthPerMin: number; rateLimitValidatePerMin: number; maxBodyBytes: number;
   minAppVersion: string; envName: string; checkInOpenHours: number; checkInCloseMinutes: number;
+  /** Escenarios de pago de prueba (denegado, pendiente): solo fuera de producción; en producción el servicio no arranca si es `true`. */ testPaymentScenarios: boolean;
 }
 
 const positive = (raw: string | undefined, fallback: number, name: string): number => {
@@ -35,6 +36,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rateLimitPublicPerMin: positive(env.RATE_LIMIT_PUBLIC_PER_MIN, 60, 'RATE_LIMIT_PUBLIC_PER_MIN'), rateLimitAuthPerMin: positive(env.RATE_LIMIT_AUTH_PER_MIN, 90, 'RATE_LIMIT_AUTH_PER_MIN'),
     rateLimitValidatePerMin: positive(env.RATE_LIMIT_VALIDATE_PER_MIN, 30, 'RATE_LIMIT_VALIDATE_PER_MIN'), maxBodyBytes: positive(env.MAX_BODY_BYTES, 65_536, 'MAX_BODY_BYTES'),
     minAppVersion: env.MIN_APP_VERSION?.trim() || '0.1.0', envName: env.ENV_NAME?.trim() || (production ? 'production' : 'local'),
-    checkInOpenHours: positive(env.CHECKIN_OPEN_HOURS, 48, 'CHECKIN_OPEN_HOURS'), checkInCloseMinutes: positive(env.CHECKIN_CLOSE_MINUTES, 60, 'CHECKIN_CLOSE_MINUTES')
+    checkInOpenHours: positive(env.CHECKIN_OPEN_HOURS, 48, 'CHECKIN_OPEN_HOURS'), checkInCloseMinutes: positive(env.CHECKIN_CLOSE_MINUTES, 60, 'CHECKIN_CLOSE_MINUTES'),
+    testPaymentScenarios: env.TEST_PAYMENT_SCENARIOS === 'true'
   };
 }

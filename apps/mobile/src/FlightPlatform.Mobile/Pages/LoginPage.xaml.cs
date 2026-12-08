@@ -7,9 +7,11 @@ namespace FlightPlatform.Mobile;
 public partial class LoginPage : ContentPage
 {
 	private readonly LoginViewModel viewModel;
+	private readonly Core.Purchase.PurchaseSession? purchase;
 
-	public LoginPage(LoginViewModel viewModel)
+	public LoginPage(LoginViewModel viewModel, Core.Purchase.PurchaseSession? purchase = null)
 	{
+		this.purchase = purchase;
 		InitializeComponent();
 		this.viewModel = viewModel;
 		BindingContext = viewModel;
@@ -23,6 +25,7 @@ public partial class LoginPage : ContentPage
 	/// <summary>El acceso ya no es la puerta de la app (como en la web, se puede buscar sin cuenta): «atrás» vuelve al buscador en vez de salir.</summary>
 	protected override bool OnBackButtonPressed()
 	{
+		if (purchase is not null) purchase.AwaitingLogin = false; // no entró: la compra que esperaba ya no continúa sola
 		_ = AppNav.ToSearchAsync();
 		return true;
 	}

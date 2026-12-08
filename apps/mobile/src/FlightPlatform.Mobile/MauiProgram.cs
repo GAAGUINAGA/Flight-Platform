@@ -61,6 +61,20 @@ public static class MauiProgram
 			.AddHttpMessageHandler<CorrelationHandler>()
 			.AddHttpMessageHandler<AuthHandler>();
 
+		// La compra (M2): una sola compra en curso (sesión en memoria) y las claves de idempotencia en almacenamiento persistente.
+		services.AddSingleton<Core.Purchase.INavigator, ShellNavigator>();
+		services.AddSingleton<Core.Purchase.PurchaseSession>();
+		services.AddSingleton(provider => new Core.Purchase.PurchaseIntents(provider.GetRequiredService<IPreferenceStore>()));
+		services.AddSingleton<Core.Purchase.PurchaseService>();
+		services.AddTransient<HoldBannerViewModel>();
+		services.AddTransient<OfferViewModel>();
+		services.AddTransient<PassengerViewModel>();
+		services.AddTransient<PaymentViewModel>();
+		services.AddTransient<ConfirmationViewModel>();
+		services.AddTransient<OfferPage>();
+		services.AddTransient<PassengerPage>();
+		services.AddTransient<PaymentPage>();
+		services.AddTransient<ConfirmationPage>();
 		services.AddTransient<LoginViewModel>();
 		services.AddTransient<SearchViewModel>();
 		services.AddTransient<AccountViewModel>();
