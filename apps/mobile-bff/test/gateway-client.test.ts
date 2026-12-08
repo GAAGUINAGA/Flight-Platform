@@ -14,6 +14,23 @@ const make = (handler?: ConstructorParameters<typeof FakeGateway>[0]) => { const
 const search = { method: 'POST' as const, path: '/api/v2/vuelos/search', body: {} };
 const caught = async (promise: Promise<unknown>): Promise<PublicError> => { try { await promise; } catch (error) { return error as PublicError; } throw new Error('no falló'); };
 
+describe('plazo propio de las escrituras (E08–E11)', () => {
+  const withWrite = { ...policy, writeTimeoutMs: 30000 };
+  const build = () => { const clock = new FakeClock(); const gateway = new FakeGateway(); const client = new GatewayClient(gateway, withWrite, clock, new NoopTelemetry()); return { client, gateway }; };
+  it('una escritura espera hasta 30 s tras despertar; una lectura activa sigue con 8 s', async () => {
+    const { client, gateway } = build();
+    await client.read(ctx(), search); // el Gateway ya respondió: activo
+    await client.read(ctx(), search);
+    await client.effect(ctx(), search);
+    expect(gateway.sent.map((r) => r.timeoutMs)).toEqual([45000, 8000, 30000]);
+  });
+  it('sin plazo de escritura configurado usa el de las lecturas', async () => {
+    const { client, gateway } = make();
+    await client.read(ctx(), search); await client.effect(ctx(), search);
+    expect(gateway.sent[1].timeoutMs).toBe(8000);
+  });
+});
+
 describe('arranques en frío (§2.8)', () => {
   it('la instancia recién arrancada trata al Gateway como posiblemente frío y espera hasta 45 s', async () => {
     const { client, gateway } = make();

@@ -44,6 +44,7 @@ public static class MauiProgram
 		// Autenticación: DIRECTO a Supabase (sin BFF), con un HttpClient sin los handlers del BFF.
 		services.AddHttpClient<SupabaseAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
 		services.AddSingleton<SessionManager>();
+		services.AddSingleton<ICurrentUser>(provider => provider.GetRequiredService<SessionManager>());
 		services.AddSingleton<HeaderViewModel>(); // cabecera y menú de la marca: un solo estado para todas las pantallas
 
 		// BFF: errores (más externo) → correlación/dispositivo → token con renovación en un solo vuelo.
@@ -61,6 +62,23 @@ public static class MauiProgram
 			.AddHttpMessageHandler<CorrelationHandler>()
 			.AddHttpMessageHandler<AuthHandler>();
 
+		// La compra (M2): una sola compra en curso (sesión en memoria) y las claves de idempotencia en almacenamiento persistente.
+		// Una excepción de un manejador no cierra la app: se registra solo su tipo (nunca mensaje ni datos).
+		Core.Common.Guard.Sink = message => Android.Util.Log.Warn("GabatAIR", message);
+		TaskScheduler.UnobservedTaskException += (_, e) => { Core.Common.Guard.Report(e.Exception.GetBaseException(), "tarea"); e.SetObserved(); };
+		services.AddSingleton<Core.Purchase.INavigator, ShellNavigator>();
+		services.AddSingleton<Core.Purchase.PurchaseSession>();
+		services.AddSingleton(provider => new Core.Purchase.PurchaseIntents(provider.GetRequiredService<IPreferenceStore>()));
+		services.AddSingleton<Core.Purchase.PurchaseService>();
+		services.AddTransient<HoldBannerViewModel>();
+		services.AddTransient<OfferViewModel>();
+		services.AddTransient<PassengerViewModel>();
+		services.AddTransient<PaymentViewModel>();
+		services.AddTransient<ConfirmationViewModel>();
+		services.AddTransient<OfferPage>();
+		services.AddTransient<PassengerPage>();
+		services.AddTransient<PaymentPage>();
+		services.AddTransient<ConfirmationPage>();
 		services.AddTransient<LoginViewModel>();
 		services.AddTransient<SearchViewModel>();
 		services.AddTransient<AccountViewModel>();

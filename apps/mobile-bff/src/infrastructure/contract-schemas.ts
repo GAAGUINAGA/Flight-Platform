@@ -846,6 +846,652 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
      }
     }
    },
+   "Uuid": {
+    "type": "string",
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "UUID"
+   },
+   "SeatNumber": {
+    "type": "string",
+    "pattern": "^[0-9]{1,3}[A-Z]$",
+    "description": "Número de asiento (fila y letra), por ejemplo 12A"
+   },
+   "SeatStatus": {
+    "type": "string",
+    "enum": [
+     "AVAILABLE",
+     "HELD",
+     "BOOKED",
+     "TICKETED",
+     "CHECKED_IN",
+     "BOARDED"
+    ],
+    "description": "Solo AVAILABLE se puede elegir; HELD es apartado por otro viajero"
+   },
+   "SeatCharacteristic": {
+    "type": "string",
+    "enum": [
+     "WINDOW",
+     "AISLE",
+     "EXTRA_LEGROOM",
+     "EMERGENCY_EXIT"
+    ]
+   },
+   "Seat": {
+    "type": "object",
+    "required": [
+     "seatNumber",
+     "status",
+     "characteristics"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "seatNumber": {
+      "$ref": "#/components/schemas/SeatNumber"
+     },
+     "status": {
+      "$ref": "#/components/schemas/SeatStatus"
+     },
+     "characteristics": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+       "$ref": "#/components/schemas/SeatCharacteristic"
+      }
+     }
+    }
+   },
+   "SeatRow": {
+    "type": "object",
+    "required": [
+     "rowNumber",
+     "seats"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "rowNumber": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200
+     },
+     "seats": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "$ref": "#/components/schemas/Seat"
+      }
+     }
+    }
+   },
+   "SeatCabin": {
+    "type": "object",
+    "required": [
+     "cabinClass",
+     "rows"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "cabinClass": {
+      "type": "string",
+      "enum": [
+       "ECONOMY",
+       "PREMIUM_ECONOMY",
+       "BUSINESS",
+       "FIRST"
+      ]
+     },
+     "rows": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+       "$ref": "#/components/schemas/SeatRow"
+      }
+     }
+    }
+   },
+   "SeatMap": {
+    "type": "object",
+    "required": [
+     "segmentId",
+     "cabins"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "cabins": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+       "$ref": "#/components/schemas/SeatCabin"
+      }
+     }
+    }
+   },
+   "SeatMapEntry": {
+    "type": "object",
+    "required": [
+     "segmentId"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "seatMap": {
+      "$ref": "#/components/schemas/SeatMap"
+     }
+    }
+   },
+   "DegradedPart": {
+    "type": "object",
+    "required": [
+     "part",
+     "code",
+     "retryable"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "part": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "code": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "retryable": {
+      "type": "boolean"
+     }
+    }
+   },
+   "SeatMapsResponse": {
+    "type": "object",
+    "required": [
+     "data",
+     "degraded"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "seatMaps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "seatMaps": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 6,
+        "items": {
+         "$ref": "#/components/schemas/SeatMapEntry"
+        }
+       }
+      }
+     },
+     "degraded": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+       "$ref": "#/components/schemas/DegradedPart"
+      }
+     }
+    }
+   },
+   "SeatAssignment": {
+    "type": "object",
+    "required": [
+     "segmentId",
+     "seatNumber"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "seatNumber": {
+      "$ref": "#/components/schemas/SeatNumber"
+     }
+    }
+   },
+   "HoldRequest": {
+    "type": "object",
+    "required": [
+     "offerId",
+     "selections",
+     "passengers"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "offerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "selections": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+       "type": "object",
+       "required": [
+        "itineraryId",
+        "cabinClass",
+        "fareBrand"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "itineraryId": {
+         "$ref": "#/components/schemas/Identifier"
+        },
+        "cabinClass": {
+         "type": "string",
+         "enum": [
+          "ECONOMY",
+          "PREMIUM_ECONOMY",
+          "BUSINESS",
+          "FIRST"
+         ]
+        },
+        "fareBrand": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 32
+        }
+       }
+      }
+     },
+     "passengers": {
+      "$ref": "#/components/schemas/PassengerCounts"
+     },
+     "seats": {
+      "type": "array",
+      "maxItems": 18,
+      "items": {
+       "$ref": "#/components/schemas/SeatAssignment"
+      }
+     }
+    }
+   },
+   "HoldResponse": {
+    "type": "object",
+    "required": [
+     "holdId",
+     "status",
+     "expiresAt",
+     "ttlMinutes",
+     "lockedPrice"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "holdId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "HELD"
+      ]
+     },
+     "expiresAt": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "ttlMinutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1440
+     },
+     "lockedPrice": {
+      "$ref": "#/components/schemas/Money"
+     }
+    }
+   },
+   "HoldStatusResponse": {
+    "type": "object",
+    "required": [
+     "holdId",
+     "status",
+     "remainingSeconds",
+     "lockedPrice"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "holdId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "HELD",
+       "RELEASED",
+       "EXPIRED",
+       "CONSUMED"
+      ],
+      "description": "`CONSUMED` = la compra ya se aplicó"
+     },
+     "expiresAt": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "remainingSeconds": {
+      "type": "integer",
+      "minimum": -86400,
+      "maximum": 86400
+     },
+     "lockedPrice": {
+      "$ref": "#/components/schemas/Money"
+     }
+    }
+   },
+   "ReleaseHoldResponse": {
+    "type": "object",
+    "required": [
+     "holdId",
+     "released"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "holdId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "released": {
+      "type": "boolean",
+      "description": "true: la retención quedó liberada (o ya lo estaba)"
+     }
+    }
+   },
+   "BookingPassengerInput": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "passengerType",
+     "firstName",
+     "lastName",
+     "documentType",
+     "documentNumber",
+     "nationality",
+     "birthDate",
+     "gender",
+     "contact"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "passengerType": {
+      "type": "string",
+      "enum": [
+       "ADULT",
+       "YOUTH",
+       "CHILD",
+       "INFANT"
+      ]
+     },
+     "associatedAdultId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "firstName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+     },
+     "lastName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+     },
+     "documentType": {
+      "type": "string",
+      "enum": [
+       "PASSPORT",
+       "NATIONAL_ID"
+      ]
+     },
+     "documentNumber": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{4,20}$"
+     },
+     "nationality": {
+      "type": "string",
+      "pattern": "^[A-Z]{2,3}$"
+     },
+     "documentExpiryDate": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+     },
+     "birthDate": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+     },
+     "gender": {
+      "type": "string",
+      "enum": [
+       "M",
+       "F",
+       "X"
+      ]
+     },
+     "contact": {
+      "type": "object",
+      "required": [
+       "email",
+       "phone"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "email": {
+        "type": "string",
+        "maxLength": 120,
+        "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+       },
+       "phone": {
+        "type": "string",
+        "pattern": "^\\+?[0-9 ()-]{6,20}$"
+       }
+      }
+     },
+     "assignedSeats": {
+      "type": "array",
+      "maxItems": 18,
+      "items": {
+       "$ref": "#/components/schemas/SeatAssignment"
+      }
+     }
+    }
+   },
+   "CreateBookingRequest": {
+    "type": "object",
+    "required": [
+     "holdId",
+     "passengers"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "holdId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "passengers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 9,
+      "items": {
+       "$ref": "#/components/schemas/BookingPassengerInput"
+      }
+     },
+     "paymentScenario": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "denied",
+       "pending"
+      ],
+      "description": "Solo si `testPaymentScenarios` (nunca en producción); si no, 400"
+     }
+    }
+   },
+   "BookingSegment": {
+    "type": "object",
+    "required": [
+     "segmentId",
+     "flightNumber",
+     "departure",
+     "arrival"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "segmentId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "flightNumber": {
+      "$ref": "#/components/schemas/FlightNumber"
+     },
+     "departure": {
+      "$ref": "#/components/schemas/Endpoint"
+     },
+     "arrival": {
+      "$ref": "#/components/schemas/Endpoint"
+     },
+     "marketingCarrier": {
+      "$ref": "#/components/schemas/CarrierCode"
+     },
+     "operatingCarrier": {
+      "$ref": "#/components/schemas/CarrierCode"
+     }
+    }
+   },
+   "BookingItinerary": {
+    "type": "object",
+    "required": [
+     "segments"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "itineraryId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "segments": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+       "$ref": "#/components/schemas/BookingSegment"
+      }
+     }
+    }
+   },
+   "BookingPassenger": {
+    "type": "object",
+    "required": [
+     "passengerId",
+     "passengerType",
+     "firstName",
+     "lastName",
+     "documentNumberMasked"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "passengerId": {
+      "$ref": "#/components/schemas/Identifier"
+     },
+     "passengerType": {
+      "type": "string",
+      "enum": [
+       "ADULT",
+       "YOUTH",
+       "CHILD",
+       "INFANT"
+      ]
+     },
+     "firstName": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "lastName": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "documentNumberMasked": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "Solo los últimos caracteres; el número completo nunca vuelve a la app"
+     }
+    }
+   },
+   "BookingSummary": {
+    "type": "object",
+    "required": [
+     "bookingId",
+     "pnr",
+     "status",
+     "grandTotal",
+     "createdAt"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "bookingId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "pnr": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]{4,12}$"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "PENDING",
+       "PENDING_PAYMENT",
+       "TICKET_ISSUING",
+       "CONFIRMED",
+       "FAILED",
+       "CHANGE_PENDING",
+       "CANCELLATION_PENDING",
+       "CANCELLED"
+      ]
+     },
+     "grandTotal": {
+      "$ref": "#/components/schemas/Money"
+     },
+     "createdAt": {
+      "$ref": "#/components/schemas/Timestamp"
+     },
+     "holdId": {
+      "$ref": "#/components/schemas/Uuid"
+     },
+     "itineraries": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+       "$ref": "#/components/schemas/BookingItinerary"
+      }
+     },
+     "passengers": {
+      "type": "array",
+      "maxItems": 9,
+      "items": {
+       "$ref": "#/components/schemas/BookingPassenger"
+      }
+     }
+    }
+   },
+   "BookingResponse": {
+    "type": "object",
+    "required": [
+     "outcome",
+     "booking"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "outcome": {
+      "type": "string",
+      "enum": [
+       "COMPLETED",
+       "PENDING"
+      ]
+     },
+     "booking": {
+      "$ref": "#/components/schemas/BookingSummary"
+     }
+    }
+   },
    "ErrorEnvelope": {
     "type": "object",
     "required": [
@@ -988,5 +1634,87 @@ export const CONTRACT_RESPONSES: Record<string, Record<string, string>> = {
   "415": "ErrorEnvelope",
   "429": "ErrorEnvelope",
   "500": "ErrorEnvelope"
+ },
+ "GET /mobile/v1/offers/:offerId/seatmaps": {
+  "200": "SeatMapsResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "POST /mobile/v1/holds": {
+  "200": "HoldResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "GET /mobile/v1/holds/:holdId": {
+  "200": "HoldStatusResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "DELETE /mobile/v1/holds/:holdId": {
+  "200": "ReleaseHoldResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
+ },
+ "POST /mobile/v1/bookings": {
+  "200": "BookingResponse",
+  "400": "ErrorEnvelope",
+  "401": "ErrorEnvelope",
+  "403": "ErrorEnvelope",
+  "404": "ErrorEnvelope",
+  "409": "ErrorEnvelope",
+  "410": "ErrorEnvelope",
+  "413": "ErrorEnvelope",
+  "415": "ErrorEnvelope",
+  "422": "ErrorEnvelope",
+  "429": "ErrorEnvelope",
+  "500": "ErrorEnvelope",
+  "502": "ErrorEnvelope",
+  "503": "ErrorEnvelope",
+  "504": "ErrorEnvelope"
  }
 };

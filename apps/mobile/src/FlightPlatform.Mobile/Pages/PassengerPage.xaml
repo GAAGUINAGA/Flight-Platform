@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Datos de UN pasajero (la web: PassengersPage, una pantalla por pasajero): validación de forma local y E24 al continuar con el último. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:behaviors="clr-namespace:FlightPlatform.Mobile.Behaviors"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.PassengerPage"
+             x:DataType="vm:PassengerViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Datos del pasajero">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Paso 2 de 4 · Pasajeros" Style="{StaticResource Eyebrow}" />
+                    <Label Text="Datos de los pasajeros" Style="{StaticResource Heading}" />
+                    <Label Text="{Binding StepText}" Style="{StaticResource Muted}" />
+                    <controls:HoldTimerView BindingContext="{Binding Hold}" />
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding Ready}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="{Binding Title}" Style="{StaticResource CardTitle}" />
+                            <Label Text="Escribe los datos como aparecen en el documento de viaje." Style="{StaticResource Muted}" />
+
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Nombres" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding FirstName}" MaxLength="60" AutomationId="first-name" SemanticProperties.Description="Nombres" /></Border>
+                                <Label Text="{Binding FirstNameError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding FirstNameError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Apellidos" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding LastName}" MaxLength="60" AutomationId="last-name" SemanticProperties.Description="Apellidos" /></Border>
+                                <Label Text="{Binding LastNameError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding LastNameError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Fecha de nacimiento" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding BirthDate}" Keyboard="Numeric" MaxLength="10" Placeholder="{Binding HintBirth}" AutomationId="birth-date" SemanticProperties.Description="Fecha de nacimiento, año, mes y día"><Entry.Behaviors><behaviors:DateEntryBehavior /></Entry.Behaviors></Entry></Border>
+                                <Label Text="{Binding BirthDateError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding BirthDateError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Género" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Picker ItemsSource="{x:Static vm:PassengerViewModel.Genders}" SelectedItem="{Binding Gender}" Title="Elige" AutomationId="gender" SemanticProperties.Description="Género" /></Border>
+                                <Label Text="{Binding GenderError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding GenderError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Nacionalidad" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Picker ItemsSource="{x:Static vm:PassengerViewModel.CountryList}" SelectedItem="{Binding Nationality}" Title="Elige" AutomationId="nationality" SemanticProperties.Description="Nacionalidad" /></Border>
+                                <Label Text="{Binding NationalityError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding NationalityError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Tipo de documento" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Picker ItemsSource="{x:Static vm:PassengerViewModel.DocumentTypes}" SelectedItem="{Binding DocumentType}" AutomationId="document-type" SemanticProperties.Description="Tipo de documento" /></Border>
+                                <Label Text="{Binding DocumentTypeError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding DocumentTypeError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Número de documento" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding DocumentNumber}" MaxLength="30" AutomationId="document-number" SemanticProperties.Description="Número de documento" /></Border>
+                                <Label Text="{Binding DocumentNumberError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding DocumentNumberError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}" IsVisible="{Binding NeedsExpiry}">
+                                <Label Text="Vencimiento del documento" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding DocumentExpiryDate}" Keyboard="Numeric" MaxLength="10" Placeholder="{Binding HintBirth}" AutomationId="document-expiry" SemanticProperties.Description="Vencimiento del documento, año, mes y día"><Entry.Behaviors><behaviors:DateEntryBehavior /></Entry.Behaviors></Entry></Border>
+                                <Label Text="{Binding DocumentExpiryError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding DocumentExpiryError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Correo electrónico" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding Email}" Keyboard="Email" MaxLength="254" AutomationId="email" SemanticProperties.Description="Correo electrónico" /></Border>
+                                <Label Text="{Binding EmailError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding EmailError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="País del teléfono" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Picker ItemsSource="{x:Static vm:PassengerViewModel.DialOptions}" SelectedItem="{Binding PhoneCountry}" AutomationId="phone-country" SemanticProperties.Description="País del teléfono" /></Border>
+                                <Label Text="Teléfono" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding PhoneNational}" Keyboard="Telephone" MaxLength="20" AutomationId="phone" SemanticProperties.Description="Teléfono" /></Border>
+                                <Label Text="{Binding PhoneError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding PhoneError.Visible}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}" IsVisible="{Binding IsInfant}">
+                                <Label Text="Viaja con" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Picker ItemsSource="{Binding AdultChoices}" SelectedItem="{Binding AssociatedAdult}" Title="Elige" AutomationId="associated-adult" SemanticProperties.Description="Adulto con el que viaja" /></Border>
+                                <Label Text="{Binding AssociatedAdultError.Text}" Style="{StaticResource ErrorText}" IsVisible="{Binding AssociatedAdultError.Visible}" />
+                            </VerticalStackLayout>
+
+                            <Border Style="{StaticResource NoticeError}" IsVisible="{Binding HasGeneralError}">
+                                <Label Text="{Binding GeneralError}" Style="{StaticResource ErrorText}" />
+                            </Border>
+                            <Button Text="{Binding ContinueText}" Command="{Binding ContinueCommand}" IsEnabled="{Binding NotBusy}" AutomationId="passenger-continue" />
+                            <ActivityIndicator IsRunning="{Binding Busy}" IsVisible="{Binding Busy}" />
+                            <Button Text="Volver" Command="{Binding BackCommand}" Style="{StaticResource Secondary}" />
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>

@@ -10,9 +10,9 @@ import { NoopTelemetry } from '../src/infrastructure/telemetry/noop-telemetry';
 
 export const baseConfig: BffConfig = {
   production: false, port: 4100, gatewayBaseUrl: 'http://gateway.test', jwtIssuers: [{ iss: 'https://x/auth/v1', aud: 'authenticated', jwksUri: 'https://x/jwks' }],
-  gatewayTimeoutMs: 8000, gatewayColdTimeoutMs: 45000, gatewayColdAfterMs: 600000, operationTimeoutMs: 10000, healthDeepTimeoutMs: 60000,
+  gatewayTimeoutMs: 8000, gatewayWriteTimeoutMs: 30000, gatewayColdTimeoutMs: 45000, gatewayColdAfterMs: 600000, operationTimeoutMs: 10000, healthDeepTimeoutMs: 60000,
   rateLimitPublicPerMin: 60, rateLimitAuthPerMin: 90, rateLimitValidatePerMin: 30, maxBodyBytes: 65536,
-  minAppVersion: '0.1.0', envName: 'test', checkInOpenHours: 48, checkInCloseMinutes: 60
+  minAppVersion: '0.1.0', envName: 'test', checkInOpenHours: 48, checkInCloseMinutes: 60, testPaymentScenarios: false
 };
 
 export class FakeClock implements Clock { constructor(public time = Date.parse('2026-12-01T12:00:00Z')) {} now(): number { return this.time; } advance(ms: number): void { this.time += ms; } }
@@ -39,8 +39,8 @@ export interface Harness { app: INestApplication; gateway: FakeGateway; clock: F
 export async function harness(options: { config?: Partial<BffConfig>; handler?: Handler; verifier?: TokenVerifier } = {}): Promise<Harness> {
   const config = { ...baseConfig, ...options.config };
   const clock = new FakeClock(); const gateway = new FakeGateway(options.handler); const logger = new MemoryLogger(); const telemetry = new NoopTelemetry();
-  const client = new GatewayClient(gateway, { timeoutMs: config.gatewayTimeoutMs, coldTimeoutMs: config.gatewayColdTimeoutMs, coldAfterMs: config.gatewayColdAfterMs }, clock, telemetry);
-  const service = new MobileService(client, { minAppVersion: config.minAppVersion, envName: config.envName, checkIn: { openHours: config.checkInOpenHours, closeMinutes: config.checkInCloseMinutes }, testPaymentScenarios: false }, clock, config.healthDeepTimeoutMs);
+  const client = new GatewayClient(gateway, { timeoutMs: config.gatewayTimeoutMs, writeTimeoutMs: config.gatewayWriteTimeoutMs, coldTimeoutMs: config.gatewayColdTimeoutMs, coldAfterMs: config.gatewayColdAfterMs }, clock, telemetry);
+  const service = new MobileService(client, { minAppVersion: config.minAppVersion, envName: config.envName, checkIn: { openHours: config.checkInOpenHours, closeMinutes: config.checkInCloseMinutes }, testPaymentScenarios: config.testPaymentScenarios }, clock, config.healthDeepTimeoutMs);
   const deps: AppDeps = { config, service, gateway: client, verifier: options.verifier ?? verifier, logger, limiter: new RateLimiter(() => clock.now()), telemetry, clock };
   const app = await createApp(deps); await app.init();
   return { app, gateway, clock, logger, client, deps };

@@ -12,6 +12,13 @@ public interface IBffClient
     Task<SearchResponse> SearchAsync(SearchRequest request, string? correlationId = null, CancellationToken ct = default);
     Task<FlightStatus> FlightStatusAsync(string flightNumber, DateOnly date, CancellationToken ct = default);
     Task<MeResponse> MeAsync(CancellationToken ct = default);
+    Task<ValidatePassengersResponse> ValidatePassengersAsync(ValidatePassengersRequest request, CancellationToken ct = default);
+    Task<SeatMapsResponse> SeatMapsAsync(string offerId, IReadOnlyList<string> segmentIds, CancellationToken ct = default);
+    /// <summary>Operaciones con efectos: UNA sola petición, con la Idempotency-Key del intento. Nunca pasan por <see cref="ReadRunner"/>.</summary>
+    Task<HoldResponse> CreateHoldAsync(HoldRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default);
+    Task<HoldStatusResponse> GetHoldAsync(string holdId, string? correlationId = null, CancellationToken ct = default);
+    Task<ReleaseHoldResponse> ReleaseHoldAsync(string holdId, string? correlationId = null, CancellationToken ct = default);
+    Task<BookingResponse> CreateBookingAsync(CreateBookingRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -66,4 +73,32 @@ public sealed class BffClient(HttpClient http) : IBffClient
         Mark(message, auth: false, correlationId);
         return ReadAsync<SearchResponse>(message, ct);
     }
+
+    public Task<ValidatePassengersResponse> ValidatePassengersAsync(ValidatePassengersRequest request, CancellationToken ct = default)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, "mobile/v1/passengers/validate") { Content = JsonContent.Create(request, options: Json) };
+        Mark(message, auth: true, null); // el contrato lo declara con bearerAuth (hallazgo M2: salía sin token y el BFF respondía 401)
+        return ReadAsync<ValidatePassengersResponse>(message, ct);
+    }
+
+    public Task<SeatMapsResponse> SeatMapsAsync(string offerId, IReadOnlyList<string> segmentIds, CancellationToken ct = default)
+        => ReadAsync<SeatMapsResponse>(Get($"mobile/v1/offers/{Uri.EscapeDataString(offerId)}/seatmaps?segmentIds={Uri.EscapeDataString(string.Join(',', segmentIds))}"), ct);
+
+    private static HttpRequestMessage Effect(HttpMethod method, string path, object? body, string? idempotencyKey, string? correlationId)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: Json);
+        if (idempotencyKey is not null) request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+        Mark(request, auth: true, correlationId);
+        return request;
+    }
+
+    public Task<HoldResponse> CreateHoldAsync(HoldRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<HoldResponse>(Effect(HttpMethod.Post, "mobile/v1/holds", request, idempotencyKey, correlationId), ct);
+    public Task<HoldStatusResponse> GetHoldAsync(string holdId, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<HoldStatusResponse>(Effect(HttpMethod.Get, $"mobile/v1/holds/{Uri.EscapeDataString(holdId)}", null, null, correlationId), ct);
+    public Task<ReleaseHoldResponse> ReleaseHoldAsync(string holdId, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<ReleaseHoldResponse>(Effect(HttpMethod.Delete, $"mobile/v1/holds/{Uri.EscapeDataString(holdId)}", null, null, correlationId), ct);
+    public Task<BookingResponse> CreateBookingAsync(CreateBookingRequest request, string idempotencyKey, string? correlationId = null, CancellationToken ct = default)
+        => ReadAsync<BookingResponse>(Effect(HttpMethod.Post, "mobile/v1/bookings", request, idempotencyKey, correlationId), ct);
 }

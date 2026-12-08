@@ -24,6 +24,7 @@ public class CorpusTests
     {
         ["health"] = typeof(HealthResponse), ["getConfig"] = typeof(PublicConfig), ["listAirports"] = typeof(AirportsResponse), ["searchFlights"] = typeof(SearchResponse),
         ["getFlightStatus"] = typeof(FlightStatus), ["getMe"] = typeof(MeResponse), ["validatePassengers"] = typeof(ValidatePassengersResponse),
+        ["getSeatMaps"] = typeof(SeatMapsResponse), ["createHold"] = typeof(HoldResponse), ["getHold"] = typeof(HoldStatusResponse), ["releaseHold"] = typeof(ReleaseHoldResponse), ["createBooking"] = typeof(BookingResponse),
     };
 
     private static string CorpusDir()

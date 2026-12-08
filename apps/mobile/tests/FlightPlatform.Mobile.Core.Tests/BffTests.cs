@@ -7,7 +7,7 @@ namespace FlightPlatform.Mobile.Core.Tests;
 
 public class BffClientTests
 {
-    private sealed class Fixture
+    internal sealed class Fixture
     {
         public FakeTimeProvider Time = T.Time();
         public MemoryStore Store = new();

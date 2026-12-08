@@ -30,7 +30,7 @@ Dockerfile y en CI, y `test/rules-copy.test.ts` falla si la copia difiere del or
 ## Configuración (`.env.example`)
 
 Sin secretos: solo URLs públicas. En producción el servicio no arranca si `GATEWAY_BASE_URL` no es `https`, si `JWT_ISSUERS` no usa `jwksUri` o si
-`TEST_PAYMENT_SCENARIOS=true`. Arranques en frío (§2.8): `GATEWAY_TIMEOUT_MS` 8000, `GATEWAY_COLD_TIMEOUT_MS` 45000, `GATEWAY_COLD_AFTER_MS` 600000.
+`TEST_PAYMENT_SCENARIOS=true`. Arranques en frío (§2.8): `GATEWAY_TIMEOUT_MS` 8000, `GATEWAY_COLD_TIMEOUT_MS` 45000, `GATEWAY_COLD_AFTER_MS` 600000. Escrituras (E08–E11): `GATEWAY_WRITE_TIMEOUT_MS` 30000 (ADR-M2-01).
 
 ## Imagen
 

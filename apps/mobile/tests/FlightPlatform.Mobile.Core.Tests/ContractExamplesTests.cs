@@ -28,6 +28,11 @@ public class ContractExamplesTests
         ["getFlightStatus"] = (null, typeof(FlightStatus)),
         ["getMe"] = (null, typeof(MeResponse)),
         ["validatePassengers"] = (typeof(ValidatePassengersRequest), typeof(ValidatePassengersResponse)),
+        ["getSeatMaps"] = (null, typeof(SeatMapsResponse)),
+        ["createHold"] = (typeof(HoldRequest), typeof(HoldResponse)),
+        ["getHold"] = (null, typeof(HoldStatusResponse)),
+        ["releaseHold"] = (null, typeof(ReleaseHoldResponse)),
+        ["createBooking"] = (typeof(CreateBookingRequest), typeof(BookingResponse)),
     };
 
     private static string ExamplesDir()

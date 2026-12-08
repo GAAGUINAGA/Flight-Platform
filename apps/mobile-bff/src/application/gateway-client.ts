@@ -9,14 +9,21 @@ const V2 = '/api/v2/vuelos';
  * LISTA CERRADA de rutas del Gateway que el BFF puede llamar (diseño §2.6). No hay reenvío comodín: cualquier otra ruta es un error de programación
  * y se rechaza antes de salir. Aquí no puede aparecer nada de administración, operaciones ni promociones (una prueba lo comprueba).
  */
-export const ALLOWED_GATEWAY_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST'; pattern: RegExp }> = [
+export const ALLOWED_GATEWAY_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST' | 'DELETE'; pattern: RegExp }> = [
   { method: 'POST', pattern: new RegExp(`^${V2}/search$`) },
   { method: 'GET', pattern: new RegExp(`^${V2}/flights/[A-Z0-9]{2,3}\\d{1,4}/status$`) },
-  { method: 'GET', pattern: new RegExp(`^${V2}/health$`) }
+  { method: 'GET', pattern: new RegExp(`^${V2}/health$`) },
+  // M2 (la compra): mapa de asientos, retención (hold) y reserva. El `holdId` es un UUID; el `offerId`, un identificador opaco.
+  { method: 'GET', pattern: new RegExp(`^${V2}/offers/[A-Za-z0-9._:%-]{1,160}/seatmap$`) },
+  { method: 'POST', pattern: new RegExp(`^${V2}/offers/hold$`) },
+  { method: 'GET', pattern: new RegExp(`^${V2}/offers/hold/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, 'i') },
+  { method: 'DELETE', pattern: new RegExp(`^${V2}/offers/hold/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, 'i') },
+  { method: 'POST', pattern: new RegExp(`^${V2}/bookings$`) }
 ];
 
-export interface GatewayPolicy { timeoutMs: number; coldTimeoutMs: number; coldAfterMs: number }
-export interface GatewayCall { method: 'GET' | 'POST'; path: string; query?: Record<string, string | undefined>; body?: unknown; auth?: boolean; idempotencyKey?: string; /** Estados que NO son falla: el conjunto EXACTO de éxitos de esa operación en el Gateway (H3.3); sin él, cualquier 2xx. */ accept?: readonly number[]; /** Forma que debe tener el cuerpo de un 2xx; si no, 502 (nunca un 200 con datos incompletos, H3.2). */ validate?: (body: unknown) => boolean }
+/** `writeTimeoutMs`: plazo de las escrituras (E08–E11); sin él, el de las lecturas. Una escritura cortada a mitad deja la compra en duda: el plazo debe ser mayor que lo que tarda el Gateway y menor que el de Cloud Run (120 s). */
+export interface GatewayPolicy { timeoutMs: number; coldTimeoutMs: number; coldAfterMs: number; writeTimeoutMs?: number }
+export interface GatewayCall { method: 'GET' | 'POST' | 'DELETE'; path: string; query?: Record<string, string | undefined>; body?: unknown; auth?: boolean; idempotencyKey?: string; /** Estados que NO son falla: el conjunto EXACTO de éxitos de esa operación en el Gateway (H3.3); sin él, cualquier 2xx. */ accept?: readonly number[]; /** Forma que debe tener el cuerpo de un 2xx; si no, 502 (nunca un 200 con datos incompletos, H3.2). */ validate?: (body: unknown) => boolean }
 
 /**
  * Cliente del Gateway con la política de arranques en frío (diseño §2.8). Guarda en memoria `lastGatewayOkAt`:
@@ -95,7 +102,7 @@ export class GatewayClient {
       await this.send(ctx, { method: 'GET', path: `${V2}/health`, accept: [200, 503] }, this.policy.coldTimeoutMs, true);
       if (this.possiblyCold()) throw gatewayUnavailable(true); // no despertó: no se envía nada
     }
-    const response = await this.send(ctx, call, this.policy.timeoutMs, false);
+    const response = await this.send(ctx, call, this.policy.writeTimeoutMs ?? this.policy.timeoutMs, false);
     const accepted = this.accepted(call, response.status);
     if (!accepted || (response.invalidBody && response.status !== 204)) this.failure(response, ctx, false);
     this.checkBody(call, response);

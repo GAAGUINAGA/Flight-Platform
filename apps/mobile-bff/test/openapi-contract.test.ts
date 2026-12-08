@@ -39,7 +39,7 @@ describe('H2: el contrato móvil es un OpenAPI 3.0 válido', () => {
     expect(doc.openapi).toMatch(/^3\.0\./);
     const result = new OpenAPISchemaValidator({ version: 3 }).validate(parse(readFileSync(join(root, 'mobile-bff-openapi.yaml'), 'utf8')) as never);
     expect(result.errors).toEqual([]);
-    expect(operations.length).toBe(7);
+    expect(operations.length).toBe(12);
   });
 });
 
@@ -56,8 +56,16 @@ const gatewayStatus = { flightNumber: 'GA101', date: '2027-01-10', marketingCarr
 const searchBody = { itineraries: [{ origin: 'UIO', destination: 'GYE', departureDate: '2027-01-10' }], passengers: { adults: 1 } };
 const passenger = { passengerId: 'p1', passengerType: 'ADULT', firstName: 'Ana', lastName: 'Pérez', documentNumber: '1712345678', nationality: 'EC', birthDate: '1990-05-20', gender: 'F', contact: { email: 'ana@example.com', phone: '+593987654321' } };
 const FP = 'device-fingerprint-0001';
+const IDEM = '3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f'; const HOLD = '8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f';
+const holdBody = { offerId: 'o1', selections: [{ itineraryId: 'i1', cabinClass: 'ECONOMY', fareBrand: 'BASIC' }], passengers: { adults: 1 }, seats: [{ segmentId: 's1', seatNumber: '12A' }] };
+const bookingBody = { holdId: HOLD, passengers: [{ passengerId: 'p1', passengerType: 'ADULT', firstName: 'Ana', lastName: 'Pérez', documentType: 'NATIONAL_ID', documentNumber: '1712345678', nationality: 'EC', birthDate: '1990-05-20', gender: 'F', contact: { email: 'ana@example.com', phone: '+593987654321' } }] };
+const gatewayHold = { holdId: HOLD, status: 'HELD', expiresAt: '2026-12-01T12:15:00Z', ttlMinutes: 15, lockedPrice: { currency: 'USD', baseFare: '100.00', taxes: '20.00', total: '120.00' }, _links: { self: { href: '/x' } } };
+const gatewayBooking = { bookingId: '7c9e6679-7425-40de-944b-e07fc1f90ae7', pnr: 'XK7P2Q', status: 'CONFIRMED', grandTotal: { currency: 'USD', total: '120.00' }, createdAt: '2026-12-01T12:01:00Z', holdId: HOLD, paymentReference: 'pay_ok_secreto', salesChannel: { partnerId: 'WEB_TEST' },
+  itineraries: [{ itineraryId: 'i1', segments: [{ segmentId: 's1', flightNumber: 'GA101', marketingCarrier: 'GA', operatingCarrier: 'GA', departure: { iataCode: 'UIO', at: '2027-01-10T15:00:00Z' }, arrival: { iataCode: 'GYE', at: '2027-01-10T15:55:00Z' } }] }],
+  passengers: [{ passengerId: 'p1', passengerType: 'ADULT', firstName: 'Ana', lastName: 'Pérez', documentType: 'NATIONAL_ID', documentNumber: '1712345678' }], _links: { self: { href: '/x' } } };
+const gatewaySeatMap = (segmentId: string): unknown => ({ segmentId, cabins: [{ cabinClass: 'ECONOMY', rows: [{ rowNumber: 12, seats: [{ seatNumber: '12A', isAvailable: true, status: 'AVAILABLE', characteristics: ['WINDOW'] }, { seatNumber: '12B', status: 'HELD' }] }] }] });
 
-interface Route { key: string; method: 'get' | 'post'; path: string; auth: boolean; gateway: boolean; body?: unknown }
+interface Route { key: string; method: 'get' | 'post' | 'delete'; path: string; auth: boolean; gateway: boolean; body?: unknown; headers?: Record<string, string> }
 const ROUTES: Route[] = [
   { key: 'GET /mobile/v1/health', method: 'get', path: '/mobile/v1/health?deep=1', auth: false, gateway: true }, // con deep=1 llama al Gateway (y nunca falla: un Gateway caído es WARMING)
   { key: 'GET /mobile/v1/config', method: 'get', path: '/mobile/v1/config', auth: false, gateway: false },
@@ -65,21 +73,35 @@ const ROUTES: Route[] = [
   { key: 'POST /mobile/v1/flights/search', method: 'post', path: '/mobile/v1/flights/search', auth: false, gateway: true, body: searchBody },
   { key: 'GET /mobile/v1/flights/{flightNumber}/status', method: 'get', path: '/mobile/v1/flights/GA101/status?date=2027-01-10', auth: false, gateway: true },
   { key: 'GET /mobile/v1/me', method: 'get', path: '/mobile/v1/me', auth: true, gateway: false },
-  { key: 'POST /mobile/v1/passengers/validate', method: 'post', path: '/mobile/v1/passengers/validate', auth: true, gateway: false, body: { passengers: [passenger], expected: { adults: 1 } } }
+  { key: 'POST /mobile/v1/passengers/validate', method: 'post', path: '/mobile/v1/passengers/validate', auth: true, gateway: false, body: { passengers: [passenger], expected: { adults: 1 } } },
+  { key: 'GET /mobile/v1/offers/{offerId}/seatmaps', method: 'get', path: '/mobile/v1/offers/o1/seatmaps?segmentIds=s1,s2', auth: false, gateway: true },
+  { key: 'POST /mobile/v1/holds', method: 'post', path: '/mobile/v1/holds', auth: true, gateway: true, body: holdBody, headers: { 'Idempotency-Key': IDEM } },
+  { key: 'GET /mobile/v1/holds/{holdId}', method: 'get', path: `/mobile/v1/holds/${HOLD}`, auth: true, gateway: true },
+  { key: 'DELETE /mobile/v1/holds/{holdId}', method: 'delete', path: `/mobile/v1/holds/${HOLD}`, auth: true, gateway: true },
+  { key: 'POST /mobile/v1/bookings', method: 'post', path: '/mobile/v1/bookings', auth: true, gateway: true, body: bookingBody, headers: { 'Idempotency-Key': IDEM } }
 ];
 
 interface Seen { status: number; body: unknown; label: string; etag?: string }
 const harnesses: Harness[] = [];
 async function make(options: Parameters<typeof harness>[0] = {}): Promise<Harness> { const h = await harness({ handler: okHandler, ...options }); harnesses.push(h); return h; }
 afterAll(async () => { await Promise.all(harnesses.map((h) => h.app.close())); });
-const okHandler: Handler = (r) => ok(r.path.endsWith('/status') ? gatewayStatus : r.path.endsWith('/health') ? { status: 'HEALTHY' } : { totalOffers: 1, offers: [gatewayOffer] });
+const okHandler: Handler = (r) => {
+  if (r.path.endsWith('/status')) return ok(gatewayStatus);
+  if (r.path.endsWith('/health')) return ok({ status: 'HEALTHY' });
+  if (r.path.endsWith('/seatmap')) return ok(gatewaySeatMap(r.query?.segmentId ?? 's1'));
+  if (r.path.endsWith('/offers/hold')) return ok(gatewayHold, 201);
+  if (r.path.includes('/offers/hold/')) return r.method === 'DELETE' ? ok(undefined, 204) : ok({ status: 'HELD', remainingSeconds: 540, lockedPrice: { currency: 'USD', total: '120.00' }, holdId: HOLD });
+  if (r.path.endsWith('/bookings')) return ok(gatewayBooking, 201);
+  return ok({ totalOffers: 1, offers: [gatewayOffer] });
+};
 const failing = (status: number): Handler => () => ({ status, body: { code: 'X', title: 'x', status }, retryAfter: status === 429 ? '7' : null, invalidBody: false });
 
 interface Opts { token?: string | null; headers?: Record<string, string>; contentType?: string; raw?: string; body?: unknown }
 async function send(h: Harness, route: Route, label: string, opts: Opts = {}): Promise<Seen> {
   const http = request(h.app.getHttpServer());
-  let req = route.method === 'get' ? http.get(route.path) : http.post(route.path);
+  let req = route.method === 'get' ? http.get(route.path) : route.method === 'delete' ? http.delete(route.path) : http.post(route.path);
   req = req.set('X-Device-Fingerprint', FP);
+  for (const [name, value] of Object.entries(route.headers ?? {})) req = req.set(name, value);
   const token = opts.token === undefined ? (route.auth ? 'good' : null) : opts.token;
   if (token) req = req.set('Authorization', `Bearer ${token}`);
   for (const [name, value] of Object.entries(opts.headers ?? {})) req = req.set(name, value);
@@ -126,8 +148,8 @@ async function gatewayFailures(route: Route, statuses: number[]): Promise<Seen[]
 const NOT_APPLICABLE: Array<{ condition: string; routes: (route: Route) => boolean; reason: string }> = [
   { condition: 'sin token', routes: (r) => !r.auth, reason: 'ruta pública: no pide token (con token o sin él responde igual)' },
   { condition: 'token inválido', routes: (r) => !r.auth, reason: 'ruta pública: no verifica el token' },
-  { condition: 'JSON mal formado', routes: (r) => r.method === 'get', reason: 'un GET no lee cuerpo (solo POST y PUT lo leen), así que un JSON roto no se interpreta' },
-  { condition: 'cuerpo con campos inválidos', routes: (r) => r.method === 'get', reason: 'un GET no tiene cuerpo que validar' },
+  { condition: 'JSON mal formado', routes: (r) => r.method !== 'post', reason: 'un GET o DELETE no lee cuerpo (solo POST y PUT lo leen), así que un JSON roto no se interpreta' },
+  { condition: 'cuerpo con campos inválidos', routes: (r) => r.method !== 'post', reason: 'un GET o DELETE no tiene cuerpo que validar' },
   { condition: 'Gateway devuelve 4xx', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
   { condition: 'Gateway devuelve 5xx', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
   { condition: 'Gateway no disponible (503)', routes: (r) => !r.gateway, reason: 'la ruta no llama al Gateway' },
@@ -186,8 +208,8 @@ describe('H3: matriz ruta × condición', () => {
       const { op } = operations.find((o) => o.key === route.key)!;
       const h = await make({ config: { rateLimitPublicPerMin: 100000 } });
       for (const mode of ['frío', 'activo'] as const) for (let status = 100; status <= 599; status++) {
-        h.gateway.handler = (request) => ({ status, body: status >= 200 && status < 300 ? (okHandler(request) as { body: unknown }).body : request.path.endsWith('/health') ? { status: 'X' } : { code: 'SEAT_TAKEN', detail: 'interno', type: 'https://interno', status }, retryAfter: null, invalidBody: false });
-        if (mode === 'activo') { h.gateway.handler = okHandler; await send(h, route, 'calentar'); h.gateway.handler = (request) => ({ status, body: status >= 200 && status < 300 ? (okHandler(request) as { body: unknown }).body : request.path.endsWith('/health') ? { status: 'X' } : { code: 'SEAT_TAKEN', detail: 'interno', type: 'https://interno', status }, retryAfter: null, invalidBody: false }); }
+        h.gateway.handler = (request) => ({ status, body: status >= 200 && status < 300 ? (okHandler(request) as { body: unknown }).body : request.path.endsWith('/health') ? { status: 'X' } : { code: 'CODIGO_INTERNO_DEL_GATEWAY', detail: 'interno', type: 'https://interno', status }, retryAfter: null, invalidBody: false });
+        if (mode === 'activo') { h.gateway.handler = okHandler; await send(h, route, 'calentar'); h.gateway.handler = (request) => ({ status, body: status >= 200 && status < 300 ? (okHandler(request) as { body: unknown }).body : request.path.endsWith('/health') ? { status: 'X' } : { code: 'CODIGO_INTERNO_DEL_GATEWAY', detail: 'interno', type: 'https://interno', status }, retryAfter: null, invalidBody: false }); }
         else h.clock.advance(700_000); // pasó más de GATEWAY_COLD_AFTER_MS sin un éxito: «posiblemente frío»
         const seen = await send(h, route, `Gateway ${status} (${mode})`);
         const set = emitted.get(route.key) ?? new Set<number>(); set.add(seen.status); emitted.set(route.key, set);
@@ -197,7 +219,7 @@ describe('H3: matriz ruta × condición', () => {
         // Traducción cerrada: ningún estado del Gateway se reenvía fuera de la tabla, y el cuerpo nunca trae el detalle del Gateway.
         if (route.key !== 'GET /mobile/v1/health' && !(seen.status >= 200 && seen.status < 300)) {
           expect([400, 401, 403, 404, 409, 410, 413, 422, 429, 502, 503, 504]).toContain(seen.status);
-          expect(JSON.stringify(seen.body)).not.toMatch(/interno|SEAT_TAKEN|https:\/\/interno/);
+          expect(JSON.stringify(seen.body)).not.toMatch(/interno|CODIGO_INTERNO_DEL_GATEWAY|https:\/\/interno/);
         }
       }
     }

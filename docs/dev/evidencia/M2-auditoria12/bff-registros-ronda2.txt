@@ -1,0 +1,40 @@
+## Caso 1 (compra completa) y arranque
+2026-12-08T11:47:09.368Z GET /mobile/v1/holds/:holdId ok 200
+2026-12-08T11:51:45.086Z GET /mobile/v1/airports ok 200
+2026-12-08T11:52:29.235Z POST /mobile/v1/flights/search ok 200
+2026-12-08T11:52:57.755Z GET /mobile/v1/offers/:offerId/seatmaps ok 200
+2026-12-08T11:56:48.193Z POST /mobile/v1/flights/search ok 200
+2026-12-08T11:57:16.999Z GET /mobile/v1/offers/:offerId/seatmaps ok 200
+2026-12-08T11:59:39.223Z GET /mobile/v1/airports ok 200
+2026-12-08T12:00:28.336Z POST /mobile/v1/flights/search ok 200
+2026-12-08T12:00:57.115Z GET /mobile/v1/offers/:offerId/seatmaps ok 200
+2026-12-08T12:03:47.814Z POST /mobile/v1/holds ok 200
+2026-12-08T12:03:49.304Z GET /mobile/v1/holds/:holdId ok 200
+2026-12-08T12:05:22.520Z POST /mobile/v1/passengers/validate ok 200
+2026-12-08T12:05:23.028Z GET /mobile/v1/config ok 200
+2026-12-08T12:05:24.815Z GET /mobile/v1/holds/:holdId ok 200
+2026-12-08T12:05:49.182Z POST /mobile/v1/bookings ok 200
+2026-12-08T12:06:56.564Z POST /mobile/v1/flights/search ok 200
+2026-12-08T12:07:25.185Z GET /mobile/v1/offers/:offerId/seatmaps ok 200
+2026-12-08T12:11:04.461Z POST /mobile/v1/holds ok 200
+2026-12-08T12:11:05.444Z GET /mobile/v1/holds/:holdId ok 200
+2026-12-08T12:12:28.460Z POST /mobile/v1/passengers/validate ok 200
+2026-12-08T12:12:28.971Z GET /mobile/v1/config ok 200
+2026-12-08T12:12:29.910Z GET /mobile/v1/holds/:holdId ok 200
+## Caso 2b: tras Verificar mi compra (BFF reiniciado)
+2026-12-08T12:13:27.557Z GET /mobile/v1/holds/:holdId ok 200
+2026-12-08T12:13:32.282Z POST /mobile/v1/bookings ok 200
+2026-12-08T12:14:17.017Z POST /mobile/v1/flights/search ok 200
+2026-12-08T12:14:45.929Z GET /mobile/v1/offers/:offerId/seatmaps ok 200
+2026-12-08T12:17:59.669Z POST /mobile/v1/holds ok 200
+2026-12-08T12:18:00.548Z GET /mobile/v1/holds/:holdId ok 200
+2026-12-08T12:19:25.976Z POST /mobile/v1/passengers/validate ok 200
+2026-12-08T12:19:26.411Z GET /mobile/v1/config ok 200
+2026-12-08T12:19:27.151Z GET /mobile/v1/holds/:holdId ok 200
+## H1 con compra APLICADA: tras matar la app y reabrir, luego elegir la misma oferta
+2026-12-08T12:20:44.852Z GET /mobile/v1/airports ok 200
+2026-12-08T12:20:51.480Z GET /mobile/v1/holds/:holdId ok 200
+2026-12-08T12:24:07.146Z POST /mobile/v1/flights/search ok 200
+2026-12-08T12:24:35.681Z GET /mobile/v1/offers/:offerId/seatmaps ok 200
+2026-12-08T12:25:21.218Z POST /mobile/v1/holds ok 200
+2026-12-08T12:25:22.424Z GET /mobile/v1/holds/:holdId ok 200

@@ -6,7 +6,7 @@ info:
     Contrato entre la app Android (.NET MAUI) y el BFF móvil (`apps/mobile-bff`). **NO es el contrato con el socio Booking**
     (`contracts/openapi/vuelos-openapi-v2.yaml`, que no se toca): este contrato es interno del frente móvil y puede cambiar de acuerdo con la app.
 
-    M1 cubre E01, E02, E03, E05, E06, E24 y E25 (docs/dev/movil-diseno.md §2.3). Las demás rutas llegan en M2–M4.
+    M1 cubre E01, E02, E03, E05, E06, E24 y E25; M2 (la compra) agrega E04 y E08 a E11 (docs/dev/movil-diseno.md §2.3). Las demás rutas llegan en M3 y M4.
 
     - Autenticación: `Authorization: Bearer <JWT de Supabase>`. La app obtiene el token **directo de Supabase**, no de este servicio.
     - Todo error tiene la misma forma (`ErrorEnvelope`); la app decide por `category` y `code`, no por el estado HTTP.
@@ -132,6 +132,141 @@ paths:
         '415': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /mobile/v1/offers/{offerId}/seatmaps:
+    get:
+      operationId: getSeatMaps
+      summary: E04 — Mapas de asientos de los tramos de una oferta (agregador)
+      description: |
+        Un mapa por `segmentId` (de 1 a 6, separados por coma), pedidos en paralelo al Gateway. **La compra no exige asiento:** un mapa que no se pudo obtener se omite (`seatMap` ausente) y
+        queda en `degraded` con su código; la respuesta sigue siendo 200. Que la oferta no exista o haya vencido (404/410) o el límite de ritmo (429) sí son un error de toda la respuesta.
+        El mapa no lleva precios. Público (no pide sesión), `no-store` (los asientos `HELD` cambian).
+      parameters:
+        - { name: offerId, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9._:-]{1,128}$' } }
+        - { name: segmentIds, in: query, required: true, description: 'Identificadores de tramo separados por coma (1 a 6, sin repetir)', schema: { type: string, maxLength: 800 } }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      responses:
+        '200': { description: Mapas, content: { application/json: { schema: { $ref: '#/components/schemas/SeatMapsResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '504': { $ref: '#/components/responses/Error' }
+  /mobile/v1/holds:
+    post:
+      operationId: createHold
+      summary: E08 — Retener la oferta elegida (operación con efectos, `Idempotency-Key` obligatoria)
+      description: |
+        **La app nunca envía precios:** lleva la oferta, la tarifa por tramo, los conteos de pasajeros y los asientos; el servidor calcula el precio y lo devuelve en `lockedPrice`.
+        El mismo `Idempotency-Key` con el mismo cuerpo devuelve la retención original. Un 409 `IDEMPOTENCY_KEY_REUSED` **con** `retryAfterSeconds` significa «en curso» (esperar y consultar E09);
+        **sin** `retryAfterSeconds`, «reusada con otros datos» (error de la app: no se reintenta).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/HoldRequest' } } }
+      responses:
+        '200': { description: Retención, content: { application/json: { schema: { $ref: '#/components/schemas/HoldResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '504': { $ref: '#/components/responses/Error' }
+  /mobile/v1/holds/{holdId}:
+    get:
+      operationId: getHold
+      summary: E09 — Estado y tiempo restante de una retención
+      description: Para reanudar tras matar el proceso y para saber si la compra se aplicó (`CONSUMED`).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: holdId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/HoldStatusResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '504': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: releaseHold
+      summary: E10 — Liberar una retención (idempotente en el Gateway)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: holdId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      responses:
+        '200': { description: Liberada, content: { application/json: { schema: { $ref: '#/components/schemas/ReleaseHoldResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '504': { $ref: '#/components/responses/Error' }
+  /mobile/v1/bookings:
+    post:
+      operationId: createBooking
+      summary: E11 — Comprar, convierte la retención en reserva (`Idempotency-Key` obligatoria)
+      description: |
+        La app manda `holdId` y los pasajeros. **No acepta importes, canal, proveedor ni referencia de pago:** el BFF arma la referencia del pago simulado a partir de la `Idempotency-Key` (la misma en cada reintento)
+        y el total lo fija el servidor desde la retención. `outcome` es `COMPLETED` (201) o `PENDING` (202: la emisión continúa). `paymentScenario` solo existe fuera de producción (`testPaymentScenarios`).
+        Un reintento con la misma clave devuelve la reserva original. 409 `IDEMPOTENCY_KEY_REUSED`: ver E08.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/CorrelationId' }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CreateBookingRequest' } } }
+      responses:
+        '200': { description: Reserva, content: { application/json: { schema: { $ref: '#/components/schemas/BookingResponse' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '504': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -142,6 +277,12 @@ components:
       required: true
       description: UUID aleatorio guardado en el dispositivo. No es una huella real ni lleva datos personales.
       schema: { type: string, pattern: '^[A-Za-z0-9._:-]{8,128}$' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 'UUID v4 por intento de compra, guardado en el teléfono antes de enviar y reutilizado en cada reintento de ESE intento.'
+      schema: { type: string, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
     CorrelationId:
       name: X-Correlation-Id
       in: header
@@ -391,6 +532,199 @@ components:
         itemIndex: { type: integer, nullable: true, minimum: 0, maximum: 99 }
         reason: { type: string, nullable: true, enum: [REQUIRED, INVALID_FORMAT, OUT_OF_RANGE, AGE_NOT_ALLOWED_FOR_TYPE, DUPLICATED, INCONSISTENT] }
         message: { type: string, maxLength: 500, description: Texto en español de las reglas compartidas (solo en E24) }
+    Uuid: { type: string, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$', description: UUID }
+    SeatNumber: { type: string, pattern: '^[0-9]{1,3}[A-Z]$', description: 'Número de asiento (fila y letra), por ejemplo 12A' }
+    SeatStatus: { type: string, enum: [AVAILABLE, HELD, BOOKED, TICKETED, CHECKED_IN, BOARDED], description: 'Solo AVAILABLE se puede elegir; HELD es apartado por otro viajero' }
+    SeatCharacteristic: { type: string, enum: [WINDOW, AISLE, EXTRA_LEGROOM, EMERGENCY_EXIT] }
+    Seat:
+      type: object
+      required: [seatNumber, status, characteristics]
+      additionalProperties: false
+      properties:
+        seatNumber: { $ref: '#/components/schemas/SeatNumber' }
+        status: { $ref: '#/components/schemas/SeatStatus' }
+        characteristics: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/SeatCharacteristic' } }
+    SeatRow:
+      type: object
+      required: [rowNumber, seats]
+      additionalProperties: false
+      properties:
+        rowNumber: { type: integer, minimum: 1, maximum: 200 }
+        seats: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/Seat' } }
+    SeatCabin:
+      type: object
+      required: [cabinClass, rows]
+      additionalProperties: false
+      properties:
+        cabinClass: { type: string, enum: [ECONOMY, PREMIUM_ECONOMY, BUSINESS, FIRST] }
+        rows: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/SeatRow' } }
+    SeatMap:
+      type: object
+      required: [segmentId, cabins]
+      additionalProperties: false
+      properties:
+        segmentId: { $ref: '#/components/schemas/Identifier' }
+        cabins: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/SeatCabin' } }
+    SeatMapEntry:
+      type: object
+      required: [segmentId]
+      additionalProperties: false
+      properties:
+        segmentId: { $ref: '#/components/schemas/Identifier' }
+        seatMap: { $ref: '#/components/schemas/SeatMap' }
+    DegradedPart:
+      type: object
+      required: [part, code, retryable]
+      additionalProperties: false
+      properties:
+        part: { $ref: '#/components/schemas/Identifier' }
+        code: { type: string, maxLength: 64 }
+        retryable: { type: boolean }
+    SeatMapsResponse:
+      type: object
+      required: [data, degraded]
+      additionalProperties: false
+      properties:
+        data:
+          type: object
+          required: [seatMaps]
+          additionalProperties: false
+          properties: { seatMaps: { type: array, minItems: 1, maxItems: 6, items: { $ref: '#/components/schemas/SeatMapEntry' } } }
+        degraded: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/DegradedPart' } }
+    SeatAssignment:
+      type: object
+      required: [segmentId, seatNumber]
+      additionalProperties: false
+      properties:
+        segmentId: { $ref: '#/components/schemas/Identifier' }
+        seatNumber: { $ref: '#/components/schemas/SeatNumber' }
+    HoldRequest:
+      type: object
+      required: [offerId, selections, passengers]
+      additionalProperties: false
+      properties:
+        offerId: { $ref: '#/components/schemas/Identifier' }
+        selections:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            required: [itineraryId, cabinClass, fareBrand]
+            additionalProperties: false
+            properties:
+              itineraryId: { $ref: '#/components/schemas/Identifier' }
+              cabinClass: { type: string, enum: [ECONOMY, PREMIUM_ECONOMY, BUSINESS, FIRST] }
+              fareBrand: { type: string, minLength: 1, maxLength: 32 }
+        passengers: { $ref: '#/components/schemas/PassengerCounts' }
+        seats: { type: array, maxItems: 18, items: { $ref: '#/components/schemas/SeatAssignment' } }
+    HoldResponse:
+      type: object
+      required: [holdId, status, expiresAt, ttlMinutes, lockedPrice]
+      additionalProperties: false
+      properties:
+        holdId: { $ref: '#/components/schemas/Uuid' }
+        status: { type: string, enum: [HELD] }
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+        ttlMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        lockedPrice: { $ref: '#/components/schemas/Money' }
+    HoldStatusResponse:
+      type: object
+      required: [holdId, status, remainingSeconds, lockedPrice]
+      additionalProperties: false
+      properties:
+        holdId: { $ref: '#/components/schemas/Uuid' }
+        status: { type: string, enum: [HELD, RELEASED, EXPIRED, CONSUMED], description: '`CONSUMED` = la compra ya se aplicó' }
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+        remainingSeconds: { type: integer, minimum: -86400, maximum: 86400 }
+        lockedPrice: { $ref: '#/components/schemas/Money' }
+    ReleaseHoldResponse:
+      type: object
+      required: [holdId, released]
+      additionalProperties: false
+      properties:
+        holdId: { $ref: '#/components/schemas/Uuid' }
+        released: { type: boolean, description: 'true: la retención quedó liberada (o ya lo estaba)' }
+    BookingPassengerInput:
+      type: object
+      required: [passengerId, passengerType, firstName, lastName, documentType, documentNumber, nationality, birthDate, gender, contact]
+      additionalProperties: false
+      properties:
+        passengerId: { $ref: '#/components/schemas/Identifier' }
+        passengerType: { type: string, enum: [ADULT, YOUTH, CHILD, INFANT] }
+        associatedAdultId: { $ref: '#/components/schemas/Identifier' }
+        firstName: { type: string, minLength: 1, maxLength: 60 }
+        lastName: { type: string, minLength: 1, maxLength: 60 }
+        documentType: { type: string, enum: [PASSPORT, NATIONAL_ID] }
+        documentNumber: { type: string, pattern: '^[A-Za-z0-9-]{4,20}$' }
+        nationality: { type: string, pattern: '^[A-Z]{2,3}$' }
+        documentExpiryDate: { type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }
+        birthDate: { type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }
+        gender: { type: string, enum: [M, F, X] }
+        contact:
+          type: object
+          required: [email, phone]
+          additionalProperties: false
+          properties:
+            email: { type: string, maxLength: 120, pattern: '^[^\s@]+@[^\s@]+\.[^\s@]+$' }
+            phone: { type: string, pattern: '^\+?[0-9 ()-]{6,20}$' }
+        assignedSeats: { type: array, maxItems: 18, items: { $ref: '#/components/schemas/SeatAssignment' } }
+    CreateBookingRequest:
+      type: object
+      required: [holdId, passengers]
+      additionalProperties: false
+      properties:
+        holdId: { $ref: '#/components/schemas/Uuid' }
+        passengers: { type: array, minItems: 1, maxItems: 9, items: { $ref: '#/components/schemas/BookingPassengerInput' } }
+        paymentScenario: { type: string, enum: [ok, denied, pending], description: 'Solo si `testPaymentScenarios` (nunca en producción); si no, 400' }
+    BookingSegment:
+      type: object
+      required: [segmentId, flightNumber, departure, arrival]
+      additionalProperties: false
+      properties:
+        segmentId: { $ref: '#/components/schemas/Identifier' }
+        flightNumber: { $ref: '#/components/schemas/FlightNumber' }
+        departure: { $ref: '#/components/schemas/Endpoint' }
+        arrival: { $ref: '#/components/schemas/Endpoint' }
+        marketingCarrier: { $ref: '#/components/schemas/CarrierCode' }
+        operatingCarrier: { $ref: '#/components/schemas/CarrierCode' }
+    BookingItinerary:
+      type: object
+      required: [segments]
+      additionalProperties: false
+      properties:
+        itineraryId: { $ref: '#/components/schemas/Identifier' }
+        segments: { type: array, minItems: 1, maxItems: 12, items: { $ref: '#/components/schemas/BookingSegment' } }
+    BookingPassenger:
+      type: object
+      required: [passengerId, passengerType, firstName, lastName, documentNumberMasked]
+      additionalProperties: false
+      properties:
+        passengerId: { $ref: '#/components/schemas/Identifier' }
+        passengerType: { type: string, enum: [ADULT, YOUTH, CHILD, INFANT] }
+        firstName: { type: string, maxLength: 120 }
+        lastName: { type: string, maxLength: 120 }
+        documentNumberMasked: { type: string, maxLength: 40, description: 'Solo los últimos caracteres; el número completo nunca vuelve a la app' }
+    BookingSummary:
+      type: object
+      required: [bookingId, pnr, status, grandTotal, createdAt]
+      additionalProperties: false
+      properties:
+        bookingId: { $ref: '#/components/schemas/Uuid' }
+        pnr: { type: string, pattern: '^[A-Za-z0-9]{4,12}$' }
+        status: { type: string, enum: [PENDING, PENDING_PAYMENT, TICKET_ISSUING, CONFIRMED, FAILED, CHANGE_PENDING, CANCELLATION_PENDING, CANCELLED] }
+        grandTotal: { $ref: '#/components/schemas/Money' }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        holdId: { $ref: '#/components/schemas/Uuid' }
+        itineraries: { type: array, maxItems: 6, items: { $ref: '#/components/schemas/BookingItinerary' } }
+        passengers: { type: array, maxItems: 9, items: { $ref: '#/components/schemas/BookingPassenger' } }
+    BookingResponse:
+      type: object
+      required: [outcome, booking]
+      additionalProperties: false
+      properties:
+        outcome: { type: string, enum: [COMPLETED, PENDING] }
+        booking: { $ref: '#/components/schemas/BookingSummary' }
     ErrorEnvelope:
       type: object
       required: [error]

@@ -185,11 +185,12 @@
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="vm:OfferRow">
                                 <Border Style="{StaticResource Card}">
-                                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
+                                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="{StaticResource SpaceS2}">
                                         <Label Grid.Row="0" Grid.Column="0" Text="{Binding Route}" FontFamily="{StaticResource FontSemibold}" FontSize="{StaticResource FontSizeLg}" />
                                         <Label Grid.Row="0" Grid.Column="1" Text="{Binding Price}" Style="{StaticResource Price}" />
                                         <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Times}" />
                                         <Label Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Details}" Style="{StaticResource Muted}" />
+                                        <Button Grid.Row="3" Grid.ColumnSpan="2" Text="Elegir" Command="{Binding Source={RelativeSource AncestorType={x:Type vm:SearchViewModel}}, Path=ChooseOfferCommand}" CommandParameter="{Binding .}" AutomationId="choose-offer" SemanticProperties.Description="{Binding Route, StringFormat='Elegir el vuelo {0}'}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>

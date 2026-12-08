@@ -459,4 +459,111 @@
     <Style TargetType="ActivityIndicator">
         <Setter Property="Color" Value="{StaticResource ColorPrimary}" />
     </Style>
+
+    <!-- ===== Compra (M2): tarifas, mapa de asientos, cronómetro, pago y confirmación (platform/web/src/purchase/purchase.module.css) ===== -->
+    <!-- .fare / .method: tarjeta elegible de 2 px; la elegida cambia a borde azul y fondo suave con un DataTrigger en la pantalla. -->
+    <Style x:Key="FareBox" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLine}" />
+        <Setter Property="StrokeThickness" Value="2" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="Padding" Value="{StaticResource PadS4}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <!-- .paxTab / pestaña de tramo: botón de 2 px con borde fuerte. -->
+    <Style x:Key="TabBox" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLineStrong}" />
+        <Setter Property="StrokeThickness" Value="2" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorBackground}" />
+        <Setter Property="Padding" Value="{StaticResource PillPadding}" />
+        <Setter Property="MinimumHeightRequest" Value="{StaticResource SizeControl}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <!-- .seatMap: fondo neutro, borde de línea, radio lg. -->
+    <Style x:Key="SeatMapBox" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorLine}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorNeutral}" />
+        <Setter Property="Padding" Value="{StaticResource PadS2}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusLg}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <!-- .seat: 40 × 40, borde de 2; los estados Elegido, Apartado y Ocupado cambian colores con DataTriggers en la pantalla. -->
+    <Style x:Key="SeatBox" TargetType="Border">
+        <Setter Property="Stroke" Value="{StaticResource ColorSeatFreeBorder}" />
+        <Setter Property="StrokeThickness" Value="2" />
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorSeatFree}" />
+        <Setter Property="WidthRequest" Value="{StaticResource SizeControlSmall}" />
+        <Setter Property="HeightRequest" Value="{StaticResource SizeControlSmall}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusSm}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="SeatSymbol" TargetType="Label">
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXs}" />
+        <Setter Property="HorizontalOptions" Value="Center" />
+        <Setter Property="VerticalOptions" Value="Center" />
+        <Setter Property="HorizontalTextAlignment" Value="Center" />
+        <Setter Property="VerticalTextAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="SeatRowNumber" TargetType="Label" BasedOn="{StaticResource Muted}">
+        <Setter Property="WidthRequest" Value="{StaticResource SizeHalfControl}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeXs}" />
+        <Setter Property="HorizontalTextAlignment" Value="Center" />
+        <Setter Property="VerticalTextAlignment" Value="Center" />
+    </Style>
+    <!-- .timer / .timerLow y los avisos (Notice) de la web: fondo suave y texto del mismo matiz. -->
+    <Style x:Key="TimerBox" TargetType="Border">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorInfoSoft}" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="Padding" Value="{StaticResource FieldsetPadding}" />
+        <Setter Property="StrokeShape">
+            <Setter.Value><RoundRectangle CornerRadius="{StaticResource RadiusMd}" /></Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="NoticeInfo" TargetType="Border" BasedOn="{StaticResource TimerBox}" />
+    <Style x:Key="NoticeWarning" TargetType="Border" BasedOn="{StaticResource TimerBox}">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorWarningSoft}" />
+    </Style>
+    <Style x:Key="NoticeError" TargetType="Border" BasedOn="{StaticResource TimerBox}">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" />
+    </Style>
+    <Style x:Key="NoticeSuccess" TargetType="Border" BasedOn="{StaticResource TimerBox}">
+        <Setter Property="BackgroundColor" Value="{StaticResource ColorSuccessSoft}" />
+    </Style>
+    <Style x:Key="TimerText" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorInfo}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+    </Style>
+    <Style x:Key="WarningText" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorWarning}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+    </Style>
+    <!-- .line / .total: renglones del resumen y total con filete superior. -->
+    <Style x:Key="SummaryLabel" TargetType="Label" BasedOn="{StaticResource Muted}" />
+    <Style x:Key="SummaryValue" TargetType="Label">
+        <Setter Property="FontFamily" Value="{StaticResource FontSemibold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+        <Setter Property="HorizontalTextAlignment" Value="End" />
+    </Style>
+    <Style x:Key="TotalLabel" TargetType="Label">
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeLg}" />
+    </Style>
+    <!-- .pnr: código de reserva grande, con tracking, en el azul de marca. -->
+    <Style x:Key="PnrText" TargetType="Label">
+        <Setter Property="TextColor" Value="{StaticResource ColorPrimary}" />
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="{StaticResource FontSizeDisplay}" />
+        <Setter Property="CharacterSpacing" Value="{StaticResource EyebrowSpacing}" />
+        <Setter Property="HorizontalTextAlignment" Value="Center" />
+    </Style>
+
 </ResourceDictionary>

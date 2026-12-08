@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Pago SIMULADO (la web: PaymentPage): sin campos de tarjeta. La app no envía importes: el total es el que el servidor congeló en la retención. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.PaymentPage"
+             x:DataType="vm:PaymentViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Pago">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Paso 3 de 4 · Pago" Style="{StaticResource Eyebrow}" />
+                    <Label Text="Pago" Style="{StaticResource Heading}" />
+                    <Label Text="Revisa el importe y elige cómo quieres pagar." Style="{StaticResource Muted}" />
+                    <controls:HoldTimerView BindingContext="{Binding Hold}" />
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding NotReady}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="No hay una compra en curso" Style="{StaticResource CardTitle}" />
+                            <Label Text="Vuelve a los resultados para elegir tu vuelo." Style="{StaticResource Muted}" />
+                            <Button Text="Volver a buscar" Command="{Binding SearchAgainCommand}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <VerticalStackLayout Spacing="{StaticResource SpaceS4}" IsVisible="{Binding Ready}">
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="Medio de pago" Style="{StaticResource CardTitle}" />
+                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Methods}" Spacing="{StaticResource SpaceS2}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PaymentMethod">
+                                            <Border Style="{StaticResource FareBox}" SemanticProperties.Description="{Binding Label}">
+                                                <Border.Triggers>
+                                                    <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                                        <Setter Property="Stroke" Value="{StaticResource ColorPrimary}" />
+                                                        <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                                    </DataTrigger>
+                                                </Border.Triggers>
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:PaymentViewModel}}, Path=SelectMethodCommand}" CommandParameter="{Binding .}" />
+                                                </Border.GestureRecognizers>
+                                                <VerticalStackLayout>
+                                                    <Label Text="{Binding Label}" FontFamily="{StaticResource FontSemibold}" />
+                                                    <Label Text="{Binding Hint}" Style="{StaticResource Muted}" />
+                                                </VerticalStackLayout>
+                                            </Border>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                    <Label Text="Titular del pago" Style="{StaticResource FieldLabel}" />
+                                    <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding Holder}" MaxLength="80" AutomationId="holder" SemanticProperties.Description="Titular del pago" /></Border>
+                                    <Label Text="{Binding HolderError}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasHolderError}" />
+                                </VerticalStackLayout>
+                                <VerticalStackLayout Spacing="{StaticResource SpaceS1}" IsVisible="{Binding ShowScenarios}">
+                                    <Label Text="Resultado del procesamiento" Style="{StaticResource FieldLabel}" />
+                                    <Border Style="{StaticResource FieldBox}"><Picker ItemsSource="{x:Static vm:PaymentViewModel.Scenarios}" SelectedItem="{Binding Scenario}" SemanticProperties.Description="Resultado del procesamiento" /></Border>
+                                    <Label Text="Disponible solo en entornos de verificación." Style="{StaticResource Muted}" />
+                                </VerticalStackLayout>
+                                <Label Text="{x:Static vm:PaymentViewModel.DemoNote}" Style="{StaticResource Hint}" />
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="Resumen del importe" Style="{StaticResource CardTitle}" />
+                                <Grid ColumnDefinitions="*,Auto"><Label Text="Pasajeros" Style="{StaticResource SummaryLabel}" /><Label Grid.Column="1" Text="{Binding PassengersText}" Style="{StaticResource SummaryValue}" /></Grid>
+                                <Grid ColumnDefinitions="*,Auto"><Label Text="Tarifas y tasas" Style="{StaticResource SummaryLabel}" /><Label Grid.Column="1" Text="{Binding FareText}" Style="{StaticResource SummaryValue}" /></Grid>
+                                <BoxView Style="{StaticResource Divider}" />
+                                <Grid ColumnDefinitions="*,Auto"><Label Text="Total a pagar" Style="{StaticResource TotalLabel}" /><Label Grid.Column="1" Text="{Binding TotalText}" Style="{StaticResource TotalLabel}" AutomationId="total" /></Grid>
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <Border Style="{StaticResource NoticeError}" IsVisible="{Binding HasProblem}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                <Label Text="{Binding ProblemMessage}" Style="{StaticResource ErrorText}" />
+                                <Button Text="Reintentar" Command="{Binding PayCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding ProblemCanRetry}" />
+                                <Button Text="Corregir datos" Command="{Binding FixCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding ProblemCanFix}" />
+                                <Button Text="Elegir asientos de nuevo" Command="{Binding ChooseSeatsCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding ProblemCanSeats}" />
+                                <Button Text="Volver a buscar" Command="{Binding SearchAgainCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding ProblemCanSearch}" />
+                            </VerticalStackLayout>
+                        </Border>
+                        <Button Text="Verificar mi compra" Command="{Binding VerifyCommand}" IsVisible="{Binding CanVerify}" AutomationId="verify" />
+                        <Button Text="{Binding PayText}" Command="{Binding PayCommand}" IsEnabled="{Binding CanPay}" IsVisible="{Binding ShowPay}" AutomationId="pay" />
+                        <ActivityIndicator IsRunning="{Binding Busy}" IsVisible="{Binding Busy}" />
+                        <Button Text="Volver a los pasajeros" Command="{Binding BackCommand}" Style="{StaticResource Secondary}" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>

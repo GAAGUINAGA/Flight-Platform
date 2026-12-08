@@ -54,7 +54,7 @@ public static class Texts
 /// solo ida / ida y vuelta / multidestino, adultos-jóvenes-niños-infantes, cabina, y fechas con mínimo «hoy en la zona del aeropuerto de origen».
 /// El BFF vuelve a validar (E03) y es la autoridad. La búsqueda usa la espera por arranque en frío (§2.8) en lugar de un error.
 /// </summary>
-public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, TimeProvider time) : ObservableObject
+public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, TimeProvider time, Purchase.PurchaseService? purchase = null, Auth.SessionManager? sessions = null, Purchase.INavigator? nav = null) : ObservableObject
 {
     public static readonly IReadOnlyList<CabinOption> Cabins =
     [
@@ -384,6 +384,30 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
         return null;
     }
 
+    private PassengerCounts searchedCounts = new(1);
+
+    // ---- Comprar: elegir una oferta ----
+    /// <summary>La compra exige sesión; buscar sigue siendo público. Sin sesión se abre el acceso y, al entrar, se vuelve a la oferta elegida.</summary>
+    [RelayCommand]
+    private async Task ChooseOfferAsync(OfferRow row)
+    {
+        if (purchase is null || nav is null) return;
+        Purchase.BeginResult begun;
+        try { begun = await purchase.BeginAsync(row.Offer, searchedCounts).ConfigureAwait(true); }
+        catch (Purchase.StaleOperationException) { return; }
+        // Una compra anterior sin resolver se resuelve ANTES de empezar otra (E09 con el hold original): nunca se retiene otra ni se manda otro pago a ciegas.
+        if (!begun.Started)
+        {
+            ErrorMessage = begun.Message; Stage = LoadStage.Failed; CanRetry = false;
+            if (begun.Kind == Purchase.BeginKind.PreviousConfirmed) await nav.GoToAsync(Purchase.Routes.Confirmation).ConfigureAwait(true);
+            else if (begun.Kind == Purchase.BeginKind.Blocked && purchase.Session.Machine.Unresolved) await nav.GoToAsync(Purchase.Routes.Payment).ConfigureAwait(true);
+            return;
+        }
+        if (sessions is { IsSignedIn: false }) { purchase.Session.AwaitingLogin = true; await nav.GoToAsync(Purchase.Routes.Login).ConfigureAwait(true); return; }
+        purchase.Session.AwaitingLogin = false;
+        await nav.GoToAsync(Purchase.Routes.Offer).ConfigureAwait(true);
+    }
+
     // ---- Búsqueda (E03) ----
 
     [RelayCommand]
@@ -398,12 +422,14 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
         var itineraries = Legs.Select(leg => new ItineraryQuery(leg.Origin!.Iata, leg.Destination!.Iata, DateOnly.FromDateTime(leg.Date).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))).ToList();
         var request = new SearchRequest(itineraries, new PassengerCounts(Adults, Youths == 0 ? null : Youths, Children == 0 ? null : Children, Infants == 0 ? null : Infants));
         var correlation = Guid.NewGuid().ToString(); // una búsqueda = una intención de negocio
+        var counts = request.Passengers; // con estos pasajeros se calcularon los precios de lo que se muestra
         var progress = new Progress<LoadStage>(value => { if (!token.IsCancellationRequested) Stage = value; });
         try
         {
             var response = await runner.RunAsync(ct => bff.SearchAsync(request, correlation, ct), progress, token).ConfigureAwait(true);
             // La cabina solo filtra lo que se muestra (el servicio no busca por cabina): una oferta sirve si TODOS sus tramos tienen tarifa en esa cabina.
             var shown = response.Offers.Where(o => SelectedCabin.Value is null || HasCabin(o, SelectedCabin.Value)).ToList();
+            searchedCounts = counts;
             foreach (var offer in shown.Where(OfferFormatter.IsReadable)) Results.Add(OfferFormatter.Row(offer));
             if (shown.Count > 0 && Results.Count == 0) { Stage = LoadStage.Failed; CanRetry = true; ErrorMessage = Texts.UnreadablePrice; return; }
             if (Results.Count == 0) EmptyMessage = Texts.NoResults;

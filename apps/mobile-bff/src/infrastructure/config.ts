@@ -4,9 +4,10 @@ import { URL } from 'node:url';
 export interface JwtIssuer { iss: string; aud: string; jwksUri?: string; publicKeyFile?: string }
 export interface BffConfig {
   production: boolean; port: number; gatewayBaseUrl: string; jwtIssuers: JwtIssuer[];
-  gatewayTimeoutMs: number; gatewayColdTimeoutMs: number; gatewayColdAfterMs: number; operationTimeoutMs: number; healthDeepTimeoutMs: number;
+  gatewayTimeoutMs: number; gatewayWriteTimeoutMs: number; gatewayColdTimeoutMs: number; gatewayColdAfterMs: number; operationTimeoutMs: number; healthDeepTimeoutMs: number;
   rateLimitPublicPerMin: number; rateLimitAuthPerMin: number; rateLimitValidatePerMin: number; maxBodyBytes: number;
   minAppVersion: string; envName: string; checkInOpenHours: number; checkInCloseMinutes: number;
+  /** Escenarios de pago de prueba (denegado, pendiente): solo fuera de producción; en producción el servicio no arranca si es `true`. */ testPaymentScenarios: boolean;
 }
 
 const positive = (raw: string | undefined, fallback: number, name: string): number => {
@@ -29,12 +30,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (production && env.TEST_PAYMENT_SCENARIOS === 'true') throw new Error('TEST_PAYMENT_SCENARIOS cannot be enabled in production');
   return {
     production, port: positive(env.PORT, 8080, 'PORT'), gatewayBaseUrl, jwtIssuers,
-    gatewayTimeoutMs: positive(env.GATEWAY_TIMEOUT_MS, 8_000, 'GATEWAY_TIMEOUT_MS'), gatewayColdTimeoutMs: positive(env.GATEWAY_COLD_TIMEOUT_MS, 45_000, 'GATEWAY_COLD_TIMEOUT_MS'),
+    gatewayTimeoutMs: positive(env.GATEWAY_TIMEOUT_MS, 8_000, 'GATEWAY_TIMEOUT_MS'), gatewayWriteTimeoutMs: positive(env.GATEWAY_WRITE_TIMEOUT_MS, 30_000, 'GATEWAY_WRITE_TIMEOUT_MS'), gatewayColdTimeoutMs: positive(env.GATEWAY_COLD_TIMEOUT_MS, 45_000, 'GATEWAY_COLD_TIMEOUT_MS'),
     gatewayColdAfterMs: positive(env.GATEWAY_COLD_AFTER_MS, 600_000, 'GATEWAY_COLD_AFTER_MS'), operationTimeoutMs: positive(env.OPERATION_TIMEOUT_MS, 10_000, 'OPERATION_TIMEOUT_MS'),
     healthDeepTimeoutMs: positive(env.HEALTH_DEEP_TIMEOUT_MS, 60_000, 'HEALTH_DEEP_TIMEOUT_MS'),
     rateLimitPublicPerMin: positive(env.RATE_LIMIT_PUBLIC_PER_MIN, 60, 'RATE_LIMIT_PUBLIC_PER_MIN'), rateLimitAuthPerMin: positive(env.RATE_LIMIT_AUTH_PER_MIN, 90, 'RATE_LIMIT_AUTH_PER_MIN'),
     rateLimitValidatePerMin: positive(env.RATE_LIMIT_VALIDATE_PER_MIN, 30, 'RATE_LIMIT_VALIDATE_PER_MIN'), maxBodyBytes: positive(env.MAX_BODY_BYTES, 65_536, 'MAX_BODY_BYTES'),
     minAppVersion: env.MIN_APP_VERSION?.trim() || '0.1.0', envName: env.ENV_NAME?.trim() || (production ? 'production' : 'local'),
-    checkInOpenHours: positive(env.CHECKIN_OPEN_HOURS, 48, 'CHECKIN_OPEN_HOURS'), checkInCloseMinutes: positive(env.CHECKIN_CLOSE_MINUTES, 60, 'CHECKIN_CLOSE_MINUTES')
+    checkInOpenHours: positive(env.CHECKIN_OPEN_HOURS, 48, 'CHECKIN_OPEN_HOURS'), checkInCloseMinutes: positive(env.CHECKIN_CLOSE_MINUTES, 60, 'CHECKIN_CLOSE_MINUTES'),
+    testPaymentScenarios: env.TEST_PAYMENT_SCENARIOS === 'true'
   };
 }
