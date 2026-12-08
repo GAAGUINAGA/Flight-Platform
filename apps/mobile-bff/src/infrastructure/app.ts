@@ -27,15 +27,33 @@ export const errorBody = (error: PublicError, correlationId: string): Record<str
   }
 });
 
+/** Cuerpos que ya pasaron por el validador: `res.json` solo acepta estos (guardia de salida, auditoría MOVIL #6). */
+const VALIDATED = new WeakSet<object>();
+const emit = (res: Response, status: number, body: object): void => { VALIDATED.add(body); res.status(status).json(body); };
+
+/**
+ * Guardia de salida: ninguna respuesta JSON sale sin haber pasado por el validador. Cualquier cuerpo que no venga de `reply` o `send` (un `res.json` directo que alguien agregue mañana)
+ * se reemplaza por el 502 `BAD_GATEWAY` y queda registrado como `unvalidated-output`.
+ */
+export function guardOutput(res: Response): void {
+  const original = res.json.bind(res);
+  res.json = ((body?: unknown) => {
+    if (typeof body === 'object' && body !== null && VALIDATED.has(body)) return original(body);
+    res.locals.contractViolation = 'unvalidated-output'; res.locals.errorCode = 'BAD_GATEWAY'; res.removeHeader('Retry-After');
+    const replacement = errorBody(badGateway(), res.locals.correlationId as string); VALIDATED.add(replacement);
+    res.status(502); return original(replacement);
+  }) as Response['json'];
+}
+
 /**
  * Validación de salida (MOVIL #5): el éxito se valida contra el esquema de su operación y estado ANTES de enviarse; si no cumple, 502 BAD_GATEWAY sin detalle
  * y el campo que falló (solo su ruta) queda en el registro de la petición.
  */
-function reply(res: Response, status: number, body: unknown): void {
+function reply(res: Response, status: number, body: object): void {
   const operation = res.locals.operation as string | undefined;
   const violation = operation ? contractValidator.check(operation, status, body) : null;
-  if (violation) { res.locals.contractViolation = violation; throw badGateway(); }
-  res.status(status).json(body);
+  if (violation) throw badGateway(violation);
+  emit(res, status, body);
 }
 
 type Limit = 'public' | 'auth' | 'validate';
@@ -137,7 +155,7 @@ export function configureApp(app: INestApplication, deps: AppDeps): void {
 
   http.use((req: Request, res: Response, next: NextFunction) => {
     const incoming = req.header('x-correlation-id'); const correlationId = isSafeCorrelationId(incoming) ? incoming : randomUUID();
-    res.locals.correlationId = correlationId; res.locals.requestId = randomUUID(); res.locals.startedAt = Date.now();
+    res.locals.correlationId = correlationId; res.locals.requestId = randomUUID(); res.locals.startedAt = Date.now(); guardOutput(res);
     res.setHeader('X-Correlation-Id', correlationId); res.setHeader('X-Request-Id', res.locals.requestId as string);
     // `traceparent` se devuelve solo si el de la app es válido (no se inventa uno); F12d lo generará cuando haya SDK.
     const traceparent = req.header('traceparent');
@@ -184,18 +202,26 @@ export function configureApp(app: INestApplication, deps: AppDeps): void {
   });
 }
 
+/** Todo cuerpo de error cumple `ErrorEnvelope` y, si ya se conoce la operación, el esquema de ese estado en esa operación (también el 400 de JSON mal formado, que sale antes de saber la operación). */
+const errorViolation = (res: Response, status: number, body: object): string | null => {
+  const operation = res.locals.operation as string | undefined;
+  return (operation ? contractValidator.check(operation, status, body) : null) ?? contractValidator.checkSchema('ErrorEnvelope', body);
+};
+
 function send(res: Response, error: PublicError): void {
+  const correlationId = res.locals.correlationId as string;
   res.locals.errorCode = error.code;
+  if (error.violation) res.locals.contractViolation = error.violation;
   if (error.retryAfterSeconds && error.category === 'RATE_LIMITED') res.setHeader('Retry-After', String(error.retryAfterSeconds));
   res.setHeader('Cache-Control', 'no-store');
-  const body = errorBody(error, res.locals.correlationId as string);
-  const operation = res.locals.operation as string | undefined;
-  const violation = operation ? contractValidator.check(operation, error.httpStatus, body) : null;
-  if (violation) { // un error que tampoco cumple el contrato nunca sale tal cual
-    const replacement = badGateway(); res.locals.contractViolation = violation; res.locals.errorCode = replacement.code;
-    res.status(replacement.httpStatus).json(errorBody(replacement, res.locals.correlationId as string)); return;
+  let status = error.httpStatus; let body = errorBody(error, correlationId);
+  let violation = errorViolation(res, status, body);
+  if (violation) { // un error que tampoco cumple el contrato nunca sale tal cual: sale el 502 de reemplazo, también validado
+    const replacement = badGateway(); res.locals.contractViolation = violation; res.locals.errorCode = replacement.code; res.removeHeader('Retry-After');
+    status = replacement.httpStatus; body = errorBody(replacement, correlationId); violation = errorViolation(res, status, body);
+    if (violation) { res.locals.contractViolation = violation; res.status(status).end(); return; } // no puede ocurrir: sin cuerpo antes que un cuerpo sin validar
   }
-  res.status(error.httpStatus).json(body);
+  emit(res, status, body);
 }
 
 export async function createApp(deps: AppDeps): Promise<INestApplication> {

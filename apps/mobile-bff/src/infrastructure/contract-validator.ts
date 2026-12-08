@@ -27,12 +27,27 @@ function failedPath(validate: ValidateFunction): string {
   return `/${base}${tail}`.replace(/\/\//g, '/') + (extra === undefined ? ` (${error.keyword})` : ` (${error.keyword})`);
 }
 
-export interface ContractValidator { check(operation: string, status: number, body: unknown): string | null }
+const named = new Map<string, ValidateFunction>();
+for (const name of ['ErrorEnvelope']) {
+  const validate = ajv.getSchema(`spec#/components/schemas/${name}`);
+  if (!validate) throw new Error(`Esquema ausente en el contrato: ${name}`);
+  named.set(name, validate);
+}
+
+export interface ContractValidator {
+  check(operation: string, status: number, body: unknown): string | null;
+  /** Valida contra un esquema por nombre (hoy `ErrorEnvelope`: todo error del BFF, también el que sale antes de saber la operación). */
+  checkSchema(name: 'ErrorEnvelope', body: unknown): string | null;
+}
 /** `null` si cumple (o si la operación/estado no tiene esquema en el contrato); si no, la ruta del campo que falló. */
 export const contractValidator: ContractValidator = {
   check(operation, status, body) {
     const validate = validators.get(`${operation} ${status}`);
     if (!validate) return null;
+    return validate(body) ? null : failedPath(validate);
+  },
+  checkSchema(name, body) {
+    const validate = named.get(name)!;
     return validate(body) ? null : failedPath(validate);
   }
 };

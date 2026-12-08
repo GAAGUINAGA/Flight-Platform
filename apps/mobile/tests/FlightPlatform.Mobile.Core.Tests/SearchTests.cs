@@ -180,6 +180,37 @@ public class SearchViewModelTests
         Assert.Null(vm.ValidationMessage); Assert.Equal("2031-06-01", Assert.Single(bff.Searches).Request.Itineraries[0].DepartureDate);
     }
 
+    // ---- Auditoría MOVIL #6: lo que la app nunca muestra y la espera acotada ----
+
+    [Fact]
+    public async Task AnOfferWhosePriceCannotBeInterpretedIsNeverShown()
+    {
+        var bad = SampleOffer("ECONOMY") with { OfferId = "malo", GrandTotal = new Money("USD", "abc") };
+        var (vm, _, _) = await MakeAsync(_ => Task.FromResult(new SearchResponse(2, [bad, SampleOffer("ECONOMY")])));
+        await vm.SearchCommand.ExecuteAsync(null);
+        var row = Assert.Single(vm.Results); Assert.Equal("USD 120.00", row.Price); Assert.DoesNotContain(vm.Results, r => r.Price.Contains("abc"));
+    }
+
+    [Fact]
+    public async Task IfNoPriceCanBeInterpretedTheSearchFailsWithAMessageInsteadOfShowingGarbage()
+    {
+        var bad = SampleOffer("ECONOMY") with { GrandTotal = new Money("USD", "1e3") };
+        var (vm, _, _) = await MakeAsync(_ => Task.FromResult(new SearchResponse(1, [bad])));
+        await vm.SearchCommand.ExecuteAsync(null);
+        Assert.Empty(vm.Results); Assert.Equal(LoadStage.Failed, vm.Stage); Assert.True(vm.CanRetry); Assert.Equal(Texts.UnreadablePrice, vm.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(3600, "El servicio está muy ocupado. Vuelve a intentarlo en unos 60 minutos.")]
+    [InlineData(91, "El servicio está ocupado. Vuelve a intentarlo en unos 91 segundos.")]
+    public async Task ARetryAfterBeyondTheWindowShowsTheWaitMessageAndDoesNotRetryByItself(int seconds, string message)
+    {
+        var calls = 0;
+        var (vm, _, _) = await MakeAsync(_ => { calls++; throw new BffException("RATE_LIMIT_EXCEEDED", "RATE_LIMITED", "Hiciste demasiadas solicitudes.", true, seconds); });
+        await vm.SearchCommand.ExecuteAsync(null);
+        Assert.Equal(1, calls); Assert.Equal(LoadStage.Failed, vm.Stage); Assert.Equal(message, vm.ErrorMessage); Assert.True(vm.CanRetry);
+    }
+
     // ---- Validación ----
 
     [Fact]

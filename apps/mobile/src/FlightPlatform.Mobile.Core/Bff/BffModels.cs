@@ -23,7 +23,15 @@ public sealed record ItineraryQuery(string Origin, string Destination, string De
 public sealed record PassengerCounts(int Adults, int? Youths = null, int? Children = null, int? Infants = null);
 public sealed record SearchRequest(IReadOnlyList<ItineraryQuery> Itineraries, PassengerCounts Passengers);
 
-public sealed record Money(string Currency, string Total);
+public sealed record Money(string Currency, string Total)
+{
+    /// <summary>El importe como número, o <c>false</c> si no es un decimal sin signo (el contrato lo exige). La app nunca muestra un importe que no pueda interpretar (auditoría MOVIL #6, H6.4).</summary>
+    public bool TryAmount(out decimal amount)
+    {
+        amount = 0;
+        return Total.Length is > 0 and <= 20 && Total.All(c => c is >= '0' and <= '9' or '.') && decimal.TryParse(Total, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out amount);
+    }
+}
 public sealed record Airline(string? Code, string? Name);
 public sealed record FlightEndpoint(string IataCode, DateTimeOffset At, string? Terminal);
 public sealed record FlightSegment(string SegmentId, string FlightNumber, FlightEndpoint Departure, FlightEndpoint Arrival, int? LayoverMinutes, string? MarketingCarrier, string? OperatingCarrier, string? Aircraft, int? DurationMinutes, string? Status);
@@ -36,7 +44,7 @@ public sealed record Offer(string OfferId, Airline? Airline, IReadOnlyList<Itine
 public sealed record SearchResponse(int TotalOffers, IReadOnlyList<Offer> Offers);
 
 public sealed record FlightStatusEndpoint(string IataCode, string? Terminal, string? Gate, DateTimeOffset ScheduledAt, DateTimeOffset? EstimatedAt, DateTimeOffset? ActualAt);
-public sealed record FlightStatus(string FlightNumber, string? Date, string Status, int? DelayMinutes, FlightStatusEndpoint? Departure, FlightStatusEndpoint? Arrival, string? MarketingCarrier = null, string? OperatingCarrier = null, string? Aircraft = null, DateTimeOffset? UpdatedAt = null);
+public sealed record FlightStatus(string FlightNumber, DateOnly? Date, string Status, int? DelayMinutes, FlightStatusEndpoint? Departure, FlightStatusEndpoint? Arrival, string? MarketingCarrier = null, string? OperatingCarrier = null, string? Aircraft = null, DateTimeOffset? UpdatedAt = null);
 
 /// <summary>Un campo con error (§2.4): ruta original, pasajero, control de la interfaz y motivo de una lista cerrada.</summary>
 public sealed record FieldError(string Path, string Field, string UiField, int? PassengerIndex = null, string? PassengerId = null, int? ItemIndex = null, string? Reason = null, string? Message = null);

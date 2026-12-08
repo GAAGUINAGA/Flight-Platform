@@ -1,0 +1,23 @@
+{"operationId":"getMe","operation":"GET /mobile/v1/me","cases":[
+  {"name":"200/ejemplo","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-userId=\"\"","status":200,"body":{"userId":"","emailVerified":true,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-userId=\"x\"","status":200,"body":{"userId":"x","emailVerified":true,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-userId=\"Ñandú ✈ \\\"q\\\" \\\\ \\n\\t\"","status":200,"body":{"userId":"Ñandú ✈ \"q\" \\ \n\t","emailVerified":true,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-userId=\"emoji 😀\"","status":200,"body":{"userId":"emoji 😀","emailVerified":true,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-userId=\"aaaaaaaaaaaaaaaaaaaaaaa","status":200,"body":{"userId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","emailVerified":true,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-userId=\"abc\"","status":200,"body":{"userId":"abc","emailVerified":true,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-userId=\"GOLD\"","status":200,"body":{"userId":"GOLD","emailVerified":true,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-emailVerified=false","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":false,"name":"Ana Pérez"}},
+  {"name":"200/barrido-ejemplo-name=null","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":null}},
+  {"name":"200/barrido-ejemplo-name=\"\"","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":""}},
+  {"name":"200/barrido-ejemplo-name=\"x\"","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":"x"}},
+  {"name":"200/barrido-ejemplo-name=\"Ñandú ✈ \\\"q\\\" \\\\ \\n\\t\"","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":"Ñandú ✈ \"q\" \\ \n\t"}},
+  {"name":"200/barrido-ejemplo-name=\"emoji 😀\"","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":"emoji 😀"}},
+  {"name":"200/barrido-ejemplo-name=\"aaaaaaaaaaaaaaaaaaaaaaa","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+  {"name":"200/barrido-ejemplo-name=\"abc\"","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":"abc"}},
+  {"name":"200/barrido-ejemplo-name=\"GOLD\"","status":200,"body":{"userId":"8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f","emailVerified":true,"name":"GOLD"}},
+  {"name":"400/ejemplo","status":400,"body":{"error":{"code":"VALIDATION_FAILED","category":"VALIDATION","message":"Revisa los datos ingresados.","retryable":false,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[]}}},
+  {"name":"401/ejemplo","status":401,"body":{"error":{"code":"UNAUTHENTICATED","category":"UNAUTHENTICATED","message":"Inicia sesión para continuar.","retryable":false,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[]}}},
+  {"name":"429/ejemplo","status":429,"body":{"error":{"code":"RATE_LIMIT_EXCEEDED","category":"RATE_LIMITED","message":"Hiciste demasiadas solicitudes. Espera un momento e inténtalo de nuevo.","retryable":true,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[],"retryAfterSeconds":12}}},
+  {"name":"500/ejemplo","status":500,"body":{"error":{"code":"INTERNAL_ERROR","category":"INTERNAL","message":"Ocurrió un error inesperado. Inténtalo de nuevo.","retryable":false,"correlationId":"3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f","fields":[]}}}
+]}

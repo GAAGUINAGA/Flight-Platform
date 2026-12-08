@@ -2,11 +2,60 @@
 export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> } } = {
  "components": {
   "schemas": {
+   "IataCode": {
+    "type": "string",
+    "pattern": "^[A-Z]{3}$",
+    "description": "Código IATA de aeropuerto"
+   },
+   "CurrencyCode": {
+    "type": "string",
+    "pattern": "^[A-Z]{3}$",
+    "description": "Moneda ISO 4217 (tres letras mayúsculas)"
+   },
+   "Amount": {
+    "type": "string",
+    "pattern": "^[0-9]{1,12}(\\.[0-9]{1,4})?$",
+    "description": "Importe decimal sin signo ni separador de miles (el contrato v2 del Gateway lo declara «string decimal»; aquí se fija su forma)"
+   },
+   "CalendarDate": {
+    "type": "string",
+    "format": "date",
+    "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+    "description": "Fecha AAAA-MM-DD (2000 a 2099)"
+   },
+   "Timestamp": {
+    "type": "string",
+    "format": "date-time",
+    "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,7})?(Z|[+-](0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)$",
+    "description": "RFC 3339 con `T` y `Z` en mayúscula, desfase obligatorio (como mucho ±14:00), sin segundo intercalar y con hasta 7 decimales: es lo que lee .NET (`DateTimeOffset`)"
+   },
+   "FlightNumber": {
+    "type": "string",
+    "pattern": "^[A-Z0-9]{2,3}[0-9]{1,4}$",
+    "description": "Número de vuelo (aerolínea y número)"
+   },
+   "CarrierCode": {
+    "type": "string",
+    "pattern": "^[A-Z0-9]{2,3}$",
+    "description": "Código de aerolínea IATA (2) u OACI (3)"
+   },
+   "Identifier": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200,
+    "description": "Identificador opaco del Gateway"
+   },
+   "Label": {
+    "type": "string",
+    "maxLength": 120,
+    "description": "Texto corto para mostrar"
+   },
    "Health": {
     "type": "object",
     "required": [
      "bff"
     ],
+    "additionalProperties": false,
     "properties": {
      "bff": {
       "type": "string",
@@ -32,12 +81,15 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
      "checkIn",
      "testPaymentScenarios"
     ],
+    "additionalProperties": false,
     "properties": {
      "minAppVersion": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 32
      },
      "envName": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 32
      },
      "checkIn": {
       "type": "object",
@@ -45,12 +97,17 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
        "openHours",
        "closeMinutes"
       ],
+      "additionalProperties": false,
       "properties": {
        "openHours": {
-        "type": "integer"
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 720
        },
        "closeMinutes": {
-        "type": "integer"
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10080
        }
       }
      },
@@ -67,16 +124,19 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
      "emailVerified",
      "name"
     ],
+    "additionalProperties": false,
     "properties": {
      "userId": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 128
      },
      "emailVerified": {
       "type": "boolean"
      },
      "name": {
       "type": "string",
-      "nullable": true
+      "nullable": true,
+      "maxLength": 200
      }
     }
    },
@@ -118,22 +178,26 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
      "country",
      "zone"
     ],
+    "additionalProperties": false,
     "properties": {
      "iata": {
-      "type": "string",
-      "pattern": "^[A-Z]{3}$"
+      "$ref": "#/components/schemas/IataCode"
      },
      "city": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 120
      },
      "name": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 200
      },
      "country": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 120
      },
      "zone": {
       "type": "string",
+      "maxLength": 64,
       "description": "Zona horaria IANA del aeropuerto (America/Guayaquil, Pacific/Galapagos…)"
      }
     }
@@ -143,9 +207,11 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "required": [
      "airports"
     ],
+    "additionalProperties": false,
     "properties": {
      "airports": {
       "type": "array",
+      "maxItems": 500,
       "items": {
        "$ref": "#/components/schemas/Airport"
       }
@@ -174,16 +240,15 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
        "additionalProperties": false,
        "properties": {
         "origin": {
-         "type": "string",
-         "pattern": "^[A-Z]{3}$"
+         "$ref": "#/components/schemas/IataCode"
         },
         "destination": {
-         "type": "string",
-         "pattern": "^[A-Z]{3}$"
+         "$ref": "#/components/schemas/IataCode"
         },
         "departureDate": {
          "type": "string",
-         "format": "date"
+         "format": "date",
+         "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
         }
        }
       }
@@ -202,12 +267,10 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "additionalProperties": false,
     "properties": {
      "currency": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/CurrencyCode"
      },
      "total": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/Amount"
      }
     }
    },
@@ -244,18 +307,17 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "additionalProperties": false,
     "properties": {
      "offerId": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/Identifier"
      },
      "airline": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
        "code": {
-        "type": "string"
+        "$ref": "#/components/schemas/CarrierCode"
        },
        "name": {
-        "type": "string"
+        "$ref": "#/components/schemas/Label"
        }
       }
      },
@@ -284,8 +346,7 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "additionalProperties": false,
     "properties": {
      "itineraryId": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/Identifier"
      },
      "totalDurationMinutes": {
       "type": "integer",
@@ -328,12 +389,10 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "additionalProperties": false,
     "properties": {
      "segmentId": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/Identifier"
      },
      "flightNumber": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/FlightNumber"
      },
      "departure": {
       "$ref": "#/components/schemas/Endpoint"
@@ -348,16 +407,15 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
       "maximum": 100000
      },
      "marketingCarrier": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/CarrierCode"
      },
      "operatingCarrier": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/CarrierCode"
      },
      "aircraft": {
       "type": "string",
-      "nullable": true
+      "nullable": true,
+      "maxLength": 60
      },
      "durationMinutes": {
       "type": "integer",
@@ -390,17 +448,15 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "additionalProperties": false,
     "properties": {
      "iataCode": {
-      "type": "string",
-      "pattern": "^[A-Z]{3}$"
+      "$ref": "#/components/schemas/IataCode"
      },
      "at": {
-      "type": "string",
-      "format": "date-time",
-      "description": "Con el desfase horario del aeropuerto"
+      "$ref": "#/components/schemas/Timestamp"
      },
      "terminal": {
       "type": "string",
-      "nullable": true
+      "nullable": true,
+      "maxLength": 60
      }
     }
    },
@@ -427,7 +483,8 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
      },
      "fareBrand": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 60
      },
      "availableSeats": {
       "type": "integer",
@@ -451,7 +508,23 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
       }
      },
      "baggageAllowance": {
-      "type": "object"
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "personalItemIncluded": {
+        "type": "boolean"
+       },
+       "carryOnIncluded": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 20
+       },
+       "checkedBaggageIncluded": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 20
+       }
+      }
      },
      "extraCheckedBaggagePrice": {
       "$ref": "#/components/schemas/Money"
@@ -498,24 +571,21 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "additionalProperties": false,
     "properties": {
      "flightNumber": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/FlightNumber"
      },
      "date": {
-      "type": "string",
-      "format": "date"
+      "$ref": "#/components/schemas/CalendarDate"
      },
      "marketingCarrier": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/CarrierCode"
      },
      "operatingCarrier": {
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/components/schemas/CarrierCode"
      },
      "aircraft": {
       "type": "string",
-      "nullable": true
+      "nullable": true,
+      "maxLength": 60
      },
      "status": {
       "type": "string",
@@ -537,8 +607,7 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
       "description": "Minutos de retraso (negativo = adelantado); fuera de ±1 semana no es un dato creíble"
      },
      "updatedAt": {
-      "type": "string",
-      "format": "date-time"
+      "$ref": "#/components/schemas/Timestamp"
      },
      "departure": {
       "$ref": "#/components/schemas/StatusEndpoint"
@@ -557,30 +626,32 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "additionalProperties": false,
     "properties": {
      "iataCode": {
-      "type": "string",
-      "pattern": "^[A-Z]{3}$"
+      "$ref": "#/components/schemas/IataCode"
      },
      "terminal": {
       "type": "string",
-      "nullable": true
+      "nullable": true,
+      "maxLength": 60
      },
      "gate": {
       "type": "string",
-      "nullable": true
+      "nullable": true,
+      "maxLength": 60
      },
      "scheduledAt": {
-      "type": "string",
-      "format": "date-time"
+      "$ref": "#/components/schemas/Timestamp"
      },
      "estimatedAt": {
       "type": "string",
       "format": "date-time",
-      "nullable": true
+      "nullable": true,
+      "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,7})?(Z|[+-](0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)$"
      },
      "actualAt": {
       "type": "string",
       "format": "date-time",
-      "nullable": true
+      "nullable": true,
+      "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,7})?(Z|[+-](0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)$"
      }
     }
    },
@@ -606,7 +677,8 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
        "additionalProperties": false,
        "properties": {
         "passengerId": {
-         "type": "string"
+         "type": "string",
+         "maxLength": 128
         },
         "passengerType": {
          "type": "string",
@@ -619,47 +691,73 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
         },
         "associatedAdultId": {
          "type": "string",
-         "nullable": true
+         "nullable": true,
+         "maxLength": 128
         },
         "firstName": {
-         "type": "string"
+         "type": "string",
+         "maxLength": 200
         },
         "lastName": {
-         "type": "string"
+         "type": "string",
+         "maxLength": 200
         },
         "documentNumber": {
-         "type": "string"
+         "type": "string",
+         "maxLength": 200
         },
         "nationality": {
-         "type": "string"
+         "type": "string",
+         "maxLength": 200
         },
         "documentExpiryDate": {
          "type": "string",
-         "nullable": true
+         "nullable": true,
+         "maxLength": 200
         },
         "birthDate": {
-         "type": "string"
+         "type": "string",
+         "maxLength": 200
         },
         "gender": {
-         "type": "string"
+         "type": "string",
+         "maxLength": 200
         },
         "contact": {
          "type": "object",
          "additionalProperties": false,
          "properties": {
           "email": {
-           "type": "string"
+           "type": "string",
+           "maxLength": 200
           },
           "phone": {
-           "type": "string"
+           "type": "string",
+           "maxLength": 200
           }
          }
         },
         "assignedSeats": {
          "type": "array",
          "nullable": true,
+         "maxItems": 18,
          "items": {
-          "type": "object"
+          "type": "object",
+          "required": [
+           "segmentId",
+           "seatNumber"
+          ],
+          "additionalProperties": false,
+          "properties": {
+           "segmentId": {
+            "type": "string",
+            "maxLength": 128
+           },
+           "seatNumber": {
+            "type": "string",
+            "pattern": "^[0-9]{1,3}[A-Z]$"
+           }
+          }
          }
         }
        }
@@ -676,12 +774,14 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
      "valid",
      "fields"
     ],
+    "additionalProperties": false,
     "properties": {
      "valid": {
       "type": "boolean"
      },
      "fields": {
       "type": "array",
+      "maxItems": 100,
       "items": {
        "$ref": "#/components/schemas/FieldError"
       }
@@ -699,25 +799,33 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
     "properties": {
      "path": {
       "type": "string",
+      "maxLength": 200,
       "description": "Nombre original, por ejemplo `passengers.1.contact.email`"
      },
      "passengerIndex": {
       "type": "integer",
-      "nullable": true
+      "nullable": true,
+      "minimum": 0,
+      "maximum": 99
      },
      "passengerId": {
       "type": "string",
-      "nullable": true
+      "nullable": true,
+      "maxLength": 200
      },
      "field": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 200
      },
      "uiField": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 200
      },
      "itemIndex": {
       "type": "integer",
-      "nullable": true
+      "nullable": true,
+      "minimum": 0,
+      "maximum": 99
      },
      "reason": {
       "type": "string",
@@ -733,6 +841,7 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
      },
      "message": {
       "type": "string",
+      "maxLength": 500,
       "description": "Texto en español de las reglas compartidas (solo en E24)"
      }
     }
@@ -757,7 +866,8 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
       "additionalProperties": false,
       "properties": {
        "code": {
-        "type": "string"
+        "type": "string",
+        "maxLength": 64
        },
        "category": {
         "type": "string",
@@ -775,7 +885,8 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
         ]
        },
        "message": {
-        "type": "string"
+        "type": "string",
+        "maxLength": 500
        },
        "retryable": {
         "type": "boolean"
@@ -785,17 +896,19 @@ export const CONTRACT_SCHEMAS: { components: { schemas: Record<string, unknown> 
         "nullable": true,
         "minimum": 1,
         "maximum": 3600,
-        "description": "Segundos de espera sugeridos; el BFF limita a 1..3600 el Retry-After del Gateway y descarta lo que no es numérico"
+        "description": "Segundos de espera sugeridos; el BFF solo lo envía si el Retry-After del Gateway es un número o una fecha HTTP válidos (si no, null), limitado a 1..3600"
        },
        "warming": {
         "type": "boolean",
         "description": "El BFF o el Gateway están despertando (arranque en frío): es una espera, no un error"
        },
        "correlationId": {
-        "type": "string"
+        "type": "string",
+        "maxLength": 100
        },
        "fields": {
         "type": "array",
+        "maxItems": 100,
         "items": {
          "$ref": "#/components/schemas/FieldError"
         }

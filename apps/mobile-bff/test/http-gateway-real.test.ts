@@ -107,10 +107,12 @@ const CASES: Case[] = [
   { name: 'cabeceras duplicadas de Content-Length (protocolo inválido)', behavior: (req) => { req.socket.end(`HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nContent-Length: 5\r\n\r\n{}`); }, cold: BAD, active: BAD }
 ];
 
-// [descripción, cabecera Retry-After, retryAfterSeconds esperado]: siempre dentro de 1..3600 o descartado (nunca fuera de rango).
+// [descripción, cabecera Retry-After, retryAfterSeconds esperado]: un número entero o una fecha HTTP válida → dentro de 1..3600; cualquier otra cosa → null (nunca el tope; MOVIL #6, H6.5).
 const RETRY_AFTER: Array<[string, string | undefined, number | null]> = [
-  ['2147483648', '2147483648', 3600], ['9223372036854775807', '9223372036854775807', 3600], ['negativo (-5)', '-5', 1], ['cero', '0', 1], ['decimal (7.9)', '7.9', 7], ['razonable (30)', '30', 30],
-  ['no numérico (abc)', 'abc', null], ['vacío', '', null], ['fecha HTTP lejana', 'Tue, 08 Dec 2099 12:00:00 GMT', 3600], ['fecha HTTP pasada', 'Mon, 07 Dec 2020 12:00:00 GMT', 1], ['ausente', undefined, null]
+  ['2147483648', '2147483648', 3600], ['9223372036854775807', '9223372036854775807', 3600], ['cero', '0', 1], ['razonable (30)', '30', 30],
+  ['negativo (-5)', '-5', null], ['decimal (7.9)', '7.9', null], ['no numérico (abc)', 'abc', null], ['vacío', '', null], ['ausente', undefined, null],
+  ['«Mon, 42» (caso de audit-6)', 'Mon, 42', null], ['fecha con día de la semana incoherente', 'Tue, 07 Dec 2026 12:00:00 GMT', null], ['fecha con mes inexistente', 'Mon, 07 Foo 2026 12:00:00 GMT', null], ['fecha con día 31 de un mes de 30', 'Mon, 31 Nov 2026 12:00:00 GMT', null],
+  ['fecha HTTP lejana', 'Tue, 08 Dec 2099 12:00:00 GMT', 3600], ['fecha HTTP pasada válida', 'Mon, 07 Dec 2020 12:00:00 GMT', 1]
 ];
 let server: Server; let port = 0; let behavior: Behavior; let target = 0;
 const sockets = new Set<Socket>();

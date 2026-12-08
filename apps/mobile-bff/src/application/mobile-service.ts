@@ -1,4 +1,4 @@
-import { notFound, validationFailed } from '../domain/errors';
+import { badGateway, notFound, validationFailed } from '../domain/errors';
 import { GatewayClient } from './gateway-client';
 import { validatePassengers } from './passenger-validation';
 import type { Clock, RequestContext } from './ports';
@@ -18,15 +18,41 @@ const asJson = (value: unknown): Json => (typeof value === 'object' && value !==
 const asList = (value: unknown): Json[] => (Array.isArray(value) ? value.map((entry) => asJson(entry)) : []);
 const pick = (source: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
 
+/**
+ * IDENTIDAD de la respuesta (auditoría MOVIL #6, H6.3): que el cuerpo cumpla el esquema no basta, tiene que ser la respuesta a lo que se pidió.
+ * Una respuesta de otro vuelo, de otra fecha o de otra ruta es un 502; el registro lleva solo la regla que falló (`identity:...`), sin valores ni PII.
+ */
+const localDate = (timestamp: unknown): string | undefined => (typeof timestamp === 'string' ? timestamp.slice(0, 10) : undefined); // el desfase del propio dato es el del aeropuerto de origen
+function assertStatusIdentity(view: Json, number: string, date: string): void {
+  if (view.flightNumber !== number) throw badGateway('identity:flightNumber');
+  if (view.date !== date) throw badGateway('identity:date');
+  if (localDate(asJson(view.departure).scheduledAt) !== date) throw badGateway('identity:scheduledAt');
+}
+function assertSearchIdentity(offers: Json[], requested: ReadonlyArray<{ origin: string; destination: string; departureDate: string }>): void {
+  offers.forEach((offer) => {
+    const itineraries = asList(offer.itineraries);
+    if (itineraries.length !== requested.length) throw badGateway('identity:itineraries');
+    itineraries.forEach((itinerary, index) => {
+      const want = requested[index]; const segments = asList(itinerary.segments);
+      const first = segments[0]; const last = segments[segments.length - 1];
+      if (first === undefined || last === undefined) throw badGateway('identity:segments');
+      if (asJson(first.departure).iataCode !== want.origin) throw badGateway('identity:origin');
+      if (asJson(last.arrival).iataCode !== want.destination) throw badGateway('identity:destination');
+      if (localDate(asJson(first.departure).at) !== want.departureDate) throw badGateway('identity:departureDate');
+    });
+  });
+}
+
 export interface PublicConfig { minAppVersion: string; envName: string; checkIn: { openHours: number; closeMinutes: number }; testPaymentScenarios: boolean }
 
 /** Lista blanca por endpoint (diseño §2.6): lo que el Gateway devuelva y no esté aquí no sale hacia la app. */
 const endpoint = (raw: unknown): Json => ({ ...pick(asJson(raw), ['iataCode', 'at', 'terminal']) });
 const segment = (raw: unknown): Json => { const s = asJson(raw); return { ...pick(s, ['segmentId', 'flightNumber', 'layoverMinutes', 'marketingCarrier', 'operatingCarrier', 'aircraft', 'durationMinutes', 'status']), departure: endpoint(s.departure), arrival: endpoint(s.arrival) }; };
 const money = (raw: unknown): Json => pick(asJson(raw), ['currency', 'total']);
+const baggage = (raw: unknown): Json => pick(asJson(raw), ['personalItemIncluded', 'carryOnIncluded', 'checkedBaggageIncluded']);
 const pricing = (raw: unknown): Json => {
   const p = asJson(raw);
-  return { ...pick(p, ['cabinClass', 'fareBrand', 'availableSeats', 'baggageAllowance']),
+  return { ...pick(p, ['cabinClass', 'fareBrand', 'availableSeats']), ...(p.baggageAllowance !== undefined ? { baggageAllowance: isObject(p.baggageAllowance) ? baggage(p.baggageAllowance) : p.baggageAllowance } : {}),
     fareRules: pick(asJson(p.fareRules), ['isRefundable', 'isChangeable']),
     ...(p.extraCheckedBaggagePrice !== undefined && p.extraCheckedBaggagePrice !== null ? { extraCheckedBaggagePrice: money(p.extraCheckedBaggagePrice) } : {}),
     ...(Array.isArray(p.pricePerPassengerType) ? { pricePerPassengerType: asList(p.pricePerPassengerType).map((entry) => ({ ...pick(entry, ['passengerType']), price: money(entry.price) })) } : {}) };
@@ -60,6 +86,7 @@ export class MobileService {
     if (!ctx.fingerprint) throw validationFailed([{ path: 'X-Device-Fingerprint', passengerIndex: null, passengerId: null, field: 'X-Device-Fingerprint', uiField: 'X-Device-Fingerprint', itemIndex: null, reason: 'REQUIRED' }]);
     const response = await this.gateway.read(ctx, { method: 'POST', path: `${V2}/search`, body: { itineraries: input.itineraries, passengers: input.passengers }, accept: [200], validate: validSearchBody });
     const raw = asJson(response.body); const offers = asList(raw.offers).map(offerView);
+    assertSearchIdentity(offers, input.itineraries);
     return { totalOffers: typeof raw.totalOffers === 'number' ? raw.totalOffers : offers.length, offers };
   }
 
@@ -68,7 +95,8 @@ export class MobileService {
     const parsedNumber = check(flightNumber, number); const parsedDate = check(flightDate, date);
     const response = await this.gateway.read(ctx, { method: 'GET', path: `${V2}/flights/${parsedNumber}/status`, query: { date: parsedDate }, accept: [200, 404], validate: validStatusBody });
     if (response.status === 404) throw notFound();
-    return statusView(response.body);
+    const view = statusView(response.body); assertStatusIdentity(view, parsedNumber, parsedDate);
+    return view;
   }
 
   /** E06. Solo lo que viene del JWT ya validado: nunca el rol de administración ni el correo. */

@@ -120,6 +120,31 @@ public class BffClientTests
     }
 
     // Auditoría MOVIL #5, H4.4: el Retry-After del Gateway llega como dato externo; un valor fuera de rango no puede hacer perder el error estructurado.
+    // Auditoría MOVIL #6, H6.1/H6.2: un 200 que los DTO no pueden leer es un error de la app con su mensaje, nunca una JsonException sin controlar.
+    [Theory]
+    [InlineData("\"carryOnIncluded\":\"abc\"")]
+    [InlineData("\"carryOnIncluded\":1.5")]
+    [InlineData("\"personalItemIncluded\":\"yes\"")]
+    public async Task AnUnreadableSuccessBodyBecomesABffExceptionNotAJsonException(string baggageField)
+    {
+        var body = "{\"totalOffers\":1,\"offers\":[{\"offerId\":\"o1\",\"airline\":{\"code\":\"GA\",\"name\":\"GabatAIR\"},\"grandTotal\":{\"currency\":\"USD\",\"total\":\"120.00\"},\"itineraries\":[{\"itineraryId\":\"i1\",\"totalDurationMinutes\":55,\"stopsCount\":0,"
+            + "\"segments\":[{\"segmentId\":\"s1\",\"flightNumber\":\"GA101\",\"departure\":{\"iataCode\":\"UIO\",\"at\":\"2027-01-10T10:00:00-05:00\"},\"arrival\":{\"iataCode\":\"GYE\",\"at\":\"2027-01-10T10:55:00-05:00\"},\"marketingCarrier\":\"GA\",\"operatingCarrier\":\"GA\"}],"
+            + "\"pricingOptions\":[{\"cabinClass\":\"ECONOMY\",\"fareBrand\":\"BASIC\",\"availableSeats\":9,\"fareRules\":{\"isRefundable\":false,\"isChangeable\":true},\"baggageAllowance\":{" + baggageField + "},\"pricePerPassengerType\":[]}]}]}]}";
+        var f = new Fixture((_, _) => T.Json(HttpStatusCode.OK, body));
+        var ex = await Assert.ThrowsAsync<BffException>(() => f.Client.SearchAsync(new SearchRequest([new("UIO", "GYE", "2027-01-10")], new PassengerCounts(1))));
+        Assert.Equal("INVALID_RESPONSE", ex.Code); Assert.False(ex.Retryable); Assert.IsAssignableFrom<System.Text.Json.JsonException>(ex.InnerException);
+    }
+
+    [Theory]
+    [InlineData("2027-01-10t10:00:00-05:00")] [InlineData("2027-01-10T10:00:00z")] [InlineData("2027-01-10T10:00:00+23:00")] [InlineData("ayer")]
+    public async Task AFlightStatusWithAnUnreadableInstantBecomesABffException(string scheduledAt)
+    {
+        var body = "{\"flightNumber\":\"GA101\",\"date\":\"2027-01-10\",\"marketingCarrier\":\"GA\",\"operatingCarrier\":\"GA\",\"status\":\"SCHEDULED\",\"departure\":{\"iataCode\":\"UIO\",\"scheduledAt\":\"" + scheduledAt + "\"},\"arrival\":{\"iataCode\":\"GYE\",\"scheduledAt\":\"2027-01-10T10:55:00-05:00\"}}";
+        var f = new Fixture((_, _) => T.Json(HttpStatusCode.OK, body));
+        var ex = await Assert.ThrowsAsync<BffException>(() => f.Client.FlightStatusAsync("GA101", new DateOnly(2027, 1, 10)));
+        Assert.Equal("INVALID_RESPONSE", ex.Code);
+    }
+
     [Theory]
     [InlineData("2147483648", 3600)] [InlineData("9223372036854775807", 3600)] [InlineData("99999999999999999999999", 3600)] [InlineData("3601", 3600)]
     [InlineData("-5", 1)] [InlineData("0", 1)] [InlineData("1.5", 1)] [InlineData("7.9", 7)] [InlineData("1e3", 1000)] [InlineData("42", 42)] [InlineData("null", null)]
@@ -214,6 +239,26 @@ public class ReadRunnerTests
         var task = runner.RunAsync<int>(_ => { stamps.Add(time.GetUtcNow()); throw Unavailable(warming: true, retryAfter: 20); });
         await Assert.ThrowsAsync<BffException>(() => T.Drive(task, time, TimeSpan.FromSeconds(1)));
         Assert.True((stamps[1] - stamps[0]).TotalSeconds >= 20);
+    }
+
+    // Auditoría MOVIL #6, H6.5: la lectura NO espera sola más que la ventana de §2.8 (90 s).
+    [Theory]
+    [InlineData(false, 3600)] [InlineData(false, 91)] [InlineData(true, 3600)] [InlineData(true, 91)]
+    public async Task ARetryAfterBeyondTheWindowIsNeverWaitedFor(bool warming, int retryAfter)
+    {
+        var (runner, time, _) = Make(warm: !warming); var calls = 0;
+        var task = runner.RunAsync<int>(_ => { calls++; throw Unavailable(warming: warming, retryAfter: retryAfter); });
+        var ex = await Assert.ThrowsAsync<BffException>(() => T.Drive(task, time, TimeSpan.FromSeconds(1)));
+        Assert.Equal(1, calls); Assert.Equal(retryAfter, ex.RetryAfterSeconds); Assert.True(time.GetUtcNow() - T.Now < TimeSpan.FromSeconds(5), "no debe esperar");
+    }
+
+    [Fact]
+    public async Task ARetryAfterInsideTheWindowIsHonoredAndTheReadRetries()
+    {
+        var (runner, time, _) = Make(warm: true); var calls = 0;
+        var task = runner.RunAsync(_ => ++calls < 2 ? throw Unavailable(retryAfter: 60) : Task.FromResult(7));
+        Assert.Equal(7, await T.Drive(task, time, TimeSpan.FromSeconds(1)));
+        Assert.Equal(2, calls); Assert.True(time.GetUtcNow() - T.Now >= TimeSpan.FromSeconds(60));
     }
 
     [Fact]

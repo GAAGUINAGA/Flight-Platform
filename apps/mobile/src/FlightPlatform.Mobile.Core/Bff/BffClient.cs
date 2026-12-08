@@ -39,8 +39,16 @@ public sealed class BffClient(HttpClient http) : IBffClient
     private async Task<T> ReadAsync<T>(HttpRequestMessage request, CancellationToken ct)
     {
         using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync<T>(Json, ct).ConfigureAwait(false)
-               ?? throw new BffException("INVALID_RESPONSE", "INTERNAL", "Ocurrió un error inesperado. Inténtalo de nuevo.", retryable: false);
+        // Un cuerpo que los DTO no pueden leer (un campo con otro tipo, una fecha que no se interpreta) es un error de la app con su mensaje, nunca una excepción sin controlar (MOVIL #6, H6.1/H6.2).
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<T>(Json, ct).ConfigureAwait(false)
+                   ?? throw new BffException("INVALID_RESPONSE", "INTERNAL", "Ocurrió un error inesperado. Inténtalo de nuevo.", retryable: false);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or NotSupportedException)
+        {
+            throw new BffException("INVALID_RESPONSE", "INTERNAL", "Ocurrió un error inesperado. Inténtalo de nuevo.", retryable: false, inner: ex);
+        }
     }
 
     public Task<HealthResponse> HealthAsync(bool deep, CancellationToken ct = default) => ReadAsync<HealthResponse>(Get(deep ? "mobile/v1/health?deep=1" : "mobile/v1/health"), ct);

@@ -10,13 +10,14 @@ export interface InvalidParam { name: string; reason?: string }
 /** Un campo con error, sin pérdida de pasajero ni de control de la interfaz (diseño §2.4). */
 export interface FieldError { path: string; passengerIndex: number | null; passengerId: string | null; field: string; uiField: string; itemIndex: number | null; reason: Reason | null; message?: string }
 
-export interface PublicErrorInit { code: string; category: ErrorCategory; httpStatus: number; retryAfterSeconds?: number | null; fields?: FieldError[]; warming?: boolean }
+/** `violation`: motivo interno (ruta del campo o regla de identidad, nunca un valor) que va solo al registro; no sale hacia la app. */
+export interface PublicErrorInit { code: string; category: ErrorCategory; httpStatus: number; retryAfterSeconds?: number | null; fields?: FieldError[]; warming?: boolean; violation?: string }
 
 export class PublicError extends Error {
-  readonly code: string; readonly category: ErrorCategory; readonly httpStatus: number; readonly retryAfterSeconds: number | null; readonly fields: FieldError[]; readonly warming: boolean;
+  readonly code: string; readonly category: ErrorCategory; readonly httpStatus: number; readonly retryAfterSeconds: number | null; readonly fields: FieldError[]; readonly warming: boolean; readonly violation?: string;
   constructor(init: PublicErrorInit, message = messageFor(init.code, init.category)) {
     super(message); this.name = 'PublicError'; this.code = init.code; this.category = init.category; this.httpStatus = init.httpStatus;
-    this.retryAfterSeconds = init.retryAfterSeconds === undefined || init.retryAfterSeconds === null ? null : Math.min(RETRY_AFTER_MAX, Math.max(RETRY_AFTER_MIN, Math.floor(init.retryAfterSeconds))); this.fields = init.fields ?? []; this.warming = init.warming ?? false;
+    this.retryAfterSeconds = init.retryAfterSeconds === undefined || init.retryAfterSeconds === null ? null : Math.min(RETRY_AFTER_MAX, Math.max(RETRY_AFTER_MIN, Math.floor(init.retryAfterSeconds))); this.fields = init.fields ?? []; this.warming = init.warming ?? false; if (init.violation !== undefined) this.violation = init.violation;
   }
   /** Solo la indisponibilidad y el límite de ritmo se pueden reintentar (diseño §2.4). */
   get retryable(): boolean { return this.category === 'UNAVAILABLE' || this.category === 'RATE_LIMITED'; }
@@ -110,16 +111,30 @@ export function classifyGatewayStatus(status: number): GatewayStatusClass {
 export const RETRY_AFTER_MIN = 1;
 export const RETRY_AFTER_MAX = 3600;
 const clampRetry = (seconds: number): number => Math.min(RETRY_AFTER_MAX, Math.max(RETRY_AFTER_MIN, Math.floor(seconds)));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const HTTP_DATE = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat), (\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+/** Fecha HTTP (IMF-fixdate, RFC 9110 §5.6.7) estricta: formato exacto, día de la semana coherente con la fecha y valores del calendario válidos. `NaN` si no lo es. */
+function parseHttpDate(text: string): number {
+  const m = HTTP_DATE.exec(text); if (!m) return Number.NaN;
+  const [day, year, hour, minute, second] = [Number(m[2]), Number(m[4]), Number(m[5]), Number(m[6]), Number(m[7])]; const month = MONTHS.indexOf(m[3]);
+  if (hour > 23 || minute > 59 || second > 59) return Number.NaN;
+  const at = Date.UTC(year, month, day, hour, minute, second); const check = new Date(at);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month || check.getUTCDate() !== day || DAYS[check.getUTCDay()] !== m[1]) return Number.NaN;
+  return at;
+}
 /**
- * `Retry-After` del Gateway es un dato externo: un número (también negativo, decimal o enorme) se limita al rango; una fecha HTTP se convierte en segundos desde ahora y se limita;
- * cualquier otra cosa se descarta (`null`). Nunca devuelve un valor fuera del rango del contrato.
+ * `Retry-After` del Gateway es un dato externo (RFC 9110 §10.2.3: un entero no negativo de segundos o una fecha HTTP). Solo se acepta eso:
+ *  - número entero de segundos (cualquier tamaño) → limitado a 1..3600;
+ *  - fecha HTTP válida → segundos hasta ella desde ahora, limitados a 1..3600 (una fecha pasada vale 1);
+ *  - cualquier otra cosa (texto, negativo, decimal, fecha mal formada como `Mon, 42`, vacío) → `null`. Nunca se inventa un valor ni se usa el tope por error (auditoría MOVIL #6, H6.5).
  */
 export function parseRetryAfter(value: string | null | undefined, nowMs: number = Date.now()): number | null {
   if (value === undefined || value === null) return null;
   const text = value.trim();
-  if (/^[+-]?\d+(\.\d+)?$/.test(text)) { const seconds = Number(text); return Number.isFinite(seconds) ? clampRetry(seconds) : RETRY_AFTER_MAX; }
-  if (/^[A-Za-z]{3},/.test(text)) { const at = Date.parse(text); if (Number.isFinite(at)) return clampRetry((at - nowMs) / 1000); }
-  return null;
+  if (/^\d+$/.test(text)) { const seconds = Number(text); return clampRetry(Number.isFinite(seconds) ? seconds : RETRY_AFTER_MAX); }
+  const at = parseHttpDate(text);
+  return Number.isFinite(at) ? clampRetry((at - nowMs) / 1000) : null;
 }
 
 export interface GatewayFailure { status: number; body?: unknown; retryAfter?: string | null; invalidBody?: boolean }
@@ -146,5 +161,6 @@ export const unauthenticated = (): PublicError => new PublicError({ code: 'UNAUT
 export const rateLimited = (retryAfterSeconds: number): PublicError => new PublicError({ code: 'RATE_LIMIT_EXCEEDED', category: 'RATE_LIMITED', httpStatus: 429, retryAfterSeconds });
 export const gatewayUnavailable = (warming = false): PublicError => new PublicError({ code: 'GATEWAY_UNAVAILABLE', category: 'UNAVAILABLE', httpStatus: 503, retryAfterSeconds: warming ? 5 : null, warming });
 export const gatewayTimeout = (): PublicError => new PublicError({ code: 'GATEWAY_TIMEOUT', category: 'UNAVAILABLE', httpStatus: 504 });
-export const badGateway = (): PublicError => new PublicError({ code: 'BAD_GATEWAY', category: 'UNAVAILABLE', httpStatus: 502 });
+/** `violation` (opcional) es el motivo interno para el registro: la ruta de un campo o una regla de identidad, nunca un valor. */
+export const badGateway = (violation?: string): PublicError => new PublicError({ code: 'BAD_GATEWAY', category: 'UNAVAILABLE', httpStatus: 502, ...(violation === undefined ? {} : { violation }) });
 export const notFound = (): PublicError => new PublicError({ code: 'NOT_FOUND', category: 'NOT_FOUND', httpStatus: 404 });

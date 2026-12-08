@@ -49,15 +49,16 @@ describe('el contrato es estricto donde corresponde', () => {
   });
 });
 
-describe('Retry-After del Gateway', () => {
+describe('Retry-After del Gateway (MOVIL #6, H6.5)', () => {
   const now = Date.parse('2026-12-07T12:00:00Z');
-  it.each([['2147483648', 3600], ['9223372036854775807', 3600], ['9'.repeat(400), 3600], ['3601', 3600], ['-5', 1], ['-0', 1], ['0', 1], ['1', 1], ['7', 7], ['7.9', 7], ['3600', 3600], ['  12 ', 12]])('numérico %s → %i', (value, expected) => { expect(parseRetryAfter(value, now)).toBe(expected); });
-  it.each(['abc', '', '1e3', '0x10', 'Infinity', 'NaN', '5 seconds', '--1', '1,5', 'null'])('no numérico %j se descarta', (value) => { expect(parseRetryAfter(value, now)).toBeNull(); });
-  it('una fecha HTTP se convierte en segundos y se limita; una fecha ilegible o ausente se descarta', () => {
+  it.each([['2147483648', 3600], ['9223372036854775807', 3600], ['9'.repeat(400), 3600], ['3601', 3600], ['0', 1], ['1', 1], ['7', 7], ['3600', 3600], ['  12 ', 12]])('número entero %s → %i', (value, expected) => { expect(parseRetryAfter(value, now)).toBe(expected); });
+  it.each(['abc', '', '1e3', '0x10', 'Infinity', 'NaN', '5 seconds', '--1', '1,5', 'null', '-5', '-0', '+5', '7.9', 'Mon, 42', 'Mon,', 'Mon, 07 Dec 2026', 'Mon, 07 Dec 2026 12:00:00', 'mon, 07 dec 2026 12:00:00 gmt', 'Tue, 07 Dec 2026 12:00:00 GMT', 'Mon, 07 Foo 2026 12:00:00 GMT', 'Mon, 31 Nov 2026 12:00:00 GMT', 'Mon, 07 Dec 2026 25:00:00 GMT', 'Mon, 07 Dec 2026 12:60:00 GMT', 'Mon, 07 Dec 2026 12:00:00 UTC', 'Monday, 07-Dec-26 12:00:00 GMT', 'Mon Dec  7 12:00:00 2026'])('lo que no es un número entero ni una fecha HTTP válida (%j) → null, nunca el tope', (value) => { expect(parseRetryAfter(value, now)).toBeNull(); });
+  it('una fecha HTTP válida se convierte en segundos y se limita; una en el pasado vale 1; ausente → null', () => {
     expect(parseRetryAfter('Mon, 07 Dec 2026 12:00:30 GMT', now)).toBe(30);
+    expect(parseRetryAfter('Mon, 07 Dec 2026 12:00:00 GMT', now)).toBe(RETRY_AFTER_MIN);
     expect(parseRetryAfter('Mon, 07 Dec 2026 11:00:00 GMT', now)).toBe(RETRY_AFTER_MIN);
+    expect(parseRetryAfter('Mon, 07 Dec 2020 12:00:00 GMT', now)).toBe(RETRY_AFTER_MIN);
     expect(parseRetryAfter('Tue, 08 Dec 2099 12:00:00 GMT', now)).toBe(RETRY_AFTER_MAX);
-    expect(parseRetryAfter('Mon, 99 Foo 2026 99:00:00 GMT', now)).toBeNull();
     expect(parseRetryAfter(null, now)).toBeNull(); expect(parseRetryAfter(undefined, now)).toBeNull();
   });
 });
@@ -90,10 +91,19 @@ const REPLACEMENTS: unknown[] = [null, '', 'x', 'abc-123', 0, -1, 1.5, 1e12, 214
 function prng(seed: number): () => number { let state = seed >>> 0; return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32; }; }
 
 /** Un solo servidor por prueba y `fetch` (conexiones persistentes): miles de peticiones con supertest agotarían los puertos efímeros de Windows. */
-interface Target { name: string; schema: string; good: unknown; call: (base: string) => Promise<{ status: number; body: unknown }> }
+interface Target { name: string; schema: string; good: unknown; identity: (body: unknown) => boolean; call: (base: string) => Promise<{ status: number; body: unknown }> }
+/** Oráculo de identidad escrito aparte del servicio: la petición de las pruebas es GA101 el 2027-01-10 (estado) y UIO→GYE el 2027-01-10 (búsqueda). */
+const at = (value: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((node, key) => (typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined), value);
+const day = (value: unknown): unknown => (typeof value === 'string' ? value.slice(0, 10) : undefined);
+const statusIdentity = (body: unknown): boolean => at(body, 'flightNumber') === 'GA101' && at(body, 'date') === '2027-01-10' && day(at(body, 'departure', 'scheduledAt')) === '2027-01-10';
+const searchIdentity = (body: unknown): boolean => {
+  const offers = at(body, 'offers'); if (!Array.isArray(offers)) return false;
+  return offers.every((o) => { const its = at(o, 'itineraries'); if (!Array.isArray(its) || its.length !== 1) return false; const segs = at(its[0], 'segments'); if (!Array.isArray(segs) || segs.length === 0) return false;
+    return at(segs[0], 'departure', 'iataCode') === 'UIO' && at(segs[segs.length - 1], 'arrival', 'iataCode') === 'GYE' && day(at(segs[0], 'departure', 'at')) === '2027-01-10'; });
+};
 const TARGETS: Target[] = [
-  { name: 'búsqueda', schema: 'SearchResponse', good: searchGood, call: async (base) => { const r = await fetch(`${base}/mobile/v1/flights/search`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Fingerprint': 'device-fingerprint-0001' }, body: JSON.stringify(searchBody) }); return { status: r.status, body: await r.json() as unknown }; } },
-  { name: 'estado de vuelo', schema: 'FlightStatus', good: statusGood, call: async (base) => { const r = await fetch(`${base}/mobile/v1/flights/GA101/status?date=2027-01-10`); return { status: r.status, body: await r.json() as unknown }; } }
+  { name: 'búsqueda', schema: 'SearchResponse', good: searchGood, identity: searchIdentity, call: async (base) => { const r = await fetch(`${base}/mobile/v1/flights/search`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Fingerprint': 'device-fingerprint-0001' }, body: JSON.stringify(searchBody) }); return { status: r.status, body: await r.json() as unknown }; } },
+  { name: 'estado de vuelo', schema: 'FlightStatus', good: statusGood, identity: statusIdentity, call: async (base) => { const r = await fetch(`${base}/mobile/v1/flights/GA101/status?date=2027-01-10`); return { status: r.status, body: await r.json() as unknown }; } }
 ];
 type H = Awaited<ReturnType<typeof harness>>;
 const baseUrl = async (h: H): Promise<string> => { await h.app.listen(0, '127.0.0.1'); return (await h.app.getUrl()).replace('[::1]', '127.0.0.1'); };
@@ -103,10 +113,14 @@ describe.each(TARGETS)('propiedad de salida — $name', (target) => {
   async function observe(h: H, gatewayBody: unknown): Promise<{ status: number; body: unknown }> {
     h.gateway.handler = () => ok(gatewayBody); return target.call(base);
   }
-  /** La propiedad: el BFF emite 200 SOLO si el cuerpo cumple el esquema; si no, 502 BAD_GATEWAY sin detalle. */
-  function assertProperty(seen: { status: number; body: unknown }, label: string): void {
-    if (seen.status === 200) expect({ label, valid: valid(target.schema, seen.body) }).toEqual({ label, valid: true });
-    else expect({ label, status: seen.status, code: (seen.body as { error?: { code?: string } }).error?.code }).toEqual({ label, status: 502, code: 'BAD_GATEWAY' });
+  /**
+   * La propiedad (dos sentidos, MOVIL #6): (a) el BFF emite 200 SOLO si el cuerpo de salida cumple el esquema Y es la respuesta a lo pedido (identidad: mismo vuelo y fecha, misma ruta);
+   * (b) un cuerpo de entrada que cumple el esquema y la identidad TAL CUAL sale como 200; en cualquier otro caso, 502 BAD_GATEWAY sin detalle.
+   */
+  function assertProperty(seen: { status: number; body: unknown }, label: string, input: unknown): void {
+    if (seen.status === 200) { expect({ label, valid: valid(target.schema, seen.body), identity: target.identity(seen.body) }).toEqual({ label, valid: true, identity: true }); return; }
+    expect({ label, status: seen.status, code: (seen.body as { error?: { code?: string } }).error?.code }).toEqual({ label, status: 502, code: 'BAD_GATEWAY' });
+    expect({ label, inputWasValid: valid(target.schema, input) && target.identity(input) }).toEqual({ label, inputWasValid: false }); // un cuerpo correcto nunca se rechaza
   }
   it('el cuerpo correcto del Gateway da 200 y cumple el esquema', async () => {
     const h = await harness(); base = await baseUrl(h); const seen = await observe(h, target.good); expect(seen.status).toBe(200); expect(valid(target.schema, seen.body)).toBe(true); await h.app.close();
@@ -117,7 +131,7 @@ describe.each(TARGETS)('propiedad de salida — $name', (target) => {
       for (const path of paths(target.good)) {
         const label = path.join('.') || '(raíz)';
         const variants: unknown[] = [...REPLACEMENTS.map((value) => mutate(target.good, path, value))]; if (path.length > 0) variants.push(mutate(target.good, path, undefined, true));
-        for (const body of variants) { const seen = await observe(h, body); assertProperty(seen, label); if (seen.status === 200) accepted += 1; else rejected += 1; }
+        for (const body of variants) { const seen = await observe(h, body); assertProperty(seen, label, body); if (seen.status === 200) accepted += 1; else rejected += 1; }
       }
     } finally { await h.app.close(); }
     expect(rejected).toBeGreaterThan(accepted); // la mayoría de las mutaciones rompe el contrato
@@ -129,7 +143,7 @@ describe.each(TARGETS)('propiedad de salida — $name', (target) => {
       for (let i = 0; i < 600; i++) {
         let body: unknown = target.good; const count = 1 + Math.floor(random() * 4);
         for (let k = 0; k < count; k++) { const path = all[Math.floor(random() * all.length)]; body = mutate(body, path, REPLACEMENTS[Math.floor(random() * REPLACEMENTS.length)], path.length > 0 && random() < 0.25); }
-        assertProperty(await observe(h, body), `fuzz-${i}`);
+        assertProperty(await observe(h, body), `fuzz-${i}`, body);
       }
     } finally { await h.app.close(); }
   }, 120_000);

@@ -36,6 +36,7 @@ public sealed class FirstContactTracker(TimeProvider time)
 public sealed class ReadRunner(TimeProvider time, FirstContactTracker firstContact, ColdStartOptions? options = null, Func<double>? jitter = null)
 {
     private readonly ColdStartOptions o = options ?? new ColdStartOptions();
+    public ColdStartOptions Options => o;
     private readonly Func<double> random = jitter ?? Random.Shared.NextDouble;
 
     public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, IProgress<LoadStage>? progress = null, CancellationToken ct = default)
@@ -61,6 +62,8 @@ public sealed class ReadRunner(TimeProvider time, FirstContactTracker firstConta
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { failure = BffException.Network(timedOut: true); }
                 catch (BffException ex) when (ex is { Retryable: true } or { Warming: true }) { failure = ex; }
 
+                // Un Retry-After mayor que la ventana de espera de §2.8 (90 s) no se espera dentro de la pantalla de carga: no reintenta sola y la pantalla muestra el mensaje de espera (MOVIL #6, H6.5).
+                if (failure.RetryAfterSeconds is { } requested && TimeSpan.FromSeconds(requested) > o.ColdRetryBudget) throw failure;
                 var coldMode = cold || failure.Warming;
                 var elapsed = time.GetElapsedTime(started);
                 TimeSpan delay;

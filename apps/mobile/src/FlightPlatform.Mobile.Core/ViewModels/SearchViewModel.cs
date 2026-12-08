@@ -42,6 +42,11 @@ public static class Texts
 {
     public const string Waking = "Estamos despertando el servicio. La primera vez puede tardar hasta un minuto.";
     public const string NoResults = "No encontramos vuelos para esa fecha. Prueba con otra.";
+    /// <summary>Mensaje cuando el servidor pide esperar más que la ventana de reintento automático (90 s): la app no reintenta sola.</summary>
+    public static string WaitBeforeRetrying(int seconds) => seconds >= 120 ? $"El servicio está muy ocupado. Vuelve a intentarlo en unos {(seconds + 59) / 60} minutos." : $"El servicio está ocupado. Vuelve a intentarlo en unos {seconds} segundos.";
+    public static bool AsksForLongWait(BffException ex, TimeSpan window) => ex.RetryAfterSeconds is { } seconds && TimeSpan.FromSeconds(seconds) > window;
+    /// <summary>Un importe que no se puede interpretar nunca se muestra: la oferta se omite y, si no queda ninguna, la búsqueda falla con este mensaje.</summary>
+    public const string UnreadablePrice = "Recibimos una respuesta que no pudimos leer. Inténtalo de nuevo en unos segundos.";
 }
 
 /// <summary>
@@ -398,7 +403,9 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
         {
             var response = await runner.RunAsync(ct => bff.SearchAsync(request, correlation, ct), progress, token).ConfigureAwait(true);
             // La cabina solo filtra lo que se muestra (el servicio no busca por cabina): una oferta sirve si TODOS sus tramos tienen tarifa en esa cabina.
-            foreach (var offer in response.Offers.Where(o => SelectedCabin.Value is null || HasCabin(o, SelectedCabin.Value))) Results.Add(OfferFormatter.Row(offer));
+            var shown = response.Offers.Where(o => SelectedCabin.Value is null || HasCabin(o, SelectedCabin.Value)).ToList();
+            foreach (var offer in shown.Where(OfferFormatter.IsReadable)) Results.Add(OfferFormatter.Row(offer));
+            if (shown.Count > 0 && Results.Count == 0) { Stage = LoadStage.Failed; CanRetry = true; ErrorMessage = Texts.UnreadablePrice; return; }
             if (Results.Count == 0) EmptyMessage = Texts.NoResults;
             OnPropertyChanged(nameof(HasOutcome));
             Stage = LoadStage.Idle;
@@ -410,7 +417,8 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
             CanRetry = ex.Retryable || ex.Warming;
             // El servidor es la autoridad: si rechaza el formulario, se muestra el mensaje de su campo (en español, sin repetir lo escrito).
             var fieldMessage = ex.Fields.Select(f => f.Message).FirstOrDefault(m => !string.IsNullOrEmpty(m));
-            ErrorMessage = ex.Warming ? "El servicio sigue despertando. Intenta de nuevo en unos segundos." : fieldMessage ?? ex.Message;
+            ErrorMessage = Texts.AsksForLongWait(ex, runner.Options.ColdRetryBudget) ? Texts.WaitBeforeRetrying(ex.RetryAfterSeconds!.Value)
+                : ex.Warming ? "El servicio sigue despertando. Intenta de nuevo en unos segundos." : fieldMessage ?? ex.Message;
         }
     }
 
@@ -421,6 +429,10 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
 
 public static class OfferFormatter
 {
+    /// <summary>Una oferta solo se muestra si todos sus importes se pueden interpretar (MOVIL #6, H6.4).</summary>
+    public static bool IsReadable(Offer offer) => offer.GrandTotal.TryAmount(out _)
+        && offer.Itineraries.SelectMany(i => i.PricingOptions).All(p => (p.ExtraCheckedBaggagePrice?.TryAmount(out _) ?? true) && (p.PricePerPassengerType?.All(t => t.Price.TryAmount(out _)) ?? true));
+
     public static OfferRow Row(Offer offer)
     {
         var itinerary = offer.Itineraries.FirstOrDefault();
