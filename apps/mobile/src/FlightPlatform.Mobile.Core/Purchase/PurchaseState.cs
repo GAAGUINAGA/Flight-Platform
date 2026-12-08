@@ -60,6 +60,8 @@ public sealed class PurchaseSession
 
     /// <summary>La compra espera a que el usuario inicie sesión: al entrar, la app vuelve a la oferta elegida.</summary>
     public bool AwaitingLogin { get; set; }
+    /// <summary>Ruta a la que volver tras iniciar sesión cuando la sesión se perdió EN MEDIO de la compra (los datos del pasajero siguen aquí, en memoria). Null = la oferta.</summary>
+    public string? ResumeRoute { get; set; }
 
     public bool Active => Offer is not null;
     public int SeatedCount => Counts.Adults + (Counts.Youths ?? 0) + (Counts.Children ?? 0);
@@ -89,7 +91,7 @@ public sealed class PurchaseSession
 
     public void Reset()
     {
-        Offer = null; Counts = new(1); Selections.Clear(); Seats.Clear(); Drafts.Clear(); Hold = null; HoldSignature = null; Holder = ""; FieldErrors.Clear();
+        Offer = null; ResumeRoute = null; Counts = new(1); Selections.Clear(); Seats.Clear(); Drafts.Clear(); Hold = null; HoldSignature = null; Holder = ""; FieldErrors.Clear();
     }
 }
 

@@ -178,7 +178,12 @@ public sealed partial class PassengerViewModel(PurchaseService purchase, INaviga
             if (firstWithError == index) { if (purchase.Session.FieldErrors.TryGetValue(draft.PassengerId, out var mine)) foreach (var (f, m) in mine) SetError(f, m); }
             else await nav.GoToAsync(Routes.PassengerAt(firstWithError)).ConfigureAwait(true);
         }
-        catch (BffException ex) { GeneralError = PurchaseProblem.From(ex).Message; }
+        catch (BffException ex)
+        {
+            var problem = PurchaseProblem.From(ex);
+            GeneralError = problem.Message;
+            if (problem.Action == ProblemAction.SignIn) await purchase.RequireLoginAsync(nav, Routes.PassengerAt(index)).ConfigureAwait(true);
+        }
         finally { Busy = false; }
     }
 

@@ -32,14 +32,15 @@ internal static class T
 }
 
 /// <summary>Manejador HTTP falso: registra las peticiones (con su cuerpo) y responde con el guion.</summary>
-internal sealed class ScriptedHandler(Func<HttpRequestMessage, string?, HttpResponseMessage> respond) : HttpMessageHandler
+internal sealed class ScriptedHandler(Func<HttpRequestMessage, string?, HttpResponseMessage> initial) : HttpMessageHandler
 {
+    public Func<HttpRequestMessage, string?, HttpResponseMessage> Respond { get; set; } = initial;
     public List<(HttpRequestMessage Request, string? Body)> Calls { get; } = [];
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         lock (Calls) Calls.Add((request, body));
-        return respond(request, body);
+        return Respond(request, body);
     }
 }
 

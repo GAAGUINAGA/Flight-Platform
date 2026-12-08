@@ -25,7 +25,7 @@ public partial class LoginPage : ContentPage
 	/// <summary>El acceso ya no es la puerta de la app (como en la web, se puede buscar sin cuenta): «atrás» vuelve al buscador en vez de salir.</summary>
 	protected override bool OnBackButtonPressed()
 	{
-		if (purchase is not null) purchase.AwaitingLogin = false; // no entró: la compra que esperaba ya no continúa sola
+		if (purchase is not null) { purchase.AwaitingLogin = false; purchase.ResumeRoute = null; } // no entró: la compra que esperaba ya no continúa sola
 		_ = AppNav.ToSearchAsync();
 		return true;
 	}

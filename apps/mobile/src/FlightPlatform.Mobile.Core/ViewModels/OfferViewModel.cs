@@ -331,7 +331,12 @@ public sealed partial class OfferViewModel(PurchaseService purchase, INavigator 
             Locked = true;
             await nav.GoToAsync(Routes.PassengerAt(0)).ConfigureAwait(true);
         }
-        catch (BffException ex) { Show(PurchaseProblem.From(ex)); }
+        catch (BffException ex)
+        {
+            var problem = PurchaseProblem.From(ex);
+            Show(problem);
+            if (problem.Action == ProblemAction.SignIn) await purchase.RequireLoginAsync(nav, Routes.Offer).ConfigureAwait(true);
+        }
         finally { Busy = false; }
     }
 

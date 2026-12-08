@@ -131,6 +131,14 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
     }
 
     /// <summary>E24 (lectura): las mismas reglas de pasajeros que la web y el servidor. Devuelve los campos con error (vacío = todo bien).</summary>
+    /// <summary>La sesión no sirvió ni tras renovar: pide iniciar sesión y, al volver, retoma la compra en <paramref name="resumeRoute"/> con los datos que ya había (siguen en memoria).</summary>
+    public async Task RequireLoginAsync(INavigator nav, string resumeRoute)
+    {
+        if (Session.AwaitingLogin) return; // ya se está llevando al usuario a iniciar sesión
+        Session.AwaitingLogin = true; Session.ResumeRoute = resumeRoute;
+        await nav.GoToAsync(Routes.Login).ConfigureAwait(true);
+    }
+
     public async Task<IReadOnlyList<FieldError>> ValidatePassengersAsync(CancellationToken ct = default)
     {
         var inputs = BuildPassengers().Select(p => new PassengerInput(p.PassengerId, p.PassengerType, p.BirthDate, p.AssociatedAdultId, p.FirstName, p.LastName, p.DocumentNumber, p.Nationality, p.DocumentExpiryDate, p.Gender, p.Contact, null)).ToList();

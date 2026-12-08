@@ -102,7 +102,9 @@ public sealed partial class PaymentViewModel(PurchaseService purchase, INavigato
                 await nav.GoToAsync(Routes.PassengerAt(position)).ConfigureAwait(true);
                 return;
             }
-            Show(PurchaseProblem.From(ex));
+            var problem = PurchaseProblem.From(ex);
+            Show(problem);
+            if (problem.Action == ProblemAction.SignIn) await purchase.RequireLoginAsync(nav, Routes.Payment).ConfigureAwait(true);
         }
         finally { paying = false; Busy = false; }
     }

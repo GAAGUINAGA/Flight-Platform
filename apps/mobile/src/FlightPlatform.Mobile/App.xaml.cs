@@ -30,9 +30,17 @@ public partial class App : Application
 		{
 			try
 			{
+				// La sesión terminó EN MEDIO de la compra (la renovación fue rechazada): no se pierde el sitio. Se recuerda la pantalla y se pide iniciar sesión.
+				if (!signedIn && session.EndedByServer && purchase.Active && !purchase.AwaitingLogin)
+				{
+					purchase.ResumeRoute = Shell.Current.CurrentState.Location.OriginalString; purchase.AwaitingLogin = true;
+					await Shell.Current.GoToAsync(Routes.Login);
+					return;
+				}
+				if (!signedIn && purchase.AwaitingLogin) return; // ya está en Acceso para retomar la compra
 				await Shell.Current.GoToAsync("//main"); // con o sin sesión se vuelve al inicio: la web también se usa sin cuenta
-				// La compra exige sesión: si el usuario entró para comprar, vuelve a la oferta que había elegido.
-				if (signedIn && purchase.AwaitingLogin && purchase.Active) { purchase.AwaitingLogin = false; await Shell.Current.GoToAsync(Routes.Offer); }
+				// La compra exige sesión: si el usuario entró para comprar, vuelve a donde estaba (la oferta elegida o el paso en que se perdió la sesión).
+				if (signedIn && purchase.AwaitingLogin && purchase.Active) { var resume = purchase.ResumeRoute ?? Routes.Offer; purchase.AwaitingLogin = false; purchase.ResumeRoute = null; await Shell.Current.GoToAsync(resume); }
 			}
 			catch (InvalidOperationException) { /* la navegación aún no está lista */ }
 		});

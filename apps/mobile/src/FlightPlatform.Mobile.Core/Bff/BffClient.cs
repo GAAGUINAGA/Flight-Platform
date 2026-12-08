@@ -77,7 +77,7 @@ public sealed class BffClient(HttpClient http) : IBffClient
     public Task<ValidatePassengersResponse> ValidatePassengersAsync(ValidatePassengersRequest request, CancellationToken ct = default)
     {
         var message = new HttpRequestMessage(HttpMethod.Post, "mobile/v1/passengers/validate") { Content = JsonContent.Create(request, options: Json) };
-        Mark(message, auth: false, null);
+        Mark(message, auth: true, null); // el contrato lo declara con bearerAuth (hallazgo M2: salía sin token y el BFF respondía 401)
         return ReadAsync<ValidatePassengersResponse>(message, ct);
     }
 

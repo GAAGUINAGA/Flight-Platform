@@ -382,6 +382,37 @@ public class PurchaseTests
         Assert.Equal(1, f.Bff.Count("validate")); Assert.Equal(Routes.Payment, nav.Routes.Last());
     }
 
+
+    [Fact]
+    public async Task ASessionLostBeforeE24SendsTheUserToSignInAndKeepsThePassengerDataAndTheRoute()
+    {
+        var f = new Fixture(new PassengerCounts(1));
+        f.Bff.OnValidate = _ => throw new BffException("UNAUTHENTICATED", "UNAUTHENTICATED", "Inicia sesión para continuar.", false);
+        var nav = new FakeNav(); var vm = new PassengerViewModel(f.Service, nav, f.Banner(), f.Time);
+        await f.HoldAsync(); await vm.LoadAsync(0);
+        var name = f.Session.Drafts[0].FirstName;
+        await vm.ContinueCommand.ExecuteAsync(null);
+        Assert.Equal([Routes.Login], nav.Routes);
+        Assert.True(f.Session.AwaitingLogin); Assert.Equal(Routes.PassengerAt(0), f.Session.ResumeRoute);
+        Assert.NotNull(f.Session.Hold); Assert.Equal(name, f.Session.Drafts[0].FirstName); Assert.NotEmpty(f.Session.Drafts[0].DocumentNumber);
+        await f.Service.RequireLoginAsync(nav, Routes.Payment); // una segunda llamada no navega otra vez ni cambia la ruta
+        Assert.Single(nav.Routes); Assert.Equal(Routes.PassengerAt(0), f.Session.ResumeRoute);
+    }
+
+    [Fact]
+    public async Task ASessionLostAtPaymentAsksToSignInAndResumesAtPaymentWithoutDuplicating()
+    {
+        var f = new Fixture(new PassengerCounts(1));
+        f.Bff.OnBooking = _ => throw new BffException("UNAUTHENTICATED", "UNAUTHENTICATED", "Inicia sesión para continuar.", false);
+        var nav = new FakeNav();
+        await f.HoldAsync();
+        var vm = f.Payment(nav: nav);
+        await vm.LoadAsync();
+        await vm.PayCommand.ExecuteAsync(null);
+        Assert.Contains(Routes.Login, nav.Routes); Assert.Equal(Routes.Payment, f.Session.ResumeRoute); Assert.True(f.Session.AwaitingLogin);
+        Assert.False(vm.Unconfirmed); // 401 = el servidor no lo procesó: no es «incierto»
+    }
+
     [Fact]
     public async Task ServerFieldErrorsGoBackToTheRightPassengerAndControl()
     {

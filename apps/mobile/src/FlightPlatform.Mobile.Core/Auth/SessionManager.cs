@@ -24,6 +24,8 @@ public sealed class SessionManager(SupabaseAuthClient auth, ISecureStore store, 
 
     /// <summary>Se dispara al iniciar o perder la sesión (la interfaz vuelve a la pantalla de acceso).</summary>
     public event Action<bool>? SignedInChanged;
+    /// <summary>La última salida de sesión la causó el servidor de autenticación (la renovación fue rechazada), no el usuario.</summary>
+    public bool EndedByServer { get; private set; }
 
     public Session? Current => current;
     public bool IsSignedIn => current is not null;
@@ -151,6 +153,7 @@ public sealed class SessionManager(SupabaseAuthClient auth, ISecureStore store, 
         }
         catch (AuthException ex) when (ex.Failure == AuthFailure.InvalidGrant)
         {
+            EndedByServer = true;
             await SignOutLocalAsync().ConfigureAwait(false); // la sesión ya no sirve: se pierde de verdad
             return null;
         }
@@ -173,6 +176,7 @@ public sealed class SessionManager(SupabaseAuthClient auth, ISecureStore store, 
 
     private async Task AdoptAsync(Session session, bool notify = true)
     {
+        EndedByServer = false;
         current = session;
         await store.SetAsync(StoreKey, System.Text.Json.JsonSerializer.Serialize(session)).ConfigureAwait(false);
         if (notify) SignedInChanged?.Invoke(true);
