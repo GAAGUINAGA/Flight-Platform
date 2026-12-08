@@ -46,6 +46,8 @@ function Invoke-Step {
 # Cada comando nativo se encadena con su código de salida: el paso falla si CUALQUIERA falla.
 function Invoke-All { param([scriptblock[]] $Commands) foreach ($command in $Commands) { & $command; if ($LASTEXITCODE -ne 0) { return } } }
 
+# Clon limpio: la raíz necesita sus dependencias para el lint y el Jest de herramientas (como el CI: sin scripts, no hace falta Prisma).
+if ((($Step -contains 1) -or ($Step -contains 2)) -and -not (Test-Path (Join-Path $root 'node_modules'))) { npm ci --ignore-scripts }
 [void](Invoke-Step '1. Lint de la raíz' { npm run lint })
 [void](Invoke-Step '2. Jest de las herramientas de la app' { npx jest -c apps/mobile/tools/jest.config.cjs --runInBand })
 [void](Invoke-Step '3. BFF: npm ci, build, test y npm audit' {
