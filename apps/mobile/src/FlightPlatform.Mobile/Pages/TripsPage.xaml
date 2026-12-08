@@ -19,6 +19,12 @@
                         <BindableLayout.ItemTemplate>
                             <DataTemplate x:DataType="vm:ScopeOption">
                                 <Border Style="{StaticResource TabBox}" SemanticProperties.Description="{Binding Label}">
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border" Binding="{Binding IsActive}" Value="True">
+                                            <Setter Property="Stroke" Value="{StaticResource ColorPrimary}" />
+                                            <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
                                     <Border.GestureRecognizers>
                                         <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TripsViewModel}}, Path=PickScopeCommand}" CommandParameter="{Binding .}" />
                                     </Border.GestureRecognizers>
@@ -47,10 +53,10 @@
                                     </Border.GestureRecognizers>
                                     <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
                                         <Label Text="{Binding Route}" FontFamily="{StaticResource FontSemibold}" />
-                                        <Label Grid.Column="1" Text="{Binding Pnr}" Style="{StaticResource PnrText}" />
+                                        <Label Grid.Column="1" Text="{Binding Pnr}" Style="{StaticResource PnrText}" HorizontalOptions="End" />
                                         <Label Grid.Row="1" Text="{Binding Date}" Style="{StaticResource Muted}" />
-                                        <Label Grid.Row="1" Grid.Column="1" Text="{Binding Status}" Style="{StaticResource Muted}" />
-                                        <Label Grid.Row="2" Text="{Binding Total}" Style="{StaticResource SummaryValue}" />
+                                        <Label Grid.Row="1" Grid.Column="1" Text="{Binding Status}" Style="{StaticResource Muted}" HorizontalOptions="End" />
+                                        <Label Grid.Row="2" Text="{Binding Total}" FontFamily="{StaticResource FontSemibold}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>

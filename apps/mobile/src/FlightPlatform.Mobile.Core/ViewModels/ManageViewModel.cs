@@ -63,13 +63,20 @@ public sealed partial class BaggageRow(BaggageOption option, string passenger, s
     [RelayCommand] private void Fewer() { if (Quantity > 1) Quantity--; }
 }
 
-public sealed partial class SeatChoiceRow(string passengerId, string segmentId, string label, string current, IReadOnlyList<string> options) : ObservableObject
+public sealed partial class SeatChoiceRow(string passengerId, string segmentId, string label, string current) : ObservableObject
 {
+    private static readonly System.Text.RegularExpressions.Regex SeatPattern = new("^[0-9]{1,2}[A-K]$", System.Text.RegularExpressions.RegexOptions.Compiled);
     public string PassengerId { get; } = passengerId; public string SegmentId { get; } = segmentId; public string Label { get; } = label; public string Current { get; } = current;
-    public IReadOnlyList<string> Options { get; } = options;
-    [ObservableProperty] private string? selected;
-    public bool Changed => !string.IsNullOrEmpty(Selected) && Selected != Current;
-    partial void OnSelectedChanged(string? value) => OnPropertyChanged(nameof(Changed));
+    /// <summary>El asiento nuevo, escrito (p. ej. 12B): el Gateway no publica el mapa de una reserva, solo el de una oferta; el servidor valida que esté libre y en la misma cabina.</summary>
+    [ObservableProperty] private string selected = "";
+    public bool IsValid => SeatPattern.IsMatch(Selected);
+    public bool Changed => IsValid && Selected != Current;
+    partial void OnSelectedChanged(string value)
+    {
+        var f = new string(value.Where(char.IsAsciiLetterOrDigit).Take(3).ToArray()).ToUpperInvariant();
+        if (f != value) { Selected = f; return; }
+        OnPropertyChanged(nameof(IsValid)); OnPropertyChanged(nameof(Changed));
+    }
 }
 
 public sealed partial class DateRow(string itineraryId, string label, string current) : ObservableObject
@@ -85,7 +92,7 @@ public sealed record OfferLine(DateChangeOffer Offer, string Segments, string Ex
 /// Gestionar la reserva (E14–E20): equipaje, asientos, cambio de fecha y cancelación. Solo se muestra lo que el servidor ofrece (<c>availableActions</c>); las cotizaciones SIEMPRE son del servidor y
 /// una vencida obliga a cotizar de nuevo. Cada escritura usa el patrón de la compra (<see cref="AfterSalesService"/>): clave persistente, época, verificar antes de reintentar.
 /// </summary>
-public sealed partial class ManageViewModel(IAfterSalesClient api, IBffClient bff, AfterSalesService service, SessionReads reads, INavigator nav, TimeProvider time) : Loadable(reads)
+public sealed partial class ManageViewModel(IAfterSalesClient api, AfterSalesService service, SessionReads reads, INavigator nav, TimeProvider time) : Loadable(reads)
 {
     public string BookingId { get; private set; } = "";
     public EffectPanel BaggagePanel { get; } = new(); public EffectPanel SeatsPanel { get; } = new(); public EffectPanel DatePanel { get; } = new(); public EffectPanel CancelPanel { get; } = new();
@@ -105,7 +112,7 @@ public sealed partial class ManageViewModel(IAfterSalesClient api, IBffClient bf
     public bool HasCancelQuote => CancelQuote is not null;
     public string CancelQuoteText => CancelQuote is null ? "" : CancelQuote.IsRefundable
         ? $"Reembolso: {TripFormat.Amount(CancelQuote.RefundAmount, CancelQuote.Currency)} · Penalidad: {TripFormat.Amount(CancelQuote.PenaltyAmount, CancelQuote.Currency)}" : $"Esta tarifa no es reembolsable. Penalidad: {TripFormat.Amount(CancelQuote.PenaltyAmount, CancelQuote.Currency)}";
-    public string CancelQuoteExpires => CancelQuote is null ? "" : $"Cotización válida hasta {TripFormat.Time(CancelQuote.ExpiresAt)}";
+    public string CancelQuoteExpires => CancelQuote is null ? "" : $"Cotización válida hasta {TripFormat.Moment(CancelQuote.ExpiresAt)}";
     partial void OnCancelQuoteChanged(CancellationQuote? value) { OnPropertyChanged(nameof(HasCancelQuote)); OnPropertyChanged(nameof(CancelQuoteText)); OnPropertyChanged(nameof(CancelQuoteExpires)); }
     public bool HasOffers => Offers.Count > 0;
     /// <summary>El plan (sección a mostrar) que pidió quien abrió la pantalla: equipaje, asientos, fecha o cancelación.</summary>
@@ -131,7 +138,7 @@ public sealed partial class ManageViewModel(IAfterSalesClient api, IBffClient bf
         foreach (var (kind, panel) in new[] { (AfterSalesKind.Baggage, BaggagePanel), (AfterSalesKind.Seats, SeatsPanel), (AfterSalesKind.DateChange, DatePanel), (AfterSalesKind.Cancel, CancelPanel) })
             if (service.HasUnconfirmed(kind, bookingId)) { panel.Unconfirmed = true; panel.Set(AfterSalesService.BlockedText, true); } // se retoma tras reiniciar la app
         if (CanAddBaggage) await LoadBaggageAsync(name).ConfigureAwait(true);
-        if (CanChangeSeats) await LoadSeatsAsync(name).ConfigureAwait(true);
+        if (CanChangeSeats) LoadSeats(name);
         if (CanChangeDate) foreach (var it in booking.Itineraries) Dates.Add(new DateRow(it.ItineraryId, it.Segments.Count == 0 ? "Itinerario" : $"{TripFormat.SegmentRoute(it.Segments[0])} · {TripFormat.Date(it.Segments[0].Departure.At.ToString("yyyy-MM-dd"))}", it.Segments.Count == 0 ? "" : it.Segments[0].Departure.At.ToString("yyyy-MM-dd")));
     }
 
@@ -142,22 +149,11 @@ public sealed partial class ManageViewModel(IAfterSalesClient api, IBffClient bf
         foreach (var o in options.Options) Baggage.Add(new BaggageRow(o, name.GetValueOrDefault(o.PassengerId, o.PassengerId), booking!.Itineraries.FirstOrDefault(i => i.ItineraryId == o.ItineraryId)?.Segments.FirstOrDefault() is { } s ? TripFormat.SegmentRoute(s) : o.ItineraryId));
     }
 
-    private async Task LoadSeatsAsync(Dictionary<string, string> name)
+    private void LoadSeats(Dictionary<string, string> name)
     {
-        var segments = booking!.Itineraries.SelectMany(i => i.Segments).ToList();
-        var maps = await LoadPartAsync(ct => bff.SeatMapsAsync(BookingId, segments.Select(s => s.SegmentId).ToList(), ct), "asientos").ConfigureAwait(true);
-        if (maps is null) return;
-        foreach (var segment in segments)
-        {
-            var map = maps.Data.SeatMaps.FirstOrDefault(m => m.SegmentId == segment.SegmentId)?.SeatMap;
-            if (map is null) { Notice = "No pudimos cargar el mapa de asientos de algún vuelo."; continue; }
-            var free = map.Cabins.SelectMany(c => c.Rows).SelectMany(r => r.Seats).Where(s => s.Status == "AVAILABLE").Select(s => s.SeatNumber).ToList();
+        foreach (var segment in booking!.Itineraries.SelectMany(i => i.Segments))
             foreach (var p in booking.Passengers.Where(p => p.PassengerType != PassengerTypes.Infant))
-            {
-                var current = p.AssignedSeats.FirstOrDefault(a => a.SegmentId == segment.SegmentId)?.SeatNumber ?? "";
-                Seats.Add(new SeatChoiceRow(p.PassengerId, segment.SegmentId, $"{name[p.PassengerId]} · {TripFormat.SegmentRoute(segment)}", current, free.Where(s => s != current).ToList()));
-            }
-        }
+                Seats.Add(new SeatChoiceRow(p.PassengerId, segment.SegmentId, $"{name[p.PassengerId]} · {TripFormat.SegmentRoute(segment)}", p.AssignedSeats.FirstOrDefault(a => a.SegmentId == segment.SegmentId)?.SeatNumber ?? ""));
     }
 
     /// <summary>Una parte opcional (equipaje, asientos): si falla, el resto de la pantalla sigue y se avisa.</summary>
@@ -165,7 +161,7 @@ public sealed partial class ManageViewModel(IAfterSalesClient api, IBffClient bf
     {
         try { return await Reads.RunAsync(operation).ConfigureAwait(true); }
         catch (StaleOperationException) { return null; }
-        catch (BffException ex) when (!ex.IsUnauthenticated) { Notice = $"No pudimos cargar las opciones de {part}. Desliza para actualizar."; return null; }
+        catch (BffException ex) when (!ex.IsUnauthenticated) { Notice = $"No pudimos cargar las opciones de {part}. Vuelve a abrir la pantalla para intentarlo de nuevo."; return null; }
     }
 
     private async Task AfterChangeAsync(bool reload) { if (reload) await LoadAsync(BookingId, Section).ConfigureAwait(true); }
@@ -191,6 +187,7 @@ public sealed partial class ManageViewModel(IAfterSalesClient api, IBffClient bf
     private async Task ChangeSeatsAsync()
     {
         if (SeatsPanel.Busy) return;
+        if (Seats.Any(s => s.Selected.Length > 0 && !s.IsValid)) { SeatsPanel.Set("Escribe el asiento como fila y letra, por ejemplo 12B.", true); return; }
         var changes = Seats.Where(s => s.Changed).Select(s => new SeatChange(s.PassengerId, s.SegmentId, s.Selected!)).ToList();
         if (changes.Count == 0) { SeatsPanel.Set("Elige un asiento nuevo para cambiarlo.", true); return; }
         SeatsPanel.Busy = true; SeatsPanel.Set(null);
@@ -217,7 +214,7 @@ public sealed partial class ManageViewModel(IAfterSalesClient api, IBffClient bf
         {
             var response = await Reads.RunAsync(ct => api.QuoteDateChangeAsync(BookingId, new DateChangeQuotesRequest(rows.Select(r => new DateChange(r.ItineraryId, r.NewDate)).ToList()), ct)).ConfigureAwait(true);
             foreach (var o in response.Offers)
-                Offers.Add(new OfferLine(o, string.Join(" · ", o.Segments.Select(s => $"{s.FlightNumber} {TripFormat.SegmentRoute(s)} {TripFormat.Time(s.Departure.At)}")), $"Válida hasta {TripFormat.Time(o.ExpiresAt)}",
+                Offers.Add(new OfferLine(o, string.Join(" · ", o.Segments.Select(s => $"{s.FlightNumber} {TripFormat.SegmentRoute(s)} {TripFormat.Time(s.Departure.At)}")), $"Válida hasta {TripFormat.Moment(o.ExpiresAt)}",
                     $"Tarifa {o.PriceDifference.FareDifference} · Impuestos {o.PriceDifference.TaxDifference} · Cargo {o.PriceDifference.ChangeFee}", o.PriceDifference.HasPayment ? $"A pagar: {o.PriceDifference.TotalToPay}" : "Sin pago adicional", o.PriceDifference.HasPayment));
             OnPropertyChanged(nameof(HasOffers));
             DatePanel.Set(Offers.Count == 0 ? "No hay opciones para esa fecha. Prueba con otra." : null, Offers.Count == 0);

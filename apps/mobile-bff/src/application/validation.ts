@@ -3,7 +3,9 @@ import { validationFailed, type FieldError } from '../domain/errors';
 
 /** Esquemas estrictos en la frontera (se rechazan claves desconocidas). El Gateway y los servicios vuelven a validar. */
 const iata = z.string().regex(/^[A-Z]{3}$/);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Una fecha de calendario REAL (`2027-13-40` o `2027-02-30` cumplen el patrón pero no existen: no llegan al Gateway). */
+const isRealDate = (value: string): boolean => { const [y, m, d] = value.split('-').map(Number); const at = new Date(Date.UTC(y, m - 1, d)); return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d; };
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, { message: 'fecha inexistente' });
 const opaqueId = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
 const counts = z.strictObject({
   adults: z.number().int().min(1).max(9),

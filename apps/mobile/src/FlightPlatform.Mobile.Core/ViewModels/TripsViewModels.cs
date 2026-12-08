@@ -59,20 +59,26 @@ public sealed partial class HomeViewModel(IAfterSalesClient api, SessionReads re
 public static class TripRoutes
 {
     public const string Trips = "//trips", Home = "//home", FlightStatus = "//status";
-    public const string DetailPage = "trips/detail", ManagePage = "trips/manage", CheckInPage = "trips/checkin";
+    public const string DetailPage = "booking/detail", ManagePage = "booking/manage", CheckInPage = "booking/checkin";
     public static string Detail(string bookingId) => $"{DetailPage}?bookingId={Uri.EscapeDataString(bookingId)}";
     public static string Manage(string bookingId, string? section = null) => $"{ManagePage}?bookingId={Uri.EscapeDataString(bookingId)}" + (section is null ? "" : $"&section={section}");
     public static string CheckIn(string bookingId) => $"{CheckInPage}?bookingId={Uri.EscapeDataString(bookingId)}";
     public static string FlightStatusFor(string flightNumber, string date) => $"{FlightStatus}?flight={Uri.EscapeDataString(flightNumber)}&date={Uri.EscapeDataString(date)}";
 }
 
-public sealed record ScopeOption(string Value, string Label) { public override string ToString() => Label; }
+public sealed partial class ScopeOption(string value, string label) : ObservableObject
+{
+    public string Value { get; } = value; public string Label { get; } = label;
+    /// <summary>La pestaña elegida se resalta (como en la web).</summary>
+    [ObservableProperty] private bool isActive;
+    public override string ToString() => Label;
+}
 
 /// <summary>Mis viajes (E12), paginado: Próximas / Pasadas / Canceladas y búsqueda por código de reserva.</summary>
 public sealed partial class TripsViewModel(IAfterSalesClient api, SessionReads reads, INavigator nav, OfflinePassStore? passes = null) : Loadable(reads)
 {
     public const int PageSize = 10;
-    public static readonly IReadOnlyList<ScopeOption> Scopes = [new("upcoming", "Próximas"), new("past", "Pasadas"), new("cancelled", "Canceladas")];
+    public static readonly IReadOnlyList<ScopeOption> Scopes = [new("upcoming", "Próximas") { IsActive = true }, new("past", "Pasadas"), new("cancelled", "Canceladas")];
     private static readonly Regex PnrPattern = new("^[A-Za-z0-9]{4,12}$", RegexOptions.Compiled);
 
     public ObservableCollection<TripRow> Items { get; } = [];
@@ -84,6 +90,7 @@ public sealed partial class TripsViewModel(IAfterSalesClient api, SessionReads r
     private string? cursor; private bool loaded;
     public bool IsEmpty => loaded && !IsLoading && !HasError && Items.Count == 0;
     public string EmptyText => Pnr.Trim().Length > 0 ? "No encontramos reservas con ese código." : Scope.Value switch { "past" => "Aún no tienes viajes pasados.", "cancelled" => "No tienes reservas canceladas.", _ => "No tienes viajes próximos." };
+    partial void OnScopeChanged(ScopeOption value) { foreach (var s in Scopes) s.IsActive = ReferenceEquals(s, value); }
     public bool HasPnrError => !string.IsNullOrEmpty(PnrError);
     partial void OnPnrErrorChanged(string? value) => OnPropertyChanged(nameof(HasPnrError));
 

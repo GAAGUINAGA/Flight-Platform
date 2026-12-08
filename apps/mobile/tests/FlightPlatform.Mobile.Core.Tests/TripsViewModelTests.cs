@@ -26,7 +26,7 @@ public class TripsViewModelTests
         public HomeViewModel Home() => new(Api, Reads, Nav);
         public TripsViewModel Trips() => new(Api, Reads, Nav, Offline);
         public TripDetailViewModel Detail() => new(Api, Reads, Nav, Offline);
-        public ManageViewModel Manage() => new(Api, Bff, Service, Reads, Nav, Time);
+        public ManageViewModel Manage() => new(Api, Service, Reads, Nav, Time);
         public CheckInViewModel CheckIn() => new(Api, Service, Reads, Nav, Offline);
     }
 
@@ -191,6 +191,17 @@ public class TripsViewModelTests
         var f = new Fixture(); f.Api.OnDetail = () => DetailOf([BookingActions.Cancel], []);
         var vm = f.Manage(); await vm.LoadAsync(B1);
         Assert.True(vm.CanCancel); Assert.False(vm.CanAddBaggage); Assert.False(vm.CanChangeSeats); Assert.False(vm.CanChangeDate); Assert.Empty(vm.Baggage); Assert.Empty(vm.Seats); Assert.Equal(0, f.Api.Count("options"));
+    }
+
+    [Fact]
+    public async Task ManageSeatsAreTypedValidatedLocallyAndSentOnlyWhenChanged()
+    {
+        var f = new Fixture(); f.Api.OnDetail = () => DetailOf([BookingActions.ChangeSeats], []);
+        var vm = f.Manage(); await vm.LoadAsync(B1);
+        Assert.NotEmpty(vm.Seats); Assert.Equal(0, f.Api.Count("seats"));
+        vm.Seats[0].Selected = "1x"; await vm.ChangeSeatsCommand.ExecuteAsync(null); Assert.True(vm.SeatsPanel.IsError); Assert.Equal(0, f.Api.Count("seats"));
+        vm.Seats[0].Selected = " 12b "; Assert.Equal("12B", vm.Seats[0].Selected); Assert.True(vm.Seats[0].Changed);
+        await vm.ChangeSeatsCommand.ExecuteAsync(null); Assert.Equal(1, f.Api.Count("seats")); Assert.Equal("Asientos cambiados.", vm.SeatsPanel.Message);
     }
 
     [Fact]

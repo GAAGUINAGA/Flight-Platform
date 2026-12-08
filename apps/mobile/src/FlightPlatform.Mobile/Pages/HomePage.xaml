@@ -40,9 +40,9 @@
                                     </Border.GestureRecognizers>
                                     <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                                         <Label Text="{Binding Route}" FontFamily="{StaticResource FontSemibold}" />
-                                        <Label Grid.Column="1" Text="{Binding Pnr}" Style="{StaticResource PnrText}" />
+                                        <Label Grid.Column="1" Text="{Binding Pnr}" Style="{StaticResource PnrText}" HorizontalOptions="End" />
                                         <Label Grid.Row="1" Text="{Binding Date}" Style="{StaticResource Muted}" />
-                                        <Label Grid.Row="1" Grid.Column="1" Text="{Binding Status}" Style="{StaticResource Muted}" />
+                                        <Label Grid.Row="1" Grid.Column="1" Text="{Binding Status}" Style="{StaticResource Muted}" HorizontalOptions="End" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>

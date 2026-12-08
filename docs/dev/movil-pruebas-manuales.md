@@ -3,6 +3,32 @@
 Las ejecuta el humano con el APK de la rama (o del release), el teléfono por USB y, según el caso, el BFF local o el desplegado. **No se cambian ajustes del
 teléfono.** Cada entrega añade su lista aquí; cada punto dice qué dato usar y qué debe pasar.
 
+## M3 — Mis viajes, postventa, estado de vuelo, check-in y pases (una sola lista)
+
+**Quién la corre.** ✅ = ya la corrí yo (Claude) en el Samsung A042M con el BFF local por el puerto 4100 contra el Gateway real (resultado en `docs/dev/progress/2026-12-08_dev_M3_1.md`; capturas
+sin datos reales en `docs/dev/evidencia/M3-visual/`). 👤 = la corres tú: necesita una **segunda cuenta**, tu **contraseña** o **tiempo** (una salida a menos de 48 h, 1 h tras llegar, etc.).
+Antes de empezar, lo mismo que en M2 (BFF local de la rama, cuenta verificada, `adb reverse`). Compra una reserva de prueba UIO → GYE si la cuenta no tiene (pasajero ficticio de M2).
+
+| # | Qué hacer | Qué debe pasar | Quién |
+|---|---|---|---|
+| 1 | Menú → **Mis viajes** | Lista paginada con código, ruta, fecha, estado y total. Pestaña **Próximas** resaltada. «Ver más» solo si hay más páginas. | ✅ |
+| 2 | Tocar **Pasadas** y **Canceladas** | Cada una pide al servidor su filtro; vacío → «Aún no tienes viajes pasados» / «No tienes reservas canceladas». | 👤 (la cuenta no tiene pasadas) |
+| 3 | Buscar por código: `ab` · `PPE2DM` | `ab` → «El código debe tener entre 4 y 12 letras o números» sin llamar al servidor; el código real → esa reserva; uno que no existe → «No encontramos reservas con ese código». | 👤 en el teléfono (cubierto por pruebas automáticas) |
+| 4 | Abrir una reserva | Detalle: estado, total, itinerario con estado de cada vuelo, pasajeros con documento enmascarado y asiento, **solo** los botones que el servidor ofrece. | ✅ |
+| 5 | Detalle → **Ver estado del vuelo** / Menú → **Estado de vuelo** | Estado y horas del vuelo (E05) con el vuelo y la fecha ya escritos; número inválido → mensaje sin llamar. | ✅ la consulta · 👤 la validación en el teléfono (cubierta por pruebas) |
+| 6 | **Gestionar** → equipaje: **Agregar** 1 maleta | «Equipaje agregado.» y «Ya tienes 1 de N» sube en uno. Una sola vez (no duplica). | ✅ |
+| 7 | Gestionar → asientos: escribir `1x` y confirmar | «Escribe el asiento como fila y letra» sin llamar. Con un asiento libre (p. ej. `12B`) → «Asientos cambiados.»; ocupado → mensaje del servidor. | 👤 (la validación está cubierta por pruebas; el cambio real consume un asiento) |
+| 8 | Gestionar → fecha: escribir una fecha, **Cotizar cambio**, esperar a que venza, **Confirmar** | Con la cotización vencida: «La cotización venció. Cotiza de nuevo» y la oferta desaparece; **no** se confirma. Vigente → «Fecha cambiada.» | 👤 (hay que esperar el vencimiento) |
+| 9 | Gestionar → **Ver cotización de cancelación** | Reembolso o «no es reembolsable» + penalidad y la hora de vencimiento **en hora del teléfono**. | ✅ |
+| 10 | **Confirmar cancelación** | «Tu reserva fue cancelada.»; la reserva pasa a Canceladas y deja de ofrecer acciones. | 👤 (cancela una reserva de prueba; también libera el tope de reservas activas) |
+| 11 | **Check-in** fuera de ventana | «El check-in no está disponible todavía.» (mensaje del servidor), sin botón de reintento ciego. | ✅ |
+| 12 | **Check-in** dentro de ventana (salida a menos de 48 h) | «Hacer check-in» → pases con asiento, grupo, puerta y **QR**; el lector del teléfono lee EXACTAMENTE el código del pase. | 👤 (necesita una salida cercana) |
+| 13 | Con pases ya vistos: **modo avión** → Check-in de esa reserva | «Sin conexión: se muestran los pases guardados en este teléfono» con el QR. | 👤 |
+| 14 | **Cerrar sesión** y entrar con **otra cuenta** | Los pases guardados desaparecen; Mis viajes no muestra nada de la primera cuenta; abrir el id de una reserva de otra cuenta da «No encontramos esta reserva». | 👤 (segunda cuenta) |
+| 15 | Cortar el BFF justo al agregar equipaje o cancelar | «No pudimos confirmar si se realizó… toca Verificar»; **Verificar** consulta el estado y dice «Sí se realizó» o «No se realizó» (con «Descartar»); nunca pide pagar de nuevo. | 👤 (como la prueba 2 de M2) |
+| 16 | Dos cuentas con una operación sin confirmar | Al volver a la primera cuenta la operación sigue sin confirmar y bloquea las demás de esa reserva hasta verificar o descartar. | 👤 |
+| 17 | Compra aplicada con el servidor cortado, reiniciar la app | Tras «Verificar» la reserva aparece en **Mis viajes** (se busca por la retención, sin datos guardados). | 👤 |
+
 ## M2 — La compra (una sola lista)
 
 **Antes de empezar**

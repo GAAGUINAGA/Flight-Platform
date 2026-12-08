@@ -27,6 +27,8 @@ public static class TripFormat
 
     /// <summary>La hora de cada aeropuerto tal como la manda el servidor (con su desfase): «10/01/2027 10:00».</summary>
     public static string Time(DateTimeOffset at) => at.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+    /// <summary>Un INSTANTE (vencimiento de una cotización): se muestra en la hora del teléfono. Las horas de vuelo se muestran con el desfase que trae el servidor (hora del aeropuerto).</summary>
+    public static string Moment(DateTimeOffset at) => at.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
     public static string Time(DateTimeOffset? at) => at is { } value ? Time(value) : "—";
     public static string Date(string? isoDate) => DateOnly.TryParseExact(isoDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "";
     public static string Route(BookingListItem item) => item.Origin is null || item.Destination is null ? "" : $"{item.Origin} → {item.Destination}";

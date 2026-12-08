@@ -58,7 +58,7 @@
                                         <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
                                             <Label Text="{Binding Label}" FontFamily="{StaticResource FontSemibold}" />
                                             <Label Text="{Binding Current, StringFormat='Asiento actual: {0}'}" Style="{StaticResource Muted}" />
-                                            <Border Style="{StaticResource FieldBox}"><Picker ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}" Title="Nuevo asiento" SemanticProperties.Description="Nuevo asiento" /></Border>
+                                            <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding Selected}" MaxLength="3" Placeholder="Nuevo asiento, ej. 12B" SemanticProperties.Description="Nuevo asiento" /></Border>
                                         </VerticalStackLayout>
                                     </DataTemplate>
                                 </BindableLayout.ItemTemplate>
