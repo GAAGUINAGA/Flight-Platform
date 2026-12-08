@@ -13,10 +13,23 @@ export const ALLOWED_ATTRIBUTES: ReadonlySet<string> = new Set([
   'fp.correlation_id', 'fp.operation', 'fp.domain', 'fp.outcome', 'fp.catalog_code', 'fp.event_type', 'fp.task', 'fp.batch_size', 'fp.cabin_class', 'fp.api_version', 'fp.cold_start'
 ]);
 
+/**
+ * Ruta comodín de Nest/Express 5 (`/{*path}`): Nest registra así su middleware con `forRoutes('*')`, y no es una ruta plantilla real.
+ * La instrumentación de Express no genera spans para esas capas (F12d2 T7). Como una capa ignorada no se saca de la pila de rutas de la
+ * instrumentación, la ruta del SERVER llega como `/{*path}/api/v2/...`: se le quita el segmento comodín, y si no queda nada
+ * (la respuesta salió de una capa comodín) no se exporta `http.route` y el nombre queda en el método.
+ */
+export const CATCH_ALL_ROUTE = /\{\*[^}]*\}/;
+const CATCH_ALL_SEGMENT = /\/\{\*[^}]*\}/g;
+
 export function sanitizeAttributes(attributes: Attributes | undefined, isOwnOrigin: (host: unknown, port: unknown) => boolean): Attributes {
   const clean: Attributes = {};
   if (!attributes) return clean;
   for (const [key, value] of Object.entries(attributes)) if (ALLOWED_ATTRIBUTES.has(key) && value !== undefined) clean[key] = value;
+  if (typeof clean['http.route'] === 'string' && CATCH_ALL_ROUTE.test(clean['http.route'])) {
+    const route = clean['http.route'].replace(CATCH_ALL_SEGMENT, '').replace(/\/{2,}/g, '/');
+    if (route && route !== '/') clean['http.route'] = route; else delete clean['http.route'];
+  }
   // server.address y server.port solo de orígenes propios (Booking, Supabase y otros externos no salen).
   if (!isOwnOrigin(attributes['server.address'], attributes['server.port'])) { delete clean['server.address']; delete clean['server.port']; }
   return clean;

@@ -6,6 +6,8 @@ const express = require('express');
 
 const app = express();
 app.use(express.json());
+// F12d2 T7: Nest registra su middleware (`forRoutes('*')`) como `app.all('/{*path}', ...)`; esa capa no debe generar spans `request handler - /{*path}`.
+app.all('/{*path}', (_request, _response, next) => { next(); });
 app.get('/health', (_request, response) => { response.json({ status: 'ok' }); });
 app.post('/api/v2/vuelos/bookings/:id', async (request, response) => {
   const correlationId = request.header('x-correlation-id') || randomUUID();

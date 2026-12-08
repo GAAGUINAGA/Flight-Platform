@@ -1,4 +1,4 @@
-import { RequestContext, requireRole, validate } from '@flight-platform/shared';
+import { RequestContext, requireRole, validate, withSpan } from '@flight-platform/shared';
 import { TicketStore } from './ports';
 import { bookingOwner, getTicket, issueTickets, reissueTickets } from './schemas';
 import { Ticket } from '../domain/ticket';
@@ -9,7 +9,8 @@ export class TicketUseCases {
   async issue(ctx: RequestContext, input: unknown): Promise<Ticket[]> {
     requireRole(ctx, 'system', 'admin'); const r = validate(issueTickets, input);
     const segments = r.itineraries.flatMap((i) => i.segments.map((s) => s.segmentId));
-    return this.store.issue(r.bookingId, r.requestId, r.ownerId, r.passengers, segments, this.config.prefix, this.config.failMode, this.now());
+    // Span `ticket.emitir` (F12d2 T6): sin identificadores en el nombre ni en los atributos.
+    return withSpan('ticket.emitir', {}, () => this.store.issue(r.bookingId, r.requestId, r.ownerId, r.passengers, segments, this.config.prefix, this.config.failMode, this.now()));
   }
   async list(_ctx: RequestContext, input: unknown): Promise<Ticket[]> { const r = validate(bookingOwner, input); return (await this.store.forBooking(r.bookingId, r.ownerId)) ?? []; }
   async get(_ctx: RequestContext, input: unknown): Promise<Ticket> { const r = validate(getTicket, input); const t = await this.store.get(r.bookingId, r.ticketId, r.ownerId); if (!t) { const { DomainError } = await import('@flight-platform/shared'); throw new DomainError('NOT_FOUND'); } return t; }

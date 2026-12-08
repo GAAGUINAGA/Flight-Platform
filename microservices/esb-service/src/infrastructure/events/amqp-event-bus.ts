@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { clearTimeout, setTimeout } from 'node:timers';
+import { contextFromCarrier, currentTraceCarrier, markSpanError, withSpan, type TraceCarrier, type TraceSpan } from '@flight-platform/shared';
 import amqp from 'amqplib';
 import type { BusSession, EventBus, OutboxRow, PublishReport } from '../../application/event-ports';
 import { BusUnavailableError, type Topology } from '../../domain/events';
@@ -22,34 +23,66 @@ export async function assertTopology(channel: { assertExchange(name: string, typ
   }
 }
 
-class AmqpSession implements BusSession {
+/** Sesión de publicación sobre un canal con confirmación (exportada para la prueba unitaria con un canal falso). */
+export class AmqpSession implements BusSession {
   constructor(private readonly connection: Connection, private readonly channel: ConfirmChannel, private readonly exchange: string, private readonly returned: Set<string>) {}
 
   /** Publica cada fila como mensaje persistente con confirmación del broker. Un mensaje sin cola de destino (`mandatory`) se informa `UNROUTABLE`. */
   async publish(rows: OutboxRow[]): Promise<PublishReport> {
     const report: PublishReport = { published: [], failed: [] };
-    const settled = rows.map((row) => new Promise<void>((resolve) => {
-      const finish = (code?: string): void => { if (code) report.failed.push({ seq: row.seq, code }); else if (this.returned.has(row.eventId)) report.failed.push({ seq: row.seq, code: 'UNROUTABLE' }); else report.published.push(row.seq); resolve(); };
+    const finishers = new Map<number, (code?: string) => void>();
+    const settled = rows.map((row) => {
+      const stored = storedContext(row);
+      // Sin contexto guardado (telemetría apagada al ingresar) no hay span hijo ni cabeceras nuevas: el mensaje es el de siempre.
+      if (!stored) return this.publishRow(row, report, undefined, finishers);
+      // `publish <eventType>` (PRODUCER): hijo del contexto guardado al ingresar y enlazado a la traza del tick que lo publica (F12d2 T2).
+      return withSpan(`publish ${row.routingKey}`, {
+        kind: 'producer', parent: stored, linkToActive: true,
+        attributes: { 'messaging.system': 'rabbitmq', 'messaging.destination.name': this.exchange, 'messaging.operation.type': 'publish', 'messaging.message.id': row.eventId, 'fp.event_type': row.routingKey }
+      }, (span) => this.publishRow(row, report, span, finishers));
+    });
+    let timedOut = false;
+    await Promise.race([Promise.all(settled), new Promise<void>((resolve) => setTimeout(() => { timedOut = true; resolve(); }, CONFIRM_TIMEOUT_MS).unref())]);
+    // Las filas sin confirmación se cierran por su propio `finish` (así también termina su span PRODUCER).
+    if (timedOut) for (const row of rows) finishers.get(row.seq)?.('CONFIRM_TIMEOUT');
+    return report;
+  }
+
+  private publishRow(row: OutboxRow, report: PublishReport, span: TraceSpan | undefined, finishers: Map<number, (code?: string) => void>): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let done = false;
+      const finish = (code?: string): void => {
+        if (done) return;
+        done = true;
+        const failure = code ?? (this.returned.has(row.eventId) ? 'UNROUTABLE' : undefined);
+        if (failure) report.failed.push({ seq: row.seq, code: failure }); else report.published.push(row.seq);
+        markSpanError(span, failure);
+        resolve();
+      };
+      finishers.set(row.seq, finish);
+      // Con el span PRODUCER activo, `currentTraceCarrier()` es su `traceparent`: va solo en las cabeceras AMQP (RabbitMQ es interno), nunca en el CloudEvent.
+      const injected = span ? currentTraceCarrier() : undefined;
       try {
         this.channel.publish(this.exchange, row.routingKey, Buffer.from(JSON.stringify(row.envelope), 'utf8'), {
           persistent: true, mandatory: true, messageId: row.eventId, type: row.routingKey, contentType: 'application/cloudevents+json',
-          headers: { 'x-correlation-id': row.envelope.correlationid, 'x-intento': 0 }
+          // La propiedad AMQP `correlation_id` no se fija (fuera de F12d2: BACKLOG, contrato v2 §6; ADR-F12d2-01). Con la telemetría apagada el mensaje es el de `main`.
+          headers: { 'x-correlation-id': row.envelope.correlationid, 'x-intento': 0, ...(injected ? { traceparent: injected.traceparent, ...(injected.tracestate ? { tracestate: injected.tracestate } : {}) } : {}) }
         }, (error) => finish(error ? 'CONFIRM_NACK' : undefined));
       } catch { finish('BROKER_UNAVAILABLE'); }
-    }));
-    let timedOut = false;
-    await Promise.race([Promise.all(settled), new Promise<void>((resolve) => setTimeout(() => { timedOut = true; resolve(); }, CONFIRM_TIMEOUT_MS).unref())]);
-    if (timedOut) {
-      const done = new Set([...report.published, ...report.failed.map((item) => item.seq)]);
-      for (const row of rows) if (!done.has(row.seq)) report.failed.push({ seq: row.seq, code: 'CONFIRM_TIMEOUT' });
-    }
-    return report;
+    });
   }
 
   async close(): Promise<void> {
     await this.channel.close().catch(() => undefined);
     await this.connection.close().catch(() => undefined);
   }
+}
+
+/** Contexto de traza guardado en el sobre al ingresar (extensión `traceparent` de CloudEvents); `undefined` si no hay o no es válido. */
+function storedContext(row: OutboxRow): TraceCarrier | undefined {
+  const { traceparent, tracestate } = row.envelope;
+  const carrier: TraceCarrier | undefined = typeof traceparent === 'string' ? { traceparent, ...(typeof tracestate === 'string' ? { tracestate } : {}) } : undefined;
+  return carrier && contextFromCarrier(carrier) ? carrier : undefined;
 }
 
 /** Bus sobre RabbitMQ (amqplib). Abre la conexión solo durante una corrida: no hay consumidores permanentes (ADR-F12b-04). */

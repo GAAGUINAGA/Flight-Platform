@@ -1,10 +1,14 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { DomainError, RequestContext, requireRole } from '@flight-platform/shared';
+import { carrierFromHeaders, contextFromCarrier, currentTraceCarrier, DomainError, markSpanError, RequestContext, requireRole, withSpan, type TraceSpan } from '@flight-platform/shared';
 import { z } from 'zod';
 import { BusMessage, EventBusConsumer, EventLog, SecretCipher, HttpPoster, UrlPolicy, WebhookStore } from './ports';
 import { retryDecision } from '../domain/event-retry';
 import { createSubscription, deleteSubscription, dispatchPending, listEvents, listSubscriptions, publishEvent } from './schemas';
 import { buildCloudEvent, Delivery, maskSecret, retryAt, Subscription, v1Body, WebhookPayload } from '../domain/webhook';
+
+/** Solo estas formas llegan al nombre del span y a sus atributos: nunca texto libre del mensaje. */
+const EVENT_TYPE = /^[a-z_]+\.[a-z_]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function validated<T extends z.ZodObject>(schema: T, input: unknown): z.output<T> {
   const result = schema.strict().safeParse(input);
@@ -34,7 +38,9 @@ export class WebhookUseCases {
     const { dataJson, ...core } = r.payload.data ?? {}; const extra = dataJson ? parseExtra(dataJson) : undefined;
     const payload: WebhookPayload = { eventId: r.payload.eventId ?? randomUUID(), eventType: r.payload.eventType, occurredAt: new Date(r.payload.occurredAt ?? this.now()).toISOString(), apiVersion: r.payload.apiVersion ?? '1.5.0.0', ...(r.payload.data ? { data: core } : {}) };
     if (this.eventLog) {
-      payload.seq = await this.eventLog.recordEvent({ eventId: payload.eventId, ownerId: r.ownerId, eventType: payload.eventType, occurredAt: new Date(payload.occurredAt), apiVersion: payload.apiVersion, correlationId: r.payload.correlationId, data: { ...(extra ?? {}), ...core } });
+      // Contexto de la traza que ingresa el evento (F12d2): el CONSUMER del bus, o el SERVER gRPC del camino directo (T5). Sin span muestreado es `undefined`.
+      const traceContext = currentTraceCarrier()?.traceparent;
+      payload.seq = await this.eventLog.recordEvent({ eventId: payload.eventId, ownerId: r.ownerId, eventType: payload.eventType, occurredAt: new Date(payload.occurredAt), apiVersion: payload.apiVersion, correlationId: r.payload.correlationId, data: { ...(extra ?? {}), ...core }, ...(traceContext ? { traceContext } : {}) });
       payload.ownerId = r.ownerId; if (r.payload.correlationId) payload.correlationId = r.payload.correlationId; if (extra) payload.extra = extra;
     }
     const subscriptions = await this.store.activeFor(r.ownerId, payload.eventType); await this.store.createDeliveries(payload.eventId, payload, subscriptions.map((s) => s.id), this.now()); return { eventId: payload.eventId };
@@ -55,37 +61,78 @@ export class WebhookUseCases {
     if (!this.bus || !settings) return result;
     const log = settings.log ?? (() => undefined);
     let batch; try { batch = await this.bus.open(); } catch { log({ dependency: 'event-bus', code: 'BUS_UNAVAILABLE' }, 'event ingestion skipped'); return result; }
-    const limit = settings.pullBatch * settings.pullMaxBatches; const started = Date.now();
-    try {
-      for (let taken = 0; taken < limit && Date.now() - started < settings.pullBudgetMs; taken += 1) {
-        const message = await batch.next();
-        if (!message) break;
-        const outcome = await this.handleMessage(ctx, message, settings);
-        result[outcome] += 1;
-      }
-    } catch { log({ dependency: 'event-bus', code: 'BUS_ERROR' }, 'event ingestion interrupted'); } finally { await batch.close().catch(() => undefined); }
+    const limit = settings.pullBatch * settings.pullMaxBatches; const started = Date.now(); const open = batch;
+    // Span de lote `webhooks.ingresar_lote` (F12d2 T3): cada mensaje abre su CONSUMER, hijo del PRODUCER que viaja en sus cabeceras.
+    await withSpan('webhooks.ingresar_lote', {}, async (batchSpan) => {
+      let fetched = 0;
+      try {
+        for (let taken = 0; taken < limit && Date.now() - started < settings.pullBudgetMs; taken += 1) {
+          const message = await open.next();
+          if (!message) break;
+          fetched += 1;
+          const outcome = await this.consume(ctx, message, settings);
+          result[outcome] += 1;
+        }
+      } catch { log({ dependency: 'event-bus', code: 'BUS_ERROR' }, 'event ingestion interrupted'); } finally { await open.close().catch(() => undefined); }
+      batchSpan.setAttribute('fp.batch_size', fetched);
+    });
     if (result.ingested || result.retried || result.failed) log({ ...result }, 'events ingested from bus');
     return result;
   }
-  private async handleMessage(ctx: RequestContext, message: BusMessage, settings: EventIngestConfig): Promise<'ingested' | 'retried' | 'failed'> {
+  /** `process <eventType>` (CONSUMER): hijo del PRODUCER guardado en las cabeceras AMQP; cada reintento (`.espera.N`) es otro CONSUMER de la misma traza. */
+  private consume(ctx: RequestContext, message: BusMessage, settings: EventIngestConfig): Promise<'ingested' | 'retried' | 'failed'> {
+    const eventType = message.type && EVENT_TYPE.test(message.type) ? message.type : undefined;
+    return withSpan(`process ${eventType ?? 'unknown'}`, {
+      kind: 'consumer', parent: carrierFromHeaders(message.headers), linkToActive: true,
+      attributes: { 'messaging.system': 'rabbitmq', 'messaging.destination.name': settings.queue, 'messaging.operation.type': 'process', 'messaging.message.delivery_count': message.attempt, ...(message.messageId && UUID.test(message.messageId) ? { 'messaging.message.id': message.messageId } : {}), ...(eventType ? { 'fp.event_type': eventType } : {}) }
+    }, async (span) => {
+      const outcome = await this.handleMessage(ctx, message, settings, span);
+      span.setAttribute('fp.outcome', outcome);
+      return outcome;
+    });
+  }
+  private async handleMessage(ctx: RequestContext, message: BusMessage, settings: EventIngestConfig, span: TraceSpan): Promise<'ingested' | 'retried' | 'failed'> {
     let data: unknown;
     try {
       const envelope: unknown = JSON.parse(message.body);
       if (typeof envelope !== 'object' || envelope === null || (envelope as { specversion?: unknown }).specversion !== '1.0') throw new DomainError('VALIDATION_FAILED');
       data = (envelope as { data?: unknown }).data;
-    } catch { return this.settle(message, settings, false, 'INVALID_ENVELOPE'); }
+    } catch { return this.settle(message, settings, false, 'INVALID_ENVELOPE', span); }
     try { await this.publish(ctx, data); await message.ack(); return 'ingested'; } catch (error) {
       const permanent = error instanceof DomainError && error.code === 'VALIDATION_FAILED';
-      return this.settle(message, settings, !permanent, permanent ? 'VALIDATION_FAILED' : 'INGEST_FAILED');
+      return this.settle(message, settings, !permanent, permanent ? 'VALIDATION_FAILED' : 'INGEST_FAILED', span);
     }
   }
-  private async settle(message: BusMessage, settings: EventIngestConfig, retryable: boolean, reason: string): Promise<'retried' | 'failed'> {
+  private async settle(message: BusMessage, settings: EventIngestConfig, retryable: boolean, reason: string, span?: TraceSpan): Promise<'retried' | 'failed'> {
     const decision = retryDecision(settings.queue, message.attempt, settings.maxAttempts, retryable);
     try { await message.moveTo(decision.queue, decision.action === 'retry' ? decision.attempt : message.attempt, reason); } catch { await message.requeue().catch(() => undefined); }
+    // El paso a `fallidos` deja el span con error (solo el código interno) y el evento `dead_lettered`.
+    if (decision.action === 'fail' && span) { span.addEvent('dead_lettered'); markSpanError(span, reason); }
     return decision.action === 'retry' ? 'retried' : 'failed';
   }
-  async dispatch(ctx: RequestContext, input: unknown) { requireRole(ctx, 'system'); validated(dispatchPending, input); await this.ingest(ctx); const now = this.now(); const deliveries = await this.store.claimPending(now, 100, this.config.timeoutMs * 2); for (const delivery of deliveries) await this.send(delivery, now); return deliveries.length; }
-  private async send(delivery: Delivery, now: Date): Promise<void> {
+  async dispatch(ctx: RequestContext, input: unknown) {
+    requireRole(ctx, 'system'); validated(dispatchPending, input); await this.ingest(ctx); const now = this.now();
+    // Span de lote `webhooks.entregar_lote` (F12d2 T4). Cada entrega con contexto guardado cuelga de su traza original (D-7).
+    return withSpan('webhooks.entregar_lote', {}, async (batchSpan) => {
+      const deliveries = await this.store.claimPending(now, 100, this.config.timeoutMs * 2);
+      batchSpan.setAttribute('fp.batch_size', deliveries.length);
+      const contexts = await this.traceContextsOf(deliveries);
+      for (const delivery of deliveries) await this.deliver(delivery, now, contexts.get(delivery.eventId));
+      return deliveries.length;
+    });
+  }
+  /** Contextos guardados de los eventos del lote. Nunca rompe la entrega: sin almacén, sin columna o ante un fallo, nadie tiene contexto. */
+  private async traceContextsOf(deliveries: Delivery[]): Promise<Map<string, string>> {
+    if (!deliveries.length || !this.eventLog?.traceContexts) return new Map();
+    try { return await this.eventLog.traceContexts([...new Set(deliveries.map((delivery) => delivery.eventId))]); } catch { return new Map(); }
+  }
+  /** `deliver <eventType>` (CLIENT): hijo del contexto del CONSUMER guardado y enlazado al tick. Un evento sin contexto se entrega igual, sin span propio. */
+  private deliver(delivery: Delivery, now: Date, traceparent: string | undefined): Promise<void> {
+    if (!traceparent || !contextFromCarrier({ traceparent })) return this.send(delivery, now);
+    const eventType = EVENT_TYPE.test(delivery.payload.eventType) ? delivery.payload.eventType : undefined;
+    return withSpan(`deliver ${eventType ?? 'unknown'}`, { kind: 'client', parent: { traceparent }, linkToActive: true, attributes: { ...(eventType ? { 'fp.event_type': eventType } : {}) } }, (span) => this.send(delivery, now, span));
+  }
+  private async send(delivery: Delivery, now: Date, span?: TraceSpan): Promise<void> {
     const subscription = await this.store.getSubscription(delivery.subscriptionId); if (!subscription || !subscription.active) return;
     try {
       await this.policy.assertSafe(subscription.url);
@@ -99,8 +146,9 @@ export class WebhookUseCases {
         headers = { 'content-type': 'application/json', 'x-flight-signature': `t=${timestamp},v1=${createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex')}` };
       }
       const result = await this.poster.post(subscription.url, body, headers, this.config.timeoutMs);
-      if (result >= 200 && result < 300) return this.store.delivered(delivery.id, now);
+      span?.setAttribute('http.response.status_code', result);
+      if (result >= 200 && result < 300) { span?.setAttribute('fp.outcome', 'delivered'); return this.store.delivered(delivery.id, now); }
       throw new Error('delivery rejected');
-    } catch { const schedule = subscription.apiVersion === '2' ? (this.config.backoffMinutesV2 ?? this.config.backoffMinutes) : this.config.backoffMinutes; const attempts = delivery.attempts + 1; const terminal = attempts > schedule.length; await this.store.failed(delivery.id, attempts, terminal ? now : retryAt(now, attempts, schedule), terminal, now); }
+    } catch { const schedule = subscription.apiVersion === '2' ? (this.config.backoffMinutesV2 ?? this.config.backoffMinutes) : this.config.backoffMinutes; const attempts = delivery.attempts + 1; const terminal = attempts > schedule.length; span?.setAttribute('fp.outcome', terminal ? 'failed' : 'retry'); markSpanError(span, 'DELIVERY_FAILED'); await this.store.failed(delivery.id, attempts, terminal ? now : retryAt(now, attempts, schedule), terminal, now); }
   }
 }

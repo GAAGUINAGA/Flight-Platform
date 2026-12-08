@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+import { currentTraceCarrier, withSpan } from '@flight-platform/shared';
 import { z } from 'zod';
 import { buildEnvelope, BusUnavailableError, publishBackoffMs, type EventPayload } from '../domain/events';
 import type { BusSession, EventBus, EventOperations, EventOutbox, ReleasedRow } from './event-ports';
@@ -37,10 +38,16 @@ export class OutboxEventOperations implements EventOperations {
       eventId: raw.eventId ?? this.newId(), eventType: raw.eventType, occurredAt: raw.occurredAt ?? now.toISOString(),
       ...(raw.apiVersion ? { apiVersion: raw.apiVersion } : {}), ...(raw.correlationId ? { correlationId: raw.correlationId } : {}), ...(raw.data ? { data: raw.data } : {})
     };
-    const envelope = buildEnvelope(ownerId, payload);
-    if (Buffer.byteLength(JSON.stringify(envelope), 'utf8') > this.limits.maxEventBytes) throw failure(3, 'VALIDATION_FAILED');
-    await this.outbox.insert({ eventId: payload.eventId, routingKey: payload.eventType, ownerId, envelope }, now);
-    return { eventId: payload.eventId };
+    // Span `create <eventType>` (F12d2 T1). Sin telemetría (o con un span sin muestrear) `currentTraceCarrier()` es `undefined` y el sobre queda
+    // idéntico al de siempre: ni `traceparent` ni `tracestate`, ni siquiera como clave vacía.
+    return withSpan(`create ${payload.eventType}`, { attributes: { 'fp.event_type': payload.eventType } }, async () => {
+      const envelope = buildEnvelope(ownerId, payload);
+      const carrier = currentTraceCarrier();
+      if (carrier) { envelope.traceparent = carrier.traceparent; if (carrier.tracestate) envelope.tracestate = carrier.tracestate; }
+      if (Buffer.byteLength(JSON.stringify(envelope), 'utf8') > this.limits.maxEventBytes) throw failure(3, 'VALIDATION_FAILED');
+      await this.outbox.insert({ eventId: payload.eventId, routingKey: payload.eventType, ownerId, envelope }, now);
+      return { eventId: payload.eventId };
+    });
   }
 
   /** Publica la outbox por lotes. Un broker caído no es un error de la operación: se informa `brokerAvailable: false` y las filas esperan. */
@@ -49,7 +56,11 @@ export class OutboxEventOperations implements EventOperations {
     try {
       for (let batch = 0; batch < this.limits.publishMaxBatches; batch += 1) {
         if (batch > 0 && this.now().getTime() > deadlineAt.getTime() - DEADLINE_MARGIN_MS) break;
-        const rows = await this.outbox.claim(this.now(), this.limits.publishBatch, this.limits.leaseMs);
+        const rows = await withSpan('outbox.reclamar_lote', {}, async (span) => {
+          const claimedRows = await this.outbox.claim(this.now(), this.limits.publishBatch, this.limits.leaseMs);
+          span.setAttribute('fp.batch_size', claimedRows.length);
+          return claimedRows;
+        });
         if (rows.length === 0) break;
         claimed += rows.length;
         try { session ??= await this.bus.open(); } catch (thrown) {
@@ -72,7 +83,10 @@ export class OutboxEventOperations implements EventOperations {
         if (report.failed.length || rows.length < this.limits.publishBatch) break;
       }
     } finally { await session?.close().catch(() => undefined); }
-    await this.outbox.purgePublished(new Date(this.now().getTime() - this.limits.retentionDays * 86_400_000), 1_000);
+    await withSpan('outbox.limpiar', {}, async (span) => {
+      const purged = await this.outbox.purgePublished(new Date(this.now().getTime() - this.limits.retentionDays * 86_400_000), 1_000);
+      if (typeof purged === 'number') span.setAttribute('fp.batch_size', purged);
+    });
     return { claimed, published, pending: await this.outbox.pendingCount(), brokerAvailable };
   }
 

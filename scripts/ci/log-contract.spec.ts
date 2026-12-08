@@ -164,6 +164,26 @@ describe('Contrato de registros v2 §6 regla 4 en los 10 procesos (audit-61 H1/H
     expect((ok.req as { headers: Record<string, unknown> }).headers.authorization).toBe('[REDACTED]'); // la redacción no cambia
   });
 
+  it('Gateway (F12d2 T8, audit-64): la IP del cliente (cabeceras del proxy y dirección remota) queda como [REDACTED] en el registro real', async () => {
+    const out = sink();
+    const app = express();
+    app.use(pinoHttp(gatewayPinoHttpOptions() as never, { write: out.write } as never));
+    app.get('/api/v2/vuelos/ping', (_req, res) => { res.status(200).json({ ok: true }); });
+    const server: Server = await new Promise((resolve) => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
+    try {
+      await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v2/vuelos/ping`, { headers: { 'X-Forwarded-For': '203.0.113.7, 10.0.0.1', 'X-Real-IP': '203.0.113.8', 'True-Client-IP': '203.0.113.9', 'CF-Connecting-IP': '203.0.113.10', Forwarded: 'for=203.0.113.11;proto=https', 'User-Agent': 'prueba-ip' } });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally { await new Promise((resolve) => server.close(resolve)); }
+    const req = out.lines[0].req as { headers: Record<string, unknown>; remoteAddress: unknown };
+    for (const header of ['x-forwarded-for', 'x-real-ip', 'true-client-ip', 'cf-connecting-ip', 'forwarded']) expect(req.headers[header]).toBe('[REDACTED]');
+    expect(req.remoteAddress).toBe('[REDACTED]');
+    // Ninguna IP del cliente en ningún campo. Solo se excluye la cabecera `host` (127.0.0.1:puerto): es la dirección del servidor, no del cliente.
+    const { host, ...otherHeaders } = req.headers; expect(String(host)).toMatch(/^127\.0\.0\.1:\d+$/);
+    const rest = out.lines.map((line) => ({ ...line, req: { ...(line.req as object), headers: otherHeaders } }));
+    expect(JSON.stringify(rest)).not.toMatch(/203\.0\.113\.|127\.0\.0\.1|::1\b/);
+    expect(req.headers['user-agent']).toBe('prueba-ip'); // solo se redactan las IP: el resto del registro no cambia
+  });
+
   it('la redacción de datos personales y secretos no cambia en los registradores de pino', () => {
     const out = sink();
     ancillariesLogger({ write: out.write }).info({ email: 'a@b.c', authorization: 'Bearer x', nested: { documentNumber: '123', internalApiKey: 'k' } }, 'sonda');

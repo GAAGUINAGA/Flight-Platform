@@ -1,3 +1,4 @@
+import { markSpanError, withSpan } from '@flight-platform/shared';
 import { findOperation, domainOf, INGEST_EVENT_OPERATION, isOrchestrated, SERVICES, type CompositeOperation, type RpcOperation } from '../domain/catalog';
 import type { EventOperations } from './event-ports';
 import { resolveDeadlineMs, type DeadlinePolicy } from '../domain/deadline';
@@ -21,16 +22,30 @@ export class ExecuteOperation {
     private readonly events?: { operations: EventOperations; mode: 'outbox' | 'grpc' }
   ) {}
 
+  /**
+   * Span `esb.operacion <nombre>` (F12d2 T6) con los mismos datos que el registro de la operación: `fp.operation`, `fp.domain`, `fp.outcome` y
+   * `fp.catalog_code`. Solo los nombres del catálogo llegan al span: una operación desconocida se llama `desconocida` (el cliente no decide el texto).
+   */
   async execute(request: OperationRequest): Promise<OperationResult> {
-    const started = this.now();
-    const outcome = await this.run(request);
-    this.logger.record({
-      operation: request.operation, domain: domainOf(request.operation), outcome: outcome.ok ? 'ok' : 'error',
-      grpcCode: outcome.ok ? 0 : outcome.error.grpcCode, catalogCode: outcome.ok ? null : outcome.error.catalogCode,
-      ...(outcome.ok ? {} : { source: outcome.error.source }), latencyMs: this.now() - started, correlationId: request.context.correlationId,
-      httpStatus: outcome.ok ? 200 : httpStatusFor(outcome.error), ...(request.context.requestId ? { requestId: request.context.requestId } : {})
+    const known = findOperation(request.operation)?.name;
+    return withSpan(`esb.operacion ${known ?? 'desconocida'}`, { attributes: known ? { 'fp.operation': known, 'fp.domain': domainOf(known) } : {} }, async (span) => {
+      const started = this.now();
+      const outcome = await this.run(request);
+      const httpStatus = outcome.ok ? 200 : httpStatusFor(outcome.error);
+      span.setAttribute('fp.outcome', outcome.ok ? 'ok' : 'error');
+      if (!outcome.ok) {
+        if (outcome.error.catalogCode) span.setAttribute('fp.catalog_code', outcome.error.catalogCode);
+        // Los 4xx son respuestas de negocio esperadas: solo un fallo del lado servidor deja el span en error.
+        if (httpStatus >= 500) markSpanError(span, outcome.error.catalogCode ?? `GRPC_${outcome.error.grpcCode}`);
+      }
+      this.logger.record({
+        operation: request.operation, domain: domainOf(request.operation), outcome: outcome.ok ? 'ok' : 'error',
+        grpcCode: outcome.ok ? 0 : outcome.error.grpcCode, catalogCode: outcome.ok ? null : outcome.error.catalogCode,
+        ...(outcome.ok ? {} : { source: outcome.error.source }), latencyMs: this.now() - started, correlationId: request.context.correlationId,
+        httpStatus, ...(request.context.requestId ? { requestId: request.context.requestId } : {})
+      });
+      return outcome;
     });
-    return outcome;
   }
 
   private async run(request: OperationRequest): Promise<OperationResult> {
