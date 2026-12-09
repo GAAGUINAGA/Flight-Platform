@@ -12,6 +12,8 @@ public enum Finding
     Applied,
     /// <summary>El servidor aún la procesa (o todavía no se ve aplicada): se sigue esperando.</summary>
     Processing,
+    /// <summary>La consulta EXITOSA muestra que no se aplicó (y el servidor no la tiene en curso).</summary>
+    NotApplied,
     /// <summary>La retención / el recurso ya no existe: no se aplicó ni se puede aplicar.</summary>
     Gone,
     /// <summary>La consulta falló o no concluye: se queda «sin confirmar».</summary>
@@ -57,7 +59,7 @@ public static class WriteEngine
         {
             await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(last.RetryAfterSeconds ?? 1, 1, maxWaitSeconds)), time, ct).ConfigureAwait(false);
             var finding = await check(ct).ConfigureAwait(false);
-            if (finding != Finding.Processing) return finding;
+            if (finding is not (Finding.Processing or Finding.NotApplied)) return finding; // «no se aplicó todavía» tras un 409 en curso = el servidor sigue con ella
         }
         return Finding.Processing;
     }

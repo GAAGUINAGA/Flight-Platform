@@ -75,7 +75,10 @@ public sealed record PassCard(string Passenger, string Flight, string Seat, stri
 /// Check-in (E21) y pases (E22). El check-in es una escritura con el patrón de la compra: no se repite si no se supo el resultado (se verifica con E22). Si los pases no cargan después del check-in,
 /// se muestra el resultado y «Ver pases» (E22) sin repetir el check-in. Los pases de una salida futura se guardan cifrados para verlos sin conexión (D13).
 /// </summary>
-public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesService service, SessionReads reads, INavigator nav, OfflinePassStore? offline = null) : Loadable(reads)
+/// <summary>Reglas del pase sin conexión; en la app todas activas. Existen para que el modelo de pruebas demuestre con una mutación que cada una hace falta.</summary>
+public sealed record PassRules(bool DropOnRetirement = true);
+
+public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesService service, SessionReads reads, INavigator nav, OfflinePassStore? offline = null, PassRules? passRules = null) : Loadable(reads)
 {
     public string BookingId { get; private set; } = "";
     public ObservableCollection<PassCard> Passes { get; } = [];
@@ -112,7 +115,7 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
     /// <summary>El servidor manda: sin pases (o pases invalidados) se borra la copia guardada y se quita de la pantalla.</summary>
     private async Task DropSavedAsync(string sub, int stamp)
     {
-        if (offline is null || sub.Length == 0) return;
+        if (offline is null || sub.Length == 0 || passRules is { DropOnRetirement: false }) return;
         await offline.DeleteAsync(sub, BookingId).ConfigureAwait(true);
         if (Reads.Epoch != stamp) return;
         Passes.Clear(); HasPasses = false; OfflineMode = false;
@@ -179,8 +182,20 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
         var stamp = Reads.Epoch; var sub = Reads.Sub ?? "";
         var response = await LoadAsync(ct => api.BoardingPassesAsync(BookingId, ct)).ConfigureAwait(true);
         if (Reads.Epoch != stamp) return;
+        // 409 BOARDING_PASS_NOT_AVAILABLE: el servidor RETIRÓ los pases (o aún no hay): es una invalidación, no una falla de red. Se borra lo guardado y no se muestra sin conexión.
+        if (response is null && LastError?.Code == "BOARDING_PASS_NOT_AVAILABLE")
+        {
+            await DropSavedAsync(sub, stamp).ConfigureAwait(true);
+            if (Reads.Epoch != stamp) return; // el mensaje es de ESTA operación: si cambió la cuenta durante el borrado, no se publica
+            ErrorMessage = null; CanRetry = false; Panel.Set("Aún no hay pases disponibles.", true); return;
+        }
         if (response is null) { await ShowOfflineAsync(sub, stamp).ConfigureAwait(true); return; }
-        if (response.Passes.Count == 0) { await DropSavedAsync(sub, stamp).ConfigureAwait(true); Panel.Set("Aún no hay pases disponibles.", true); return; }
+        if (response.Passes.Count == 0)
+        {
+            await DropSavedAsync(sub, stamp).ConfigureAwait(true);
+            if (Reads.Epoch != stamp) return;
+            Panel.Set("Aún no hay pases disponibles.", true); return;
+        }
         Panel.Set(null); await ShowPassesAsync(response.Passes, stamp).ConfigureAwait(true);
     }
 

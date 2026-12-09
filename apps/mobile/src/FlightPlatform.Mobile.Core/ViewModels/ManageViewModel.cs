@@ -35,7 +35,7 @@ public sealed partial class EffectPanel : ObservableObject
         switch (result.Kind)
         {
             case EffectKind.Completed: Unconfirmed = false; Set(result.Message ?? done); return true;
-            case EffectKind.Pending: Unconfirmed = false; Set(pending); return true;
+            case EffectKind.Pending: Unconfirmed = true; Set(pending); return true; // el servidor la sigue procesando: queda sin resolver y se ofrece «Verificar»
             case EffectKind.Rejected: Unconfirmed = false; Set(result.Message ?? result.Error?.Message, true); return false;
             case EffectKind.QuoteExpired: Unconfirmed = false; Set(AfterSalesService.QuoteExpiredText, true); return false;
             case EffectKind.Unconfirmed:

@@ -31,8 +31,8 @@ public enum EffectKind
     NotAllowed
 }
 
-/// <summary>Las reglas que nunca se rompen (BlockOtherWhileUnconfirmed = como máximo UNA escritura sin resolver POR RESERVA; QueryBeforeResend = consultar antes de cualquier reenvío; ValidateQuoteBeforeSend = nunca enviar una cotización vencida). Existen para que el modelo de pruebas demuestre que CADA una hace falta (con una desactivada encuentra una secuencia que rompe una invariante). En la app están todas activas.</summary>
-public sealed record AfterSalesRules(bool BlockOtherWhileUnconfirmed = true, bool EpochGuard = true, bool QueryBeforeResend = true, bool ValidateQuoteBeforeSend = true);
+/// <summary>Las reglas que nunca se rompen (BlockOtherWhileUnconfirmed = como máximo UNA escritura sin resolver POR RESERVA; QueryBeforeResend = consultar antes de cualquier reenvío; ValidateQuoteBeforeSend = nunca enviar una cotización vencida; PendingStaysUnresolved = un estado intermedio del servidor deja la intención sin resolver; KeepBusyMark = la marca de «en curso» solo la cambia una consulta exitosa con un estado final). Existen para que el modelo de pruebas demuestre que CADA una hace falta (con una desactivada encuentra una secuencia que rompe una invariante). En la app están todas activas.</summary>
+public sealed record AfterSalesRules(bool BlockOtherWhileUnconfirmed = true, bool EpochGuard = true, bool QueryBeforeResend = true, bool ValidateQuoteBeforeSend = true, bool PendingStaysUnresolved = true, bool KeepBusyMark = true);
 
 public sealed record EffectResult(EffectKind Kind, object? Payload = null, BffException? Error = null, string? Message = null);
 
@@ -87,12 +87,12 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
     public Task<EffectResult> AddBaggageAsync(string bookingId, AddBaggageRequest request, int purchasedBefore, CancellationToken ct = default)
         => RunAsync(AfterSalesKind.Baggage, bookingId, Canonical(request), $"{request.PassengerId}|{request.ItineraryId}|{purchasedBefore}|{request.Quantity}", null,
             (key, corr, t) => Box(client.AddBaggageAsync(bookingId, request, key, corr, t)),
-            r => ((AddBaggageResponse)r).Outcome == "COMPLETED", ct);
+            r => ((AddBaggageResponse)r).Outcome == "COMPLETED", ct); // 202 / PENDING: sin resolver
 
     public Task<EffectResult> ChangeSeatsAsync(string bookingId, ChangeSeatsRequest request, CancellationToken ct = default)
         => RunAsync(AfterSalesKind.Seats, bookingId, Canonical(request), string.Join(';', request.Seats.Select(s => $"{s.PassengerId}|{s.SegmentId}|{s.SeatNumber}")), null,
             (key, corr, t) => Box(client.ChangeSeatsAsync(bookingId, request, key, corr, t)),
-            _ => true, ct);
+            r => ((ChangeSeatsResponse)r).Seats.All(seat => seat.Status != "PENDING"), ct); // un asiento con boleto PENDING: sin resolver
 
     /// <summary>Confirma un cambio de fecha. Con una cotización vencida por la HORA no se envía nada (se pide cotizar de nuevo); un reintento de una intención ya enviada sí se permite (la misma clave devuelve el resultado original).</summary>
     public Task<EffectResult> ConfirmDateChangeAsync(string bookingId, DateChangeOffer offer, CancellationToken ct = default)
@@ -115,7 +115,7 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
     public Task<EffectResult> CheckInAsync(string bookingId, CancellationToken ct = default)
         => RunAsync(AfterSalesKind.CheckIn, bookingId, "checkin", "checkin", null,
             (key, corr, t) => Box(client.CheckInAsync(bookingId, key, corr, t)),
-            r => ((CheckInResponse)r).Data.CheckIn.Status == "COMPLETED", ct);
+            r => ((CheckInResponse)r).Data.CheckIn.Status is not ("IN_PROGRESS" or "AVAILABLE" or "NOT_ELIGIBLE"), ct); // IN_PROGRESS: sin resolver
 
     private static async Task<object> Box<T>(Task<T> task) => (await task.ConfigureAwait(false))!;
     private static string Canonical(object request) => JsonSerializer.Serialize(request, request.GetType(), BffClient.Json);
@@ -171,15 +171,14 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         var raw = intents.ProbeOf(action, sub) ?? "";
         var busy = raw.EndsWith(Busy, StringComparison.Ordinal);
         var probe = busy ? raw[..^Busy.Length] : raw;
-        bool? applied;
-        try { applied = await WasAppliedAsync(kind, bookingId, probe, ct).ConfigureAwait(false); }
-        catch (BffException ex) { ThrowIfStale(stamp); return new EffectResult(EffectKind.Unconfirmed, Error: ex); }
+        var finding = await CheckAsync(kind, bookingId, probe, ct).ConfigureAwait(false);
         ThrowIfStale(stamp);
-        switch (applied)
+        switch (finding)
         {
-            case true: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
-            case false when busy: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
-            case false: return null;
+            case Finding.Applied: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
+            case Finding.Processing: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
+            case Finding.NotApplied when busy: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText); // aceptada o «en curso» antes: no se dice «no se realizó» ni se reenvía
+            case Finding.NotApplied: return null;
             default: return new EffectResult(EffectKind.Unconfirmed);
         }
     }
@@ -190,10 +189,14 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         try
         {
             var response = await WriteEngine.SendAsync(time, () => send(intent.IdempotencyKey, intent.CorrelationId, ct), ct, mustStop).ConfigureAwait(false);
+            // El servidor la aceptó y la sigue procesando: se recuerda ANTES de comprobar la época (si la sesión cambió mientras llegaba la respuesta, la intención sigue marcada «en curso»).
+            if (!completed(response) && rules.PendingStaysUnresolved) intents.SetProbe(action, sub, (intent.Probe ?? "").Replace(Busy, "") + Busy);
             ThrowIfStale(stamp);
-            return Done(machine, sub, action, completed(response) ? EffectKind.Completed : EffectKind.Pending, response);
+            return completed(response) ? Done(machine, sub, action, EffectKind.Completed, response) : rules.PendingStaysUnresolved ? Unresolved(machine, intent, sub, action, response) : Done(machine, sub, action, EffectKind.Pending, response);
         }
         catch (BffException ex) { failure = ex; }
+        // Un 409 con Retry-After es «el servidor la tiene EN CURSO»: se recuerda antes de la comprobación de época.
+        if (rules.KeepBusyMark && failure is { Code: "IDEMPOTENCY_KEY_REUSED", RetryAfterSeconds: not null }) intents.SetProbe(action, sub, (intent.Probe ?? "").Replace(Busy, "") + Busy);
         ThrowIfStale(stamp);
 
         if (failure.Code == "IDEMPOTENCY_KEY_REUSED")
@@ -201,18 +204,12 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
             // CON Retry-After: «en curso» → esperar y CONSULTAR el estado (nunca reenviar a ciegas). SIN él: «no confirmada».
             if (failure.RetryAfterSeconds is null) return Uncertain(machine, failure, busy: false, intent, sub, action);
             var probe = (intent.Probe ?? "").Replace(Busy, "");
-            var finding = await WriteEngine.WaitAndCheckAsync(time, failure, InProgressAttempts, MaxInProgressWaitSeconds, async c =>
-            {
-                try { return await WasAppliedAsync(kind, bookingId, probe, c).ConfigureAwait(false) switch { true => Finding.Applied, false => Finding.Processing, _ => Finding.Unknown }; }
-                catch (BffException) { return Finding.Unknown; }
-            }, ct).ConfigureAwait(false);
+            if (rules.KeepBusyMark) intents.SetProbe(action, sub, probe + Busy); // el servidor la tiene EN CURSO: se recuerda YA (si la sesión cambia o la app se cierra mientras se espera, no se pierde)
+            var finding = await WriteEngine.WaitAndCheckAsync(time, failure, InProgressAttempts, MaxInProgressWaitSeconds, c => CheckAsync(kind, bookingId, probe, c), ct).ConfigureAwait(false);
             ThrowIfStale(stamp);
-            switch (finding)
-            {
-                case Finding.Applied: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
-                case Finding.Processing: return Uncertain(machine, failure, busy: true, intent, sub, action);
-                default: return Uncertain(machine, failure, busy: false, intent, sub, action);
-            }
+            if (finding == Finding.Applied) { machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó."); }
+            // Sigue en curso, o la consulta falló: la marca de «en curso» SE CONSERVA. Solo una consulta exitosa con un estado final la cambia.
+            return Uncertain(machine, failure, busy: rules.KeepBusyMark || finding == Finding.Processing, intent, sub, action);
         }
         if (!PurchaseIntents.IsUncertain(failure))
         {
@@ -230,10 +227,19 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         return new EffectResult(kind, payload);
     }
 
+    /// <summary>El servidor aceptó la operación pero la sigue procesando (202, CHANGE_PENDING, CANCELLATION_PENDING, IN_PROGRESS, boleto PENDING): la intención queda SIN RESOLVER y bloquea otras escrituras de la reserva hasta que una consulta confirme un estado final.</summary>
+    private EffectResult Unresolved(OperationMachine machine, Intent intent, string sub, string action, object payload)
+    {
+        machine.TryFire(OperationTrigger.Uncertain);
+        intents.SetProbe(action, sub, (intent.Probe ?? "").Replace(Busy, "") + Busy);
+        return new EffectResult(EffectKind.Pending, payload);
+    }
+
     private EffectResult Uncertain(OperationMachine machine, BffException failure, bool busy, Intent intent, string sub, string action)
     {
         machine.TryFire(OperationTrigger.Uncertain);
         var data = (intent.Probe ?? "").Replace(Busy, "");
+        busy |= rules.KeepBusyMark && (intent.Probe ?? "").EndsWith(Busy, StringComparison.Ordinal); // la marca de «en curso» nunca se pierde por un fallo
         intents.SetProbe(action, sub, busy ? data + Busy : data);
         return new EffectResult(EffectKind.Unconfirmed, Error: failure, Message: busy ? StillProcessingText : null);
     }
@@ -259,15 +265,14 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         try
         {
             using var cts = Link(ct);
-            bool? applied;
-            try { applied = await WasAppliedAsync(kind, bookingId, probe, cts.Token).ConfigureAwait(false); }
-            catch (BffException ex) { ThrowIfStale(stamp); return new EffectResult(EffectKind.Unconfirmed, Error: ex); }
+            var finding = await CheckAsync(kind, bookingId, probe, cts.Token).ConfigureAwait(false);
             ThrowIfStale(stamp);
-            switch (applied)
+            switch (finding)
             {
-                case true: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
-                case false when busy: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
-                case false: return new EffectResult(EffectKind.NotApplied, Message: NotAppliedText);
+                case Finding.Applied: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
+                case Finding.Processing: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
+                case Finding.NotApplied when busy: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
+                case Finding.NotApplied: return new EffectResult(EffectKind.NotApplied, Message: NotAppliedText);
                 default: return new EffectResult(EffectKind.Unconfirmed);
             }
         }
@@ -275,8 +280,18 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         finally { inFlight.Remove(key); scopeBusy.Remove(scope); }
     }
 
-    /// <summary>true = se aplicó; false = no se aplicó; null = no se puede saber con lo que dice el servidor.</summary>
-    private async Task<bool?> WasAppliedAsync(AfterSalesKind kind, string bookingId, string probe, CancellationToken ct)
+    /// <summary>La consulta de estado SIN lanzar: un fallo (red, 5xx) es <see cref="Finding.Unknown"/> (nunca «no se aplicó»).</summary>
+    private async Task<Finding> CheckAsync(AfterSalesKind kind, string bookingId, string probe, CancellationToken ct)
+    {
+        try { return await WasAppliedAsync(kind, bookingId, probe, ct).ConfigureAwait(false); }
+        catch (BffException) { return Finding.Unknown; }
+    }
+
+    /// <summary>
+    /// Applied = estado FINAL aplicado; NotApplied = la consulta exitosa no lo ve aplicado; Processing = el servidor lo muestra en un estado INTERMEDIO (CHANGE_PENDING, CANCELLATION_PENDING);
+    /// Unknown = no se puede saber con lo que dice el servidor.
+    /// </summary>
+    private async Task<Finding> WasAppliedAsync(AfterSalesKind kind, string bookingId, string probe, CancellationToken ct)
     {
         var parts = probe.Split('|');
         switch (kind)
@@ -285,33 +300,33 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
             {
                 var options = await client.BaggageOptionsAsync(bookingId, ct).ConfigureAwait(false);
                 var mine = options.Options.FirstOrDefault(o => o.PassengerId == parts[0] && o.ItineraryId == parts[1]);
-                if (mine is null || !int.TryParse(parts[2], out var before) || !int.TryParse(parts[3], out var qty)) return null;
-                return mine.AlreadyPurchased >= before + qty ? true : mine.AlreadyPurchased == before ? false : null;
+                if (mine is null || !int.TryParse(parts[2], out var before) || !int.TryParse(parts[3], out var qty)) return Finding.Unknown;
+                return mine.AlreadyPurchased >= before + qty ? Finding.Applied : mine.AlreadyPurchased == before ? Finding.NotApplied : Finding.Unknown;
             }
             case AfterSalesKind.Seats:
             {
                 var detail = (await client.BookingDetailAsync(bookingId, ct).ConfigureAwait(false)).Data.Booking;
                 var targets = probe.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Split('|')).ToList();
                 var matches = targets.Count(t => detail.Passengers.FirstOrDefault(p => p.PassengerId == t[0])?.AssignedSeats.Any(a => a.SegmentId == t[1] && a.SeatNumber == t[2]) == true);
-                return matches == targets.Count ? true : matches == 0 ? false : null;
+                return matches == targets.Count ? Finding.Applied : matches == 0 ? Finding.NotApplied : Finding.Unknown;
             }
             case AfterSalesKind.DateChange:
             {
                 var detail = (await client.BookingDetailAsync(bookingId, ct).ConfigureAwait(false)).Data.Booking;
-                if (detail.Status == BookingStatuses.ChangePending) return null; // el servidor sigue con el cambio
+                if (detail.Status == BookingStatuses.ChangePending) return Finding.Processing; // intermedio: el servidor sigue con el cambio
                 var segment = detail.Itineraries.SelectMany(i => i.Segments).FirstOrDefault(s => s.SegmentId == parts[0]);
-                if (segment is null || !DateTimeOffset.TryParse(parts[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)) return null;
-                return segment.Departure.At.UtcDateTime == at.UtcDateTime;
+                if (segment is null || !DateTimeOffset.TryParse(parts[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)) return Finding.Unknown;
+                return segment.Departure.At.UtcDateTime == at.UtcDateTime ? Finding.Applied : Finding.NotApplied;
             }
             case AfterSalesKind.Cancel:
             {
                 var status = (await client.BookingDetailAsync(bookingId, ct).ConfigureAwait(false)).Data.Booking.Status;
-                return status is BookingStatuses.Cancelled or BookingStatuses.CancellationPending ? true : false;
+                return status == BookingStatuses.Cancelled ? Finding.Applied : status == BookingStatuses.CancellationPending ? Finding.Processing : Finding.NotApplied; // CANCELLATION_PENDING es intermedio
             }
             default:
             {
-                try { return (await client.BoardingPassesAsync(bookingId, ct).ConfigureAwait(false)).Passes.Count > 0; }
-                catch (BffException ex) when (ex.Code == "BOARDING_PASS_NOT_AVAILABLE") { return false; }
+                try { return (await client.BoardingPassesAsync(bookingId, ct).ConfigureAwait(false)).Passes.Count > 0 ? Finding.Applied : Finding.NotApplied; }
+                catch (BffException ex) when (ex.Code == "BOARDING_PASS_NOT_AVAILABLE") { return Finding.NotApplied; }
             }
         }
     }

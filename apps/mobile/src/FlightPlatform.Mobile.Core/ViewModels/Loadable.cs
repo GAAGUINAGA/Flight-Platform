@@ -17,6 +17,8 @@ public abstract partial class Loadable(SessionReads reads) : ObservableObject
     [ObservableProperty] private string? notice;
     /// <summary>La reserva pedida no existe en esta cuenta (404: indistinguible de una ajena).</summary>
     [ObservableProperty] private bool notFound;
+    /// <summary>El error del servidor de la última carga fallida (para decidir por su código, p. ej. un pase retirado).</summary>
+    protected BffException? LastError { get; private set; }
 
     public bool IsLoading => Stage is LoadStage.Loading or LoadStage.Skeleton or LoadStage.WakingMessage or LoadStage.Retrying;
     public bool ShowSkeleton => Stage is LoadStage.Skeleton or LoadStage.WakingMessage or LoadStage.Retrying;
@@ -34,7 +36,7 @@ public abstract partial class Loadable(SessionReads reads) : ObservableObject
     protected async Task<T?> LoadAsync<T>(Func<CancellationToken, Task<T>> operation) where T : class
     {
         current?.Cancel(); current = new CancellationTokenSource(); var token = current.Token;
-        ErrorMessage = null; CanRetry = false; NotFound = false; NeedsLogin = !reads.SignedIn;
+        LastError = null; ErrorMessage = null; CanRetry = false; NotFound = false; NeedsLogin = !reads.SignedIn;
         if (NeedsLogin) { Stage = LoadStage.Idle; return null; }
         var progress = new Progress<LoadStage>(value => { if (!token.IsCancellationRequested) Stage = value; });
         try { var result = await reads.RunAsync(operation, progress, token).ConfigureAwait(true); Stage = LoadStage.Idle; return result; }
@@ -42,7 +44,7 @@ public abstract partial class Loadable(SessionReads reads) : ObservableObject
         catch (OperationCanceledException) { Stage = LoadStage.Idle; return null; }
         catch (BffException ex)
         {
-            Stage = LoadStage.Failed; CanRetry = ex.Retryable || ex.Warming;
+            LastError = ex; Stage = LoadStage.Failed; CanRetry = ex.Retryable || ex.Warming;
             NeedsLogin = ex.IsUnauthenticated; NotFound = ex.Category == "NOT_FOUND";
             ErrorMessage = TripFormat.ErrorText(ex, reads.Runner);
             return null;

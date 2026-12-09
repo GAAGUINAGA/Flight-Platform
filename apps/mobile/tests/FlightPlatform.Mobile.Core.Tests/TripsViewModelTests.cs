@@ -435,4 +435,30 @@ public class TripsViewModelTests
         Assert.Equal(Routes.Confirmation, new ResolveResult(ResolveKind.ConfirmedWithDetail).ConfirmedRoute); // con el resultado en memoria
         Assert.Null(new ResolveResult(ResolveKind.ConfirmedWithoutDetail, "ok").ConfirmedRoute); Assert.Null(new ResolveResult(ResolveKind.Cleared).ConfirmedRoute);
     }
+
+    // ---- Auditoría MOVIL #18 ----
+    [Fact]
+    public async Task M18H3_A409BoardingPassNotAvailableFromViewPassesDeletesTheSavedPassAndItNeverReturnsOffline()
+    {
+        var f = new Fixture(); await f.Offline.SaveAsync("user-1", B1, [AfterSalesTests.Pass()], T.Now.AddDays(1), T.Now.AddDays(1).AddHours(1), "XK7P2Q");
+        f.Api.OnDetail = () => DetailOf([BookingActions.CheckIn], null, at: T.Now.AddDays(3).ToString("O")); // pases sin cargar: se muestran los guardados
+        var vm = f.CheckIn(); await vm.LoadAsync(B1); Assert.True(vm.HasPasses);
+        f.Api.OnPasses = () => throw PurchaseTests.Err("BOARDING_PASS_NOT_AVAILABLE", "CONFLICT");
+        await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)vm.LoadPassesCommand).ExecuteAsync(null);
+        Assert.False(vm.HasPasses); Assert.Empty(vm.Passes); Assert.Null(await f.Offline.LoadAsync("user-1", B1)); Assert.Equal("Aún no hay pases disponibles.", vm.Panel.Message);
+        f.Api.OnDetail = () => throw PurchaseTests.Net();
+        var again = f.CheckIn(); await RunAsync(again.LoadAsync(B1), f);
+        Assert.False(again.HasPasses); Assert.False(again.OfflineMode);
+    }
+
+    [Fact]
+    public async Task M18H3_ANetworkFailureOfViewPassesStillShowsTheSavedPass()
+    {
+        var f = new Fixture(); await f.Offline.SaveAsync("user-1", B1, [AfterSalesTests.Pass()], T.Now.AddDays(1), T.Now.AddDays(1).AddHours(1));
+        f.Api.OnDetail = () => DetailOf([BookingActions.CheckIn], null, at: T.Now.AddDays(3).ToString("O"));
+        var vm = f.CheckIn(); await vm.LoadAsync(B1);
+        f.Api.OnPasses = () => throw PurchaseTests.Net();
+        await RunAsync(((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)vm.LoadPassesCommand).ExecuteAsync(null), f);
+        Assert.True(vm.HasPasses); Assert.NotNull(await f.Offline.LoadAsync("user-1", B1));
+    }
 }

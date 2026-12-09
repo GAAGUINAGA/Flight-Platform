@@ -141,7 +141,9 @@ public class AfterSalesTests
         var f = new Fixture(); f.Api.OnCancel = _ => throw PurchaseTests.Net();
         await f.Service.CancelAsync(Booking, Quote(T.Now.AddMinutes(10)), "CUSTOMER_REQUEST", null);
         Assert.Equal(EffectKind.NotApplied, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
-        f.Api.OnDetail = () => Detail("CANCELLATION_PENDING");
+        f.Api.OnDetail = () => Detail("CANCELLATION_PENDING"); // intermedio: sigue en proceso
+        Assert.Equal(EffectKind.StillProcessing, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
+        f.Api.OnDetail = () => Detail("CANCELLED");
         Assert.Equal(EffectKind.Completed, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
         Assert.Equal(1, f.Api.Count("cancel"));
         var g = new Fixture(); g.Api.OnCheckIn = _ => throw PurchaseTests.Net();
@@ -325,14 +327,77 @@ public class AfterSalesTests
 
     // ---- Estados ----
     [Fact]
-    public async Task OutcomePendingIsReportedAndTheIntentIsClosed()
+    public async Task OutcomePendingIsReportedAndTheIntentStaysUnresolvedUntilAFinalState()
     {
         var f = new Fixture(); f.Api.OnDateChange = _ => AfterSalesTests.Changed("PENDING");
         var result = await f.Service.ConfirmDateChangeAsync(Booking, Offer(T.Now.AddMinutes(5)));
-        Assert.Equal(EffectKind.Pending, result.Kind); Assert.False(f.Service.HasUnconfirmed(AfterSalesKind.DateChange, Booking));
-        f.Api.OnCancel = _ => new CancelBookingResponse(Booking, "XK7P2Q", "CANCELLATION_PENDING");
-        Assert.Equal(EffectKind.Pending, (await f.Service.CancelAsync(Booking, Quote(T.Now.AddMinutes(5)), "OTHER", null)).Kind);
+        Assert.Equal(EffectKind.Pending, result.Kind); Assert.True(f.Service.HasUnconfirmed(AfterSalesKind.DateChange, Booking)); // MOVIL #18 H1
     }
+
+    // ---- Auditoría MOVIL #18 ----
+    [Fact]
+    public async Task M18H1_ACancellationPendingKeepsTheIntentUnresolvedAndBlocksOtherWritesUntilAFinalState()
+    {
+        var f = new Fixture(); f.Api.OnCancel = _ => new CancelBookingResponse(Booking, "XK7P2Q", "CANCELLATION_PENDING");
+        var cancel = await f.Service.CancelAsync(Booking, Quote(T.Now.AddMinutes(5)), "OTHER", null);
+        Assert.Equal(EffectKind.Pending, cancel.Kind); Assert.True(f.Service.HasUnconfirmed(AfterSalesKind.Cancel, Booking));
+        var seats = await f.Service.ChangeSeatsAsync(Booking, new ChangeSeatsRequest([new SeatChange("p1", "s1", "14C")]));
+        Assert.Equal(EffectKind.NotAllowed, seats.Kind); Assert.Equal(0, f.Api.Count("seats"));
+        f.Api.OnDetail = () => Detail("CANCELLATION_PENDING"); // intermedio: sigue bloqueado
+        Assert.Equal(EffectKind.StillProcessing, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
+        Assert.Equal(EffectKind.NotAllowed, (await f.Service.ChangeSeatsAsync(Booking, new ChangeSeatsRequest([new SeatChange("p1", "s1", "14C")]))).Kind);
+        f.Api.OnDetail = () => Detail("CANCELLED"); // final
+        Assert.Equal(EffectKind.Completed, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
+        Assert.False(f.Service.AnyUnconfirmed(Booking)); Assert.Equal(0, f.Api.Count("cancel") - 1);
+    }
+
+    [Theory]
+    [InlineData("baggage")] [InlineData("seats")] [InlineData("datechange")] [InlineData("checkin")]
+    public async Task M18H1_EveryIntermediateStateOfTheContractLeavesTheIntentUnresolved(string op)
+    {
+        var f = new Fixture();
+        f.Api.OnBaggage = _ => new AddBaggageResponse("PENDING", "p1", "i1");                                        // 202
+        f.Api.OnSeats = _ => new ChangeSeatsResponse(Booking, [new ChangedSeat("p1", "s1", "14C", "PENDING")]);     // boleto PENDING
+        f.Api.OnDateChange = _ => AfterSalesTests.Changed("PENDING");                                                // 202 CHANGE_PENDING
+        f.Api.OnCheckIn = _ => new CheckInResponse(new CheckInData(new CheckInResult(Booking, "IN_PROGRESS", []), []), []); // IN_PROGRESS
+        var kind = op switch { "baggage" => AfterSalesKind.Baggage, "seats" => AfterSalesKind.Seats, "datechange" => AfterSalesKind.DateChange, _ => AfterSalesKind.CheckIn };
+        var result = op switch
+        {
+            "baggage" => await f.Service.AddBaggageAsync(Booking, Bag, 1),
+            "seats" => await f.Service.ChangeSeatsAsync(Booking, new ChangeSeatsRequest([new SeatChange("p1", "s1", "14C")])),
+            "datechange" => await f.Service.ConfirmDateChangeAsync(Booking, Offer(T.Now.AddMinutes(5))),
+            _ => await f.Service.CheckInAsync(Booking)
+        };
+        Assert.Equal(EffectKind.Pending, result.Kind); Assert.True(f.Service.HasUnconfirmed(kind, Booking));
+        var other = op == "checkin" ? await f.Service.CancelAsync(Booking, Quote(T.Now.AddMinutes(5)), "OTHER", null) : await f.Service.CheckInAsync(Booking);
+        Assert.Equal(EffectKind.NotAllowed, other.Kind);
+    }
+
+    [Fact]
+    public async Task M18H1_ABaggageAcceptedButNotYetCountedIsNeverReportedAsNotDoneNorResent()
+    {
+        var f = new Fixture(); f.Api.OnBaggage = _ => new AddBaggageResponse("PENDING", "p1", "i1");
+        await f.Service.AddBaggageAsync(Booking, Bag, 1);
+        Assert.Equal(EffectKind.StillProcessing, (await f.Service.VerifyAsync(AfterSalesKind.Baggage, Booking)).Kind); // alreadyPurchased aún 1
+        Assert.Equal(EffectKind.StillProcessing, (await f.Service.AddBaggageAsync(Booking, Bag, 1)).Kind); Assert.Equal(1, f.Api.Count("baggage"));
+    }
+
+    [Fact]
+    public async Task M18H2_AFailedQueryAfter409KeepsTheInProgressMarkAndNeverResends()
+    {
+        var f = new Fixture(); f.Api.OnCancel = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 1);
+        f.Api.OnDetail = () => throw PurchaseTests.Net(); // la consulta falla
+        var quote = Quote(T.Now.AddMinutes(30));
+        var first = await T.Drive(f.Service.CancelAsync(Booking, quote, "OTHER", null), f.Time, TimeSpan.FromSeconds(1));
+        Assert.Equal(EffectKind.Unconfirmed, first.Kind); Assert.Equal(AfterSalesService.StillProcessingText, first.Message);
+        f.Api.OnDetail = () => Detail("CONFIRMED"); // ahora la consulta responde, pero NO es un estado final
+        var retry = await f.Service.CancelAsync(Booking, quote, "OTHER", null);
+        Assert.Equal(EffectKind.StillProcessing, retry.Kind); Assert.Equal(1, f.Api.Count("cancel")); // no hubo otro POST
+        Assert.Equal(EffectKind.StillProcessing, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
+        f.Api.OnDetail = () => Detail("CANCELLED");
+        Assert.Equal(EffectKind.Completed, (await f.Service.VerifyAsync(AfterSalesKind.Cancel, Booking)).Kind);
+    }
+
 
     [Fact]
     public async Task AWarmingServerIsRetriedWithTheSameKeyWithoutDuplicating()
