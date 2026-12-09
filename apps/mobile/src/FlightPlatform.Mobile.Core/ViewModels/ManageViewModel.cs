@@ -43,6 +43,7 @@ public sealed partial class EffectPanel : ObservableObject
                 Set(result.Message ?? "No pudimos confirmar si se realizó. No lo repitas: toca «Verificar» en unos segundos.", true); return false;
             case EffectKind.StillProcessing: Unconfirmed = true; Set(AfterSalesService.StillProcessingText, true); return false;
             case EffectKind.NotApplied: Unconfirmed = true; NotApplied = true; Set(AfterSalesService.NotAppliedText, true); return false;
+            case EffectKind.PassRetired: Unconfirmed = false; Set(result.Message ?? AfterSalesService.PassRetiredText, true); return false;
             case EffectKind.NotAllowed: Set(result.Message ?? "Ahora no se puede enviar. Verifica la operación anterior.", true); return false;
             default: return false; // Discarded: era de otra sesión, no se toca nada
         }

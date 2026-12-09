@@ -25,6 +25,8 @@ public enum EffectKind
     NotApplied,
     /// <summary>El servidor sigue procesando la petición original: ni «no se realizó» ni se habilita otra; se vuelve a verificar.</summary>
     StillProcessing,
+    /// <summary>El servidor RETIRÓ los pases (409 BOARDING_PASS_NOT_AVAILABLE): el check-in ya no es lo que importa. No se dice «no se realizó»: el pase ya no está disponible y la copia guardada debe borrarse.</summary>
+    PassRetired,
     /// <summary>La respuesta llegó cuando la sesión ya era otra: se descartó sin tocar nada.</summary>
     Discarded,
     /// <summary>La máquina no permite enviar ahora (otra operación en curso, o hay otra sin verificar): no se envió nada.</summary>
@@ -49,6 +51,7 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
     public static readonly TimeSpan WarmingBudget = WriteEngine.WarmingBudget;
     public static readonly TimeSpan WarmingEvery = WriteEngine.WarmingEvery;
     public const string BlockedText = "Tienes una operación sin confirmar en esta reserva. Verifícala antes de hacer otra: así no se cobra dos veces.";
+    public const string PassRetiredText = "El pase ya no está disponible.";
     public const string StillProcessingText = "Tu solicitud sigue procesándose. Espera unos segundos y vuelve a verificar.";
     public const string NotAppliedText = "No se realizó. Puedes reintentar.";
     public const string QuoteExpiredText = "La cotización venció. Pídela de nuevo.";
@@ -176,6 +179,7 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         switch (finding)
         {
             case Finding.Applied: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
+            case Finding.Retired: return Retired(machine, sub, action);
             case Finding.Processing: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
             case Finding.NotApplied when busy: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText); // aceptada o «en curso» antes: no se dice «no se realizó» ni se reenvía
             case Finding.NotApplied: return null;
@@ -208,6 +212,7 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
             var finding = await WriteEngine.WaitAndCheckAsync(time, failure, InProgressAttempts, MaxInProgressWaitSeconds, c => CheckAsync(kind, bookingId, probe, c), ct).ConfigureAwait(false);
             ThrowIfStale(stamp);
             if (finding == Finding.Applied) { machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó."); }
+            if (finding == Finding.Retired) return Retired(machine, sub, action);
             // Sigue en curso, o la consulta falló: la marca de «en curso» SE CONSERVA. Solo una consulta exitosa con un estado final la cambia.
             return Uncertain(machine, failure, busy: rules.KeepBusyMark || finding == Finding.Processing, intent, sub, action);
         }
@@ -219,6 +224,13 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
             return new EffectResult(expired ? EffectKind.QuoteExpired : EffectKind.Rejected, Error: failure, Message: expired ? QuoteExpiredText : failure.Message);
         }
         return Uncertain(machine, failure, busy: false, intent, sub, action);
+    }
+
+    /// <summary>Un único tratamiento para «el servidor retiró los pases»: la intención se cierra (el check-in ya no está pendiente) y el resultado es <see cref="EffectKind.PassRetired"/>.</summary>
+    private EffectResult Retired(OperationMachine machine, string sub, string action)
+    {
+        machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub);
+        return new EffectResult(EffectKind.PassRetired, Message: PassRetiredText);
     }
 
     private EffectResult Done(OperationMachine machine, string sub, string action, EffectKind kind, object payload)
@@ -270,6 +282,7 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
             switch (finding)
             {
                 case Finding.Applied: machine.TryFire(OperationTrigger.Applied); intents.Close(action, sub); return new EffectResult(EffectKind.Completed, Message: "Tu operación sí se realizó.");
+                case Finding.Retired: return Retired(machine, sub, action);
                 case Finding.Processing: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
                 case Finding.NotApplied when busy: return new EffectResult(EffectKind.StillProcessing, Message: StillProcessingText);
                 case Finding.NotApplied: return new EffectResult(EffectKind.NotApplied, Message: NotAppliedText);
@@ -326,7 +339,7 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
             default:
             {
                 try { return (await client.BoardingPassesAsync(bookingId, ct).ConfigureAwait(false)).Passes.Count > 0 ? Finding.Applied : Finding.NotApplied; }
-                catch (BffException ex) when (ex.Code == "BOARDING_PASS_NOT_AVAILABLE") { return Finding.NotApplied; }
+                catch (BffException ex) when (BoardingPassRetirement.Is(ex)) { return Finding.Retired; }
             }
         }
     }
@@ -339,4 +352,14 @@ public sealed class AfterSalesService(IAfterSalesClient client, PurchaseIntents 
         intents.Close(action, sub);
         MachineFor(kind, bookingId).TryFire(OperationTrigger.Rejected);
     }
+}
+
+/// <summary>
+/// ÚNICO lugar que decide si una respuesta del servidor significa «los pases fueron retirados» (contrato v2: 409 BOARDING_PASS_NOT_AVAILABLE en E22; el check-in E21 usa el mismo código).
+/// Lo usan Ver pases, el check-in, «Verificar» y la recuperación: ninguno compara el código por su cuenta.
+/// </summary>
+public static class BoardingPassRetirement
+{
+    public const string Code = "BOARDING_PASS_NOT_AVAILABLE";
+    public static bool Is(BffException? error) => error?.Code == Code;
 }

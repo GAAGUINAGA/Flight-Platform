@@ -8,6 +8,8 @@ public sealed class WriteAbortedException() : InvalidOperationException("El env�
 /// <summary>Lo que dice la CONSULTA de estado tras un 409 con Retry-After o una respuesta perdida.</summary>
 public enum Finding
 {
+    /// <summary>El servidor RETIRÓ los pases (<see cref="BoardingPassRetirement"/>): ni «se aplicó» ni «no se realizó».</summary>
+    Retired,
     /// <summary>Se aplicó.</summary>
     Applied,
     /// <summary>El servidor aún la procesa (o todavía no se ve aplicada): se sigue esperando.</summary>

@@ -121,6 +121,15 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
         Passes.Clear(); HasPasses = false; OfflineMode = false;
     }
 
+    /// <summary>ÚNICO tratamiento de «el servidor retiró los pases»: se borra el pase guardado YA, se quita de la pantalla y se informa (nunca «no se realizó»).</summary>
+    private async Task RetirePassesAsync(string sub, int stamp, string? message = null)
+    {
+        await DropSavedAsync(sub, stamp).ConfigureAwait(true);
+        if (Reads.Epoch != stamp) return; // el mensaje es de ESTA operación: si cambió la cuenta durante el borrado, no se publica
+        Passes.Clear(); HasPasses = false; OfflineMode = false; CanCheckIn = false; ErrorMessage = null; CanRetry = false;
+        Panel.Unconfirmed = false; Panel.NotApplied = false; Panel.Set(message ?? AfterSalesService.PassRetiredText, true);
+    }
+
     /// <summary>Sin conexión: los pases guardados en este teléfono (solo de una salida futura, de esta cuenta).</summary>
     private async Task ShowOfflineAsync(string sub, int stamp)
     {
@@ -161,6 +170,7 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
         {
             var result = await service.CheckInAsync(BookingId).ConfigureAwait(true);
             if (Reads.Epoch != stamp) return;
+            if (result.Kind == EffectKind.PassRetired || result.Kind == EffectKind.Rejected && BoardingPassRetirement.Is(result.Error)) { await RetirePassesAsync(Reads.Sub ?? "", stamp).ConfigureAwait(true); return; }
             var done = Panel.Apply(result, "Check-in completado.", "Tu check-in se está procesando.");
             if (result.Payload is CheckInResponse response)
             {
@@ -183,12 +193,7 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
         var response = await LoadAsync(ct => api.BoardingPassesAsync(BookingId, ct)).ConfigureAwait(true);
         if (Reads.Epoch != stamp) return;
         // 409 BOARDING_PASS_NOT_AVAILABLE: el servidor RETIRÓ los pases (o aún no hay): es una invalidación, no una falla de red. Se borra lo guardado y no se muestra sin conexión.
-        if (response is null && LastError?.Code == "BOARDING_PASS_NOT_AVAILABLE")
-        {
-            await DropSavedAsync(sub, stamp).ConfigureAwait(true);
-            if (Reads.Epoch != stamp) return; // el mensaje es de ESTA operación: si cambió la cuenta durante el borrado, no se publica
-            ErrorMessage = null; CanRetry = false; Panel.Set("Aún no hay pases disponibles.", true); return;
-        }
+        if (response is null && BoardingPassRetirement.Is(LastError)) { await RetirePassesAsync(sub, stamp, "Aún no hay pases disponibles.").ConfigureAwait(true); return; }
         if (response is null) { await ShowOfflineAsync(sub, stamp).ConfigureAwait(true); return; }
         if (response.Passes.Count == 0)
         {
@@ -206,7 +211,10 @@ public sealed partial class CheckInViewModel(IAfterSalesClient api, AfterSalesSe
         Panel.Busy = true;
         try
         {
+            var stamp = Reads.Epoch; var sub = Reads.Sub ?? "";
             var result = await service.VerifyAsync(AfterSalesKind.CheckIn, BookingId).ConfigureAwait(true);
+            if (Reads.Epoch != stamp) return;
+            if (result.Kind == EffectKind.PassRetired) { Panel.Busy = false; await RetirePassesAsync(sub, stamp).ConfigureAwait(true); return; }
             var done = Panel.Apply(result, "Sí se realizó el check-in.", "Se está procesando.");
             Panel.Busy = false; if (done) await LoadAsync(BookingId).ConfigureAwait(true);
         }

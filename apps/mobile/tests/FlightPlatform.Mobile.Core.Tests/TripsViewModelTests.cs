@@ -461,4 +461,67 @@ public class TripsViewModelTests
         await RunAsync(((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)vm.LoadPassesCommand).ExecuteAsync(null), f);
         Assert.True(vm.HasPasses); Assert.NotNull(await f.Offline.LoadAsync("user-1", B1));
     }
+
+    // ---- MOVIL #19, H3: un solo tratamiento de «pase retirado» en TODOS los caminos que leen pases ----
+    private static Task Exec(CommunityToolkit.Mvvm.Input.IAsyncRelayCommand c) => c.ExecuteAsync(null);
+
+    private static async Task<(Fixture F, CheckInViewModel Vm)> WithSavedPass()
+    {
+        var f = new Fixture(); await f.Offline.SaveAsync("user-1", B1, [AfterSalesTests.Pass()], T.Now.AddDays(1), T.Now.AddDays(1).AddHours(1), "XK7P2Q");
+        f.Api.OnDetail = () => DetailOf([BookingActions.CheckIn], null, at: T.Now.AddDays(3).ToString("O"));
+        var vm = f.CheckIn(); await vm.LoadAsync(B1); Assert.True(vm.HasPasses);
+        return (f, vm);
+    }
+
+    private static async Task AssertRetiredEverywhere(Fixture f, CheckInViewModel vm)
+    {
+        Assert.False(vm.HasPasses); Assert.Empty(vm.Passes); Assert.Null(await f.Offline.LoadAsync("user-1", B1));
+        Assert.DoesNotContain("No se realizó", vm.Panel.Message ?? "");
+        f.Api.OnDetail = () => throw PurchaseTests.Net(); f.Api.OnPasses = () => throw PurchaseTests.Net();
+        var again = f.CheckIn(); await RunAsync(again.LoadAsync(B1), f);
+        Assert.False(again.HasPasses); Assert.False(again.OfflineMode);
+    }
+
+    [Fact]
+    public async Task M19H3_VerifyCheckInMustInvalidateRetiredPass()
+    {
+        var (f, vm) = await WithSavedPass();
+        f.Api.OnCheckIn = _ => throw PurchaseTests.Net();
+        await RunAsync(Exec(vm.CheckInCommand), f); Assert.True(vm.Panel.Unconfirmed);
+        f.Api.OnPasses = () => throw PurchaseTests.Err("BOARDING_PASS_NOT_AVAILABLE", "CONFLICT");
+        await RunAsync(Exec(vm.VerifyCommand), f);
+        Assert.Equal(AfterSalesService.PassRetiredText, vm.Panel.Message); Assert.False(vm.Panel.Unconfirmed); Assert.False(f.Service.HasUnconfirmed(AfterSalesKind.CheckIn, B1));
+        await AssertRetiredEverywhere(f, vm);
+    }
+
+    public enum PassPath { ViewPasses, CheckInRejected, VerifyAfterLostResponse, VerifyAfterInProgress409 }
+
+    [Theory]
+    [InlineData(PassPath.ViewPasses)]
+    [InlineData(PassPath.CheckInRejected)]
+    [InlineData(PassPath.VerifyAfterLostResponse)]
+    [InlineData(PassPath.VerifyAfterInProgress409)]
+    public async Task M19H3_EveryPathThatReadsPassesTreatsARetirementTheSameWay(PassPath path)
+    {
+        var (f, vm) = await WithSavedPass();
+        var retired = PurchaseTests.Err("BOARDING_PASS_NOT_AVAILABLE", "CONFLICT");
+        switch (path)
+        {
+            case PassPath.ViewPasses: f.Api.OnPasses = () => throw retired; await RunAsync(Exec(vm.LoadPassesCommand), f); break;
+            case PassPath.CheckInRejected: f.Api.OnCheckIn = _ => throw retired; await RunAsync(Exec(vm.CheckInCommand), f); break;
+            case PassPath.VerifyAfterLostResponse:
+                f.Api.OnCheckIn = _ => throw PurchaseTests.Net(); await RunAsync(Exec(vm.CheckInCommand), f);
+                f.Api.OnPasses = () => throw retired; await RunAsync(Exec(vm.VerifyCommand), f); break;
+            default:
+                f.Api.OnCheckIn = _ => throw PurchaseTests.Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 1); f.Api.OnPasses = () => throw retired;
+                await RunAsync(Exec(vm.CheckInCommand), f); break;
+        }
+        await AssertRetiredEverywhere(f, vm);
+    }
+
+    [Fact(Skip = "Riesgo aceptado → M4 (MOVIL #19 H1): con el check-in en curso y su reintento recibiendo 409 CHECK_IN_NOT_AVAILABLE, una cancelación posterior puede enviarse; el servidor las serializa y el resultado es el que pidió el usuario.")]
+    public Task M19H1_ACancellationAfterACheckInRetryRejectedBy409IsNotBlocked() => Task.CompletedTask;
+
+    [Fact(Skip = "Riesgo aceptado → M4 (MOVIL #19 H2): un cambio de asiento que falla (SEAT_TAKEN) tras un 409 «en curso» puede dejar la intención bloqueada; M4 agrega una forma de descartarla.")]
+    public Task M19H2_ASeatChangeRejectedAfterAnInProgress409CanBeDiscarded() => Task.CompletedTask;
 }
