@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { GatewayClient } from '../src/application/gateway-client';
+import { BookingsService } from '../src/application/bookings-service';
 import { MobileService } from '../src/application/mobile-service';
 import { GatewayNetworkError, type Clock, type GatewayPort, type GatewayRequest, type GatewayResponse, type TokenVerifier, type Viewer } from '../src/application/ports';
 import { createApp, type AppDeps } from '../src/infrastructure/app';
@@ -41,7 +42,7 @@ export async function harness(options: { config?: Partial<BffConfig>; handler?: 
   const clock = new FakeClock(); const gateway = new FakeGateway(options.handler); const logger = new MemoryLogger(); const telemetry = new NoopTelemetry();
   const client = new GatewayClient(gateway, { timeoutMs: config.gatewayTimeoutMs, writeTimeoutMs: config.gatewayWriteTimeoutMs, coldTimeoutMs: config.gatewayColdTimeoutMs, coldAfterMs: config.gatewayColdAfterMs }, clock, telemetry);
   const service = new MobileService(client, { minAppVersion: config.minAppVersion, envName: config.envName, checkIn: { openHours: config.checkInOpenHours, closeMinutes: config.checkInCloseMinutes }, testPaymentScenarios: config.testPaymentScenarios }, clock, config.healthDeepTimeoutMs);
-  const deps: AppDeps = { config, service, gateway: client, verifier: options.verifier ?? verifier, logger, limiter: new RateLimiter(() => clock.now()), telemetry, clock };
+  const deps: AppDeps = { config, service, bookings: new BookingsService(client, clock), gateway: client, verifier: options.verifier ?? verifier, logger, limiter: new RateLimiter(() => clock.now()), telemetry, clock };
   const app = await createApp(deps); await app.init();
   return { app, gateway, clock, logger, client, deps };
 }

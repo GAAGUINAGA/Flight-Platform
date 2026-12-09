@@ -1,0 +1,179 @@
+{
+  "request": {
+    "seats": [
+      {
+        "passengerId": "p1",
+        "segmentId": "seg-1",
+        "seatNumber": "14C"
+      }
+    ]
+  },
+  "responses": {
+    "200": {
+      "bookingId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "seats": [
+        {
+          "passengerId": "p1",
+          "segmentId": "seg-1",
+          "previousSeatNumber": "12A",
+          "seatNumber": "14C",
+          "status": "TICKETED"
+        }
+      ]
+    },
+    "400": {
+      "error": {
+        "code": "VALIDATION_FAILED",
+        "category": "VALIDATION",
+        "message": "Revisa los datos ingresados.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [
+          {
+            "path": "passengers.0.documentNumber",
+            "passengerIndex": 0,
+            "passengerId": "p1",
+            "field": "documentNumber",
+            "uiField": "documentNumber",
+            "itemIndex": null,
+            "reason": "INVALID_FORMAT"
+          }
+        ]
+      }
+    },
+    "401": {
+      "error": {
+        "code": "UNAUTHENTICATED",
+        "category": "UNAUTHENTICATED",
+        "message": "Inicia sesión para continuar.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "403": {
+      "error": {
+        "code": "FORBIDDEN",
+        "category": "FORBIDDEN",
+        "message": "No tienes permiso para esta acción.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "404": {
+      "error": {
+        "code": "NOT_FOUND",
+        "category": "NOT_FOUND",
+        "message": "No encontramos lo que buscas.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "409": {
+      "error": {
+        "code": "IDEMPOTENCY_KEY_REUSED",
+        "category": "CONFLICT",
+        "message": "Esta operación ya se está procesando o se envió con otros datos.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [],
+        "retryAfterSeconds": 5
+      }
+    },
+    "410": {
+      "error": {
+        "code": "HOLD_EXPIRED",
+        "category": "GONE",
+        "message": "El tiempo para completar la compra venció. Realiza una nueva búsqueda.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "413": {
+      "error": {
+        "code": "PAYLOAD_TOO_LARGE",
+        "category": "VALIDATION",
+        "message": "La petición es demasiado grande.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "415": {
+      "error": {
+        "code": "UNSUPPORTED_MEDIA_TYPE",
+        "category": "VALIDATION",
+        "message": "La petición debe ser JSON.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "422": {
+      "error": {
+        "code": "DOCUMENT_EXPIRED",
+        "category": "UNPROCESSABLE",
+        "message": "El documento de uno de los pasajeros está vencido.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "429": {
+      "error": {
+        "code": "RATE_LIMIT_EXCEEDED",
+        "category": "RATE_LIMITED",
+        "message": "Hiciste demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [],
+        "retryAfterSeconds": 12
+      }
+    },
+    "500": {
+      "error": {
+        "code": "INTERNAL_ERROR",
+        "category": "INTERNAL",
+        "message": "Ocurrió un error inesperado. Inténtalo de nuevo.",
+        "retryable": false,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "502": {
+      "error": {
+        "code": "BAD_GATEWAY",
+        "category": "UNAVAILABLE",
+        "message": "El servicio respondió algo inesperado. Inténtalo en unos segundos.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    },
+    "503": {
+      "error": {
+        "code": "GATEWAY_UNAVAILABLE",
+        "category": "UNAVAILABLE",
+        "message": "No pudimos comunicarnos con el servicio. Inténtalo en unos segundos.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": [],
+        "retryAfterSeconds": 5,
+        "warming": true
+      }
+    },
+    "504": {
+      "error": {
+        "code": "GATEWAY_TIMEOUT",
+        "category": "UNAVAILABLE",
+        "message": "El servicio tardó demasiado en responder. Inténtalo en unos segundos.",
+        "retryable": true,
+        "correlationId": "3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f",
+        "fields": []
+      }
+    }
+  }
+}

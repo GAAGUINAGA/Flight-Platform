@@ -192,7 +192,7 @@ public partial class PurchaseTests
         var f = new Fixture(); await f.HoldAsync();
         f.Bff.OnBooking = _ => throw Err("IDEMPOTENCY_KEY_REUSED", "CONFLICT", retryAfter: 2);
         var result = await f.Drive(f.Service.BuyAsync());
-        Assert.Equal(BuyKind.Unconfirmed, result.Kind);
+        Assert.Equal(BuyKind.StillProcessing, result.Kind);
         Assert.Equal(1, f.Bff.Count("booking")); Assert.Equal(PurchaseService.InProgressAttempts, f.Bff.Count("status"));
         Assert.True(f.Service.HasPendingPurchase);
     }

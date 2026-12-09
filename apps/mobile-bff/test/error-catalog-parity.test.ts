@@ -35,9 +35,7 @@ const NOT_YET_IN_BFF: Record<string, string> = {
  
  
  
-  BAGGAGE_LIMIT_EXCEEDED: 'postventa (M3)', FARE_NOT_CHANGEABLE: 'postventa (M3)', CHANGE_OFFER_EXPIRED: 'postventa (M3)', QUOTE_EXPIRED: 'postventa (M3)', ALREADY_CANCELLED: 'postventa (M3)',
-  BOOKING_NOT_CANCELLABLE: 'postventa (M3)', CUTOFF_PASSED: 'postventa (M3)', CHECK_IN_NOT_AVAILABLE: 'check-in (M4)', CHECK_IN_FAILED: 'check-in (M4)', BOARDING_PASS_NOT_AVAILABLE: 'check-in (M4)',
-  FLIGHT_ALREADY_DEPARTED: 'check-in / estado (M3-M4)', FLIGHT_CANCELLED: 'check-in / estado (M3-M4)', INVALID_STATUS_TRANSITION: 'administración: la app no la tiene', FLIGHT_ALREADY_EXISTS: 'administración: la app no la tiene',
+  INVALID_STATUS_TRANSITION: 'administración: la app no la tiene', FLIGHT_ALREADY_EXISTS: 'administración: la app no la tiene',
   FLIGHT_NOT_READY: 'administración: la app no la tiene', PROMOTION_DISCOUNT_OUT_OF_RANGE: 'administración: la app no la tiene'
 };
 
@@ -86,9 +84,9 @@ describe('catálogo de errores del BFF frente al de GraphQL (H5)', () => {
     for (const status of [100, 301, 405, 500, 501, 502, 505, 599]) expect(pick(fromGatewayFailure({ status, body: { code: 'SEAT_TAKEN', detail: 'interno' } }))).toMatchObject({ code: 'BAD_GATEWAY', httpStatus: 502, message: 'El servicio respondió algo inesperado. Inténtalo en unos segundos.' });
     expect(graphql.fromGatewayFailure({ status: 501, body: {} }).httpStatus).toBe(501); // lo que el BFF ya NO hace
   });
-  it('diferencia intencional comprobada: un código de postventa que el BFF aún no tiene (M3) cae al genérico, no al texto de GraphQL', () => {
-    expect(fromGatewayFailure({ status: 409, body: { code: 'QUOTE_EXPIRED' } })).toMatchObject({ code: 'UNKNOWN_GATEWAY_ERROR', message: 'No pudimos completar la operación.' });
-    expect(graphql.fromGatewayFailure({ status: 409, body: { code: 'QUOTE_EXPIRED' } }).code).toBe('QUOTE_EXPIRED');
+  it('diferencia intencional comprobada: un código que la app no tiene (administración) cae al genérico, no al texto de GraphQL', () => {
+    expect(fromGatewayFailure({ status: 409, body: { code: 'INVALID_STATUS_TRANSITION' } })).toMatchObject({ code: 'UNKNOWN_GATEWAY_ERROR', message: 'No pudimos completar la operación.' });
+    expect(graphql.fromGatewayFailure({ status: 409, body: { code: 'INVALID_STATUS_TRANSITION' } }).code).toBe('INVALID_STATUS_TRANSITION');
   });
 });
 const pick = (e: { code: string; category: string; message: string; httpStatus: number; retryAfterSeconds: number | null }): Record<string, unknown> => ({ code: e.code, category: e.category, message: e.message, httpStatus: e.httpStatus, retryAfterSeconds: e.retryAfterSeconds });

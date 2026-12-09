@@ -5,6 +5,8 @@ Proxy + BFF + Aggregator entre la app Android y el API Gateway. Diseño: `docs/d
 No se toca el `package.json` ni el lock de la raíz.
 
 M1: E01 `GET /mobile/v1/health`, E02 `GET /mobile/v1/config`, E03 `POST /mobile/v1/flights/search`, E05 `GET /mobile/v1/flights/{n}/status`,
+M3 (mis viajes y postventa): E07 `GET /mobile/v1/home`, E12 `GET /mobile/v1/bookings`, E13 `GET /mobile/v1/bookings/{id}`, E14 `GET …/baggage-options`, E15 `POST …/baggage`, E16 `PUT …/seats`,
+E17 `POST …/date-change/quotes`, E18 `POST …/date-change`, E19 `GET …/cancellation-quote`, E20 `POST …/cancel`, E21 `POST …/check-in` y E22 `GET …/boarding-passes` (E23 queda fuera; ADR-M3-01).
 E06 `GET /mobile/v1/me`, E24 `POST /mobile/v1/passengers/validate` y E25 `GET /mobile/v1/airports` (la lista de aeropuertos del buscador, la misma de la web). Lista cerrada de rutas del Gateway (`ALLOWED_GATEWAY_ROUTES`): nada de administración.
 
 ## Comandos

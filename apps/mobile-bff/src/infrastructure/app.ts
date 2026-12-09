@@ -1,10 +1,11 @@
 import 'reflect-metadata';
 import { createHash, randomUUID } from 'node:crypto';
-import { Body, Controller, Delete, Get, HttpCode, Inject, Module, Param, Post, Query, Req, Res, type DynamicModule, type INestApplication } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Module, Param, Post, Put, Query, Req, Res, type DynamicModule, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
+import { BookingsService } from '../application/bookings-service';
 import { GatewayClient } from '../application/gateway-client';
 import { MobileService } from '../application/mobile-service';
 import type { Clock, RequestContext, Telemetry, TokenVerifier } from '../application/ports';
@@ -15,7 +16,7 @@ import { contractValidator } from './contract-validator';
 import type { Logger } from './logger';
 import type { RateLimiter } from './rate-limiter';
 
-export interface AppDeps { config: BffConfig; service: MobileService; gateway: GatewayClient; verifier: TokenVerifier; logger: Logger; limiter: RateLimiter; telemetry: Telemetry; clock: Clock }
+export interface AppDeps { config: BffConfig; service: MobileService; bookings: BookingsService; gateway: GatewayClient; verifier: TokenVerifier; logger: Logger; limiter: RateLimiter; telemetry: Telemetry; clock: Clock }
 const DEPS = Symbol('MOBILE_BFF_DEPS');
 const hashOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
@@ -160,6 +161,84 @@ export class MobileController {
   async createBooking(@Req() req: Request, @Res() res: Response, @Body() body: unknown): Promise<void> {
     const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'POST /mobile/v1/bookings' });
     res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.service.createBooking(ctx, req.header('idempotency-key'), body));
+  }
+
+  // ---- M3: mis reservas, postventa, check-in y pases (E07, E12–E22) ----
+  @Get('home')
+  async home(@Req() req: Request, @Res() res: Response): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/home' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.home(ctx));
+  }
+
+  @Get('bookings')
+  async listBookings(@Req() req: Request, @Res() res: Response, @Query() query: unknown): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/bookings' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.list(ctx, query));
+  }
+
+  @Get('bookings/:bookingId')
+  async bookingDetail(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/bookings/:bookingId' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.detail(ctx, id));
+  }
+
+  @Get('bookings/:bookingId/baggage-options')
+  async baggageOptions(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/bookings/:bookingId/baggage-options' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.baggageOptions(ctx, id));
+  }
+
+  @Post('bookings/:bookingId/baggage')
+  @HttpCode(200)
+  async addBaggage(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string, @Body() body: unknown): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'POST /mobile/v1/bookings/:bookingId/baggage' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.addBaggage(ctx, id, req.header('idempotency-key'), body));
+  }
+
+  @Put('bookings/:bookingId/seats')
+  async changeSeats(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string, @Body() body: unknown): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'PUT /mobile/v1/bookings/:bookingId/seats' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.changeSeats(ctx, id, req.header('idempotency-key'), body));
+  }
+
+  @Post('bookings/:bookingId/date-change/quotes')
+  @HttpCode(200)
+  async quoteDateChange(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string, @Body() body: unknown): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'POST /mobile/v1/bookings/:bookingId/date-change/quotes' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.quoteDateChange(ctx, id, body));
+  }
+
+  @Post('bookings/:bookingId/date-change')
+  @HttpCode(200)
+  async confirmDateChange(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string, @Body() body: unknown): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'POST /mobile/v1/bookings/:bookingId/date-change' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.confirmDateChange(ctx, id, req.header('idempotency-key'), body));
+  }
+
+  @Get('bookings/:bookingId/cancellation-quote')
+  async cancellationQuote(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/bookings/:bookingId/cancellation-quote' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.cancellationQuote(ctx, id));
+  }
+
+  @Post('bookings/:bookingId/cancel')
+  @HttpCode(200)
+  async cancelBooking(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string, @Body() body: unknown): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'POST /mobile/v1/bookings/:bookingId/cancel' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.cancel(ctx, id, req.header('idempotency-key'), body));
+  }
+
+  @Post('bookings/:bookingId/check-in')
+  @HttpCode(200)
+  async checkIn(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'POST /mobile/v1/bookings/:bookingId/check-in' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.checkIn(ctx, id, req.header('idempotency-key')));
+  }
+
+  @Get('bookings/:bookingId/boarding-passes')
+  async boardingPasses(@Req() req: Request, @Res() res: Response, @Param('bookingId') id: string): Promise<void> {
+    const { ctx } = await this.begin(req, res, { auth: true, limit: 'auth', operation: 'GET /mobile/v1/bookings/:bookingId/boarding-passes' });
+    res.setHeader('Cache-Control', 'no-store'); reply(res, 200, await this.deps.bookings.passes(ctx, id));
   }
 
   @Post('passengers/validate')

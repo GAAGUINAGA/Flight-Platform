@@ -12,6 +12,9 @@
     BackgroundColor="{StaticResource ColorPrimary}">
 
     <ShellContent Route="main" ContentTemplate="{DataTemplate local:SearchPage}" />
+    <ShellContent Route="home" ContentTemplate="{DataTemplate local:HomePage}" />
+    <ShellContent Route="trips" ContentTemplate="{DataTemplate local:TripsPage}" />
+    <ShellContent Route="status" ContentTemplate="{DataTemplate local:FlightStatusPage}" />
     <ShellContent Route="login" ContentTemplate="{DataTemplate local:LoginPage}" />
     <ShellContent Route="account" ContentTemplate="{DataTemplate local:AccountPage}" />
     <ShellContent Route="newpassword" ContentTemplate="{DataTemplate local:NewPasswordPage}" />

@@ -79,6 +79,23 @@ public static class MauiProgram
 		services.AddTransient<PassengerPage>();
 		services.AddTransient<PaymentPage>();
 		services.AddTransient<ConfirmationPage>();
+		// Mis viajes (M3): lecturas con la política de la sesión, postventa con el patrón de la compra y pases cifrados en el teléfono.
+		services.AddSingleton<Core.AfterSales.SessionReads>();
+		services.AddSingleton<Core.Passes.OfflinePassStore>();
+		services.AddSingleton<Core.AfterSales.AfterSalesService>();
+		services.AddTransient<Core.Bff.IAfterSalesClient>(provider => (Core.Bff.IAfterSalesClient)provider.GetRequiredService<IBffClient>());
+		services.AddTransient<HomeViewModel>();
+		services.AddTransient<TripsViewModel>();
+		services.AddTransient<TripDetailViewModel>();
+		services.AddTransient<ManageViewModel>();
+		services.AddTransient<CheckInViewModel>();
+		services.AddTransient<FlightStatusViewModel>();
+		services.AddTransient<HomePage>();
+		services.AddTransient<TripsPage>();
+		services.AddTransient<TripDetailPage>();
+		services.AddTransient<ManagePage>();
+		services.AddTransient<CheckInPage>();
+		services.AddTransient<FlightStatusPage>();
 		services.AddTransient<LoginViewModel>();
 		services.AddTransient<SearchViewModel>();
 		services.AddTransient<AccountViewModel>();

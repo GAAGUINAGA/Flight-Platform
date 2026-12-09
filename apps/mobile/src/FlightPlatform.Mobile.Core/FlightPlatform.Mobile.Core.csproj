@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <!-- ZXing.Net 0.16.10 (Apache-2.0): codifica el código de barras del pase en el QR y, en las pruebas, lo decodifica para comprobar que es EXACTAMENTE el mismo texto. -->
+    <PackageReference Include="ZXing.Net" Version="0.16.10" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Mis viajes (E12): Próximas / Pasadas / Canceladas, búsqueda por código de reserva y «Ver más». -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.TripsPage"
+             x:DataType="vm:TripsViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Mis viajes">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Tus reservas" Style="{StaticResource Eyebrow}" />
+                    <Label Text="Mis viajes" Style="{StaticResource Heading}" />
+                    <HorizontalStackLayout Spacing="{StaticResource SpaceS2}" BindableLayout.ItemsSource="{x:Static vm:TripsViewModel.Scopes}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ScopeOption">
+                                <Border Style="{StaticResource TabBox}" SemanticProperties.Description="{Binding Label}">
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border" Binding="{Binding IsActive}" Value="True">
+                                            <Setter Property="Stroke" Value="{StaticResource ColorPrimary}" />
+                                            <Setter Property="BackgroundColor" Value="{StaticResource ColorSurfaceSoft}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TripsViewModel}}, Path=PickScopeCommand}" CommandParameter="{Binding .}" />
+                                    </Border.GestureRecognizers>
+                                    <Label Text="{Binding Label}" FontFamily="{StaticResource FontSemibold}" />
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </HorizontalStackLayout>
+                    <Label Text="{Binding Scope.Label, StringFormat='Mostrando: {0}'}" Style="{StaticResource Muted}" AutomationId="scope-label" />
+                    <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                        <Label Text="Código de reserva" Style="{StaticResource FieldLabel}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource SpaceS2}">
+                            <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding Pnr}" MaxLength="12" Placeholder="Ej. XK7P2Q" AutomationId="pnr" ReturnCommand="{Binding LoadCommand}" SemanticProperties.Description="Código de reserva" /></Border>
+                            <Button Grid.Column="1" Text="Buscar" Command="{Binding LoadCommand}" AutomationId="pnr-search" />
+                        </Grid>
+                        <Label Text="{Binding PnrError}" Style="{StaticResource ErrorText}" IsVisible="{Binding HasPnrError}" />
+                    </VerticalStackLayout>
+                    <controls:LoadStateView x:Name="State" Retry="OnRetry" />
+                    <VerticalStackLayout BindingContext="{Binding Saved}" x:DataType="vm:SavedPassesViewModel" IsVisible="{Binding HasItems}" Spacing="{StaticResource SpaceS2}" AutomationId="saved-passes">
+                        <Label Text="Pase guardado en este teléfono" Style="{StaticResource SectionTitle}" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="{StaticResource SpaceS2}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SavedPassRef">
+                                    <Border Style="{StaticResource FareBox}" SemanticProperties.Description="{Binding Title}">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:SavedPassesViewModel}}, Path=OpenCommand}" CommandParameter="{Binding BookingId}" />
+                                        </Border.GestureRecognizers>
+                                        <VerticalStackLayout>
+                                            <Label Text="{Binding Title}" FontFamily="{StaticResource FontSemibold}" />
+                                            <Label Text="{Binding Detail}" Style="{StaticResource Muted}" />
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="{StaticResource SpaceS2}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TripRow">
+                                <Border Style="{StaticResource FareBox}" SemanticProperties.Description="{Binding AccessibleName}">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:TripsViewModel}}, Path=OpenCommand}" CommandParameter="{Binding BookingId}" />
+                                    </Border.GestureRecognizers>
+                                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
+                                        <Label Text="{Binding Route}" FontFamily="{StaticResource FontSemibold}" />
+                                        <Label Grid.Column="1" Text="{Binding Pnr}" Style="{StaticResource PnrText}" HorizontalOptions="End" />
+                                        <Label Grid.Row="1" Text="{Binding Date}" Style="{StaticResource Muted}" />
+                                        <Label Grid.Row="1" Grid.Column="1" Text="{Binding Status}" Style="{StaticResource Muted}" HorizontalOptions="End" />
+                                        <Label Grid.Row="2" Text="{Binding Total}" FontFamily="{StaticResource FontSemibold}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <Label Text="{Binding EmptyText}" Style="{StaticResource Muted}" IsVisible="{Binding IsEmpty}" AutomationId="empty" />
+                    <Button Text="Ver más" Command="{Binding LoadMoreCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding HasMore}" AutomationId="more" />
+                    <ActivityIndicator IsRunning="{Binding LoadingMore}" IsVisible="{Binding LoadingMore}" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>

@@ -17,6 +17,9 @@ public partial class MenuDrawer : ContentView
 	}
 
 	private async void OnSearchTapped(object? sender, TappedEventArgs e) => await GoAsync(AppNav.ToSearchAsync);
+	private async void OnHomeTapped(object? sender, TappedEventArgs e) => await GoAsync(AppNav.ToHomeAsync);
+	private async void OnTripsTapped(object? sender, TappedEventArgs e) => await GoAsync(AppNav.ToTripsAsync);
+	private async void OnStatusTapped(object? sender, TappedEventArgs e) => await GoAsync(AppNav.ToStatusAsync);
 	private async void OnAccountTapped(object? sender, TappedEventArgs e) => await GoAsync(AppNav.ToAccountAsync);
 	private async void OnLoginTapped(object? sender, TappedEventArgs e) => await GoAsync(() => AppNav.ToLoginAsync());
 	private async void OnSignUpTapped(object? sender, TappedEventArgs e) => await GoAsync(() => AppNav.ToLoginAsync(true));

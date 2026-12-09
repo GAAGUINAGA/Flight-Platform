@@ -3,7 +3,9 @@ import { validationFailed, type FieldError } from '../domain/errors';
 
 /** Esquemas estrictos en la frontera (se rechazan claves desconocidas). El Gateway y los servicios vuelven a validar. */
 const iata = z.string().regex(/^[A-Z]{3}$/);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Una fecha de calendario REAL (`2027-13-40` o `2027-02-30` cumplen el patrón pero no existen: no llegan al Gateway). */
+const isRealDate = (value: string): boolean => { const [y, m, d] = value.split('-').map(Number); const at = new Date(Date.UTC(y, m - 1, d)); return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d; };
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, { message: 'fecha inexistente' });
 const opaqueId = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
 const counts = z.strictObject({
   adults: z.number().int().min(1).max(9),
@@ -87,3 +89,23 @@ export const createBookingInput = z.strictObject({
   })).min(1).max(9),
   paymentScenario: z.enum(['ok', 'denied', 'pending']).optional()
 });
+
+// ---- M3: mis reservas, postventa, check-in y pases (E07, E12–E22). La app NUNCA envía importes, referencias de pago, canal ni proveedor. ----
+export const bookingIdParam = uuid;
+const pnr = z.string().regex(/^[A-Za-z0-9]{4,12}$/);
+const cursor = z.string().regex(/^[A-Za-z0-9._~+/=:-]{1,1024}$/);
+const numberText = z.string().regex(/^\d{1,3}$/).transform(Number);
+/** E12: `limit` llega como texto en la URL; de 1 a 20 (10 por omisión). */
+export const listBookingsQuery = z.strictObject({
+  scope: z.enum(['upcoming', 'past', 'cancelled']).default('upcoming'), pnr: pnr.optional(), cursor: cursor.optional(),
+  limit: numberText.pipe(z.number().int().min(1).max(20)).default(10)
+});
+export const addBaggageInput = z.strictObject({ passengerId: opaqueId, itineraryId: opaqueId, quantity: z.number().int().min(1).max(3) });
+export const changeSeatsInput = z.strictObject({
+  seats: z.array(z.strictObject({ passengerId: opaqueId, segmentId: opaqueId, seatNumber: z.string().regex(/^\d{1,3}[A-Z]$/) })).min(1).max(18)
+}).refine((value) => new Set(value.seats.map((s) => `${s.passengerId}|${s.segmentId}`)).size === value.seats.length && new Set(value.seats.map((s) => `${s.segmentId}|${s.seatNumber}`)).size === value.seats.length, { message: 'seats' });
+export const dateChangeQuotesInput = z.strictObject({
+  changes: z.array(z.strictObject({ itineraryId: opaqueId, newDepartureDate: date })).min(1).max(6)
+}).refine((value) => new Set(value.changes.map((c) => c.itineraryId)).size === value.changes.length, { message: 'changes' });
+export const confirmDateChangeInput = z.strictObject({ changeOfferId: opaqueId, withPayment: z.boolean() });
+export const cancelBookingInput = z.strictObject({ quoteId: opaqueId, reasonCode: z.enum(['CUSTOMER_REQUEST', 'OTHER']), reason: z.string().trim().max(200).optional() });

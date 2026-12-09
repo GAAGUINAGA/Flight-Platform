@@ -317,7 +317,7 @@ public class PurchaseModelTests(ITestOutputHelper output)
                     if (begun is null) break;
                     payment = null;
                     if (begun.Started) { if (user.Sub is null) session.AwaitingLogin = true; }
-                    else if (begun.Kind == BeginKind.PreviousConfirmed) await nav.GoToAsync(Routes.Confirmation);
+                    else if (begun.ConfirmedRoute is { } confirmed) await nav.GoToAsync(confirmed);
                     else if (begun.Kind == BeginKind.Blocked && session.Machine.Unresolved) await nav.GoToAsync(Routes.Payment);
                     break;
                 }
@@ -395,7 +395,7 @@ public class PurchaseModelTests(ITestOutputHelper output)
         private async Task ResolveAsync()
         {
             var result = await RunAsync(() => service.ResolvePendingAsync());
-            if (result?.Kind == ResolveKind.ConfirmedWithDetail) await nav.GoToAsync(Routes.Confirmation);
+            if (result?.ConfirmedRoute is { } confirmed) await nav.GoToAsync(confirmed);
         }
 
         private async Task OpenPaymentAsync()

@@ -9,6 +9,9 @@ public static class AppNav
 	public static Task ToSearchAsync() => GoAsync("//main");
 	public static Task ToLoginAsync(bool signUp = false) => GoAsync($"//login?mode={(signUp ? "signup" : "signin")}");
 	public static Task ToRecoverAsync() => GoAsync("//login?mode=recover");
+	public static Task ToHomeAsync() => GoAsync("//home");
+	public static Task ToTripsAsync() => GoAsync("//trips");
+	public static Task ToStatusAsync() => GoAsync("//status");
 	public static Task ToAccountAsync() => GoAsync("//account");
 	/// <summary>«Define tu nueva contraseña»: la abre el enlace de recuperación del correo (no hay enlace en el menú ni en el pie).</summary>
 	public static Task ToNewPasswordAsync() => GoAsync("//newpassword");
@@ -17,6 +20,7 @@ public static class AppNav
 	public static Func<Task>? ForWebPath(string path) => path switch
 	{
 		"/" => ToSearchAsync,
+		"/estado" => ToStatusAsync,
 		"/acceso" => () => ToLoginAsync(false),
 		"/registro" => () => ToLoginAsync(true),
 		// «Recuperar contraseña» abre el acceso directamente en el modo de recuperación (la web usa otra página para lo mismo).

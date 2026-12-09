@@ -23,7 +23,7 @@ function operations(): Op[] {
   return ops;
 }
 const ID = '3f1c2a9e-5d1b-4c0e-9b6a-1a2b3c4d5e6f'; const HOLD = '8d0c6f4e-2b1a-4c3d-9e7f-5a6b7c8d9e0f';
-const concrete = (p: string): string => p.replace('{flightNumber}', 'FP100').replace('{offerId}', 'offer-1').replace('{holdId}', HOLD) + (p.includes('seatmaps') ? '?segmentIds=seg-1' : p.includes('status') ? '?date=2027-01-10' : '');
+const concrete = (p: string): string => p.replace('{flightNumber}', 'FP100').replace('{offerId}', 'offer-1').replace('{holdId}', HOLD).replace('{bookingId}', ID) + (p.includes('seatmaps') ? '?segmentIds=seg-1' : p.includes('status') ? '?date=2027-01-10' : '');
 const handler: Handler = (r) => (r.path.endsWith('/health') ? ok({ status: 'HEALTHY' }) : ok({}));
 
 const harnesses: Harness[] = [];
@@ -33,7 +33,7 @@ describe('matriz de seguridad por HTTP real', () => {
   it('se leen todas las operaciones del contrato', () => {
     const ops = operations();
     expect(ops.length).toBeGreaterThanOrEqual(12);
-    expect(ops.filter((o) => o.secured).map((o) => o.id).sort()).toEqual(['createBooking', 'createHold', 'getHold', 'getMe', 'releaseHold', 'validatePassengers']);
+    expect(ops.filter((o) => o.secured).map((o) => o.id).sort()).toEqual(['addBaggage', 'cancelBooking', 'changeSeats', 'checkIn', 'confirmDateChange', 'createBooking', 'createHold', 'getBaggageOptions', 'getBoardingPasses', 'getBookingDetail', 'getCancellationQuote', 'getHold', 'getHome', 'getMe', 'listBookings', 'quoteDateChange', 'releaseHold', 'validatePassengers']);
   });
 
   for (const op of operations()) {
@@ -41,7 +41,7 @@ describe('matriz de seguridad por HTTP real', () => {
       const h = await harness({ handler }); harnesses.push(h);
       await h.app.listen(0);
       const base = `http://127.0.0.1:${(h.app.getHttpServer().address() as AddressInfo).port}`;
-      const body = op.method === 'POST' ? JSON.stringify({}) : undefined;
+      const body = op.method === 'POST' || op.method === 'PUT' ? JSON.stringify({}) : undefined;
       const headers = (token: boolean): Record<string, string> => ({ 'content-type': 'application/json', 'x-device-fingerprint': 'device-fingerprint-0001', 'idempotency-key': ID, ...(token ? { authorization: 'Bearer good' } : {}) });
       const anonymous = await fetch(base + concrete(op.path), { method: op.method, headers: headers(false), body });
       if (op.secured) {

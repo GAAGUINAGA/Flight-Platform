@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             xmlns:vmc="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             x:Class="FlightPlatform.Mobile.CheckInPage"
+             x:DataType="vm:CheckInViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Check-in">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Check-in y pases de abordar" Style="{StaticResource Eyebrow}" />
+                    <Label Text="{Binding Pnr}" Style="{StaticResource Heading}" />
+                    <controls:LoadStateView x:Name="State" Retry="OnRetry" />
+                    <Border Style="{StaticResource NoticeError}" IsVisible="{Binding Panel.HasMessage}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="{Binding Panel.Message}" AutomationId="panel-message" />
+                            <Button Text="Verificar" Command="{Binding VerifyCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding Panel.CanVerify}" AutomationId="verify" />
+                            <Button Text="Descartar" Command="{Binding AbandonCommand}" Style="{StaticResource Secondary}" IsVisible="{Binding Panel.NotApplied}" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Button Text="Hacer check-in" Command="{Binding CheckInCommand}" IsVisible="{Binding CanCheckIn}" IsEnabled="{Binding Panel.CanAct}" AutomationId="do-checkin" />
+                    <Button Text="Ver pases" Command="{Binding LoadPassesCommand}" IsVisible="{Binding PassesNotLoaded}" AutomationId="load-passes" />
+                    <ActivityIndicator IsRunning="{Binding Panel.Busy}" IsVisible="{Binding Panel.Busy}" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Passes}" Spacing="{StaticResource SpaceS4}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PassCard">
+                                <Border Style="{StaticResource Card}">
+                                    <VerticalStackLayout Spacing="{StaticResource SpaceS2}">
+                                        <Label Text="{Binding Passenger}" Style="{StaticResource CardTitle}" />
+                                        <Label Text="{Binding Flight}" Style="{StaticResource Muted}" />
+                                        <Grid ColumnDefinitions="*,*,*">
+                                            <VerticalStackLayout><Label Text="Asiento" Style="{StaticResource SummaryLabel}" /><Label Text="{Binding Seat}" Style="{StaticResource SummaryValue}" /></VerticalStackLayout>
+                                            <VerticalStackLayout Grid.Column="1"><Label Text="Grupo" Style="{StaticResource SummaryLabel}" /><Label Text="{Binding Group}" Style="{StaticResource SummaryValue}" /></VerticalStackLayout>
+                                            <VerticalStackLayout Grid.Column="2"><Label Text="Puerta" Style="{StaticResource SummaryLabel}" /><Label Text="{Binding Gate}" Style="{StaticResource SummaryValue}" /></VerticalStackLayout>
+                                        </Grid>
+                                        <controls:BarcodeView Code="{Binding Code}" IsVisible="{Binding HasCode}" SemanticProperties.Description="Código del pase de abordar" />
+                                        <Label Text="{Binding BarcodeText}" Style="{StaticResource Hint}" IsVisible="{Binding NoCode}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <Button Text="Volver" Command="{Binding BackCommand}" Style="{StaticResource Secondary}" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>

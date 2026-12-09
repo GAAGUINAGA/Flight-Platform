@@ -5,11 +5,12 @@ import { isValidTracestate, isValidTraceparent } from '../domain/correlation';
 import { GatewayBadResponseError, GatewayNetworkError, type Clock, type GatewayPort, type GatewayResponse, type RequestContext, type Telemetry } from './ports';
 
 const V2 = '/api/v2/vuelos';
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 /**
  * LISTA CERRADA de rutas del Gateway que el BFF puede llamar (diseño §2.6). No hay reenvío comodín: cualquier otra ruta es un error de programación
  * y se rechaza antes de salir. Aquí no puede aparecer nada de administración, operaciones ni promociones (una prueba lo comprueba).
  */
-export const ALLOWED_GATEWAY_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST' | 'DELETE'; pattern: RegExp }> = [
+export const ALLOWED_GATEWAY_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST' | 'PUT' | 'DELETE'; pattern: RegExp }> = [
   { method: 'POST', pattern: new RegExp(`^${V2}/search$`) },
   { method: 'GET', pattern: new RegExp(`^${V2}/flights/[A-Z0-9]{2,3}\\d{1,4}/status$`) },
   { method: 'GET', pattern: new RegExp(`^${V2}/health$`) },
@@ -18,12 +19,18 @@ export const ALLOWED_GATEWAY_ROUTES: ReadonlyArray<{ method: 'GET' | 'POST' | 'D
   { method: 'POST', pattern: new RegExp(`^${V2}/offers/hold$`) },
   { method: 'GET', pattern: new RegExp(`^${V2}/offers/hold/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, 'i') },
   { method: 'DELETE', pattern: new RegExp(`^${V2}/offers/hold/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, 'i') },
-  { method: 'POST', pattern: new RegExp(`^${V2}/bookings$`) }
+  { method: 'POST', pattern: new RegExp(`^${V2}/bookings$`) },
+  // M3 (mis reservas, postventa, check-in y pases): todas por `bookingId` (UUID); el Gateway filtra por dueño con el token (404 si no es suyo).
+  { method: 'GET', pattern: new RegExp(`^${V2}/bookings$`) },
+  { method: 'GET', pattern: new RegExp(`^${V2}/bookings/${UUID}$`, 'i') },
+  { method: 'GET', pattern: new RegExp(`^${V2}/bookings/${UUID}/(?:baggage-options|cancellation-quote|boarding-passes)$`, 'i') },
+  { method: 'POST', pattern: new RegExp(`^${V2}/bookings/${UUID}/(?:baggage|date-change/search|date-change|cancel|check-in)$`, 'i') },
+  { method: 'PUT', pattern: new RegExp(`^${V2}/bookings/${UUID}/seats$`, 'i') }
 ];
 
 /** `writeTimeoutMs`: plazo de las escrituras (E08–E11); sin él, el de las lecturas. Una escritura cortada a mitad deja la compra en duda: el plazo debe ser mayor que lo que tarda el Gateway y menor que el de Cloud Run (120 s). */
 export interface GatewayPolicy { timeoutMs: number; coldTimeoutMs: number; coldAfterMs: number; writeTimeoutMs?: number }
-export interface GatewayCall { method: 'GET' | 'POST' | 'DELETE'; path: string; query?: Record<string, string | undefined>; body?: unknown; auth?: boolean; idempotencyKey?: string; /** Estados que NO son falla: el conjunto EXACTO de éxitos de esa operación en el Gateway (H3.3); sin él, cualquier 2xx. */ accept?: readonly number[]; /** Forma que debe tener el cuerpo de un 2xx; si no, 502 (nunca un 200 con datos incompletos, H3.2). */ validate?: (body: unknown) => boolean }
+export interface GatewayCall { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string; query?: Record<string, string | undefined>; body?: unknown; auth?: boolean; idempotencyKey?: string; /** Estados que NO son falla: el conjunto EXACTO de éxitos de esa operación en el Gateway (H3.3); sin él, cualquier 2xx. */ accept?: readonly number[]; /** Forma que debe tener el cuerpo de un 2xx; si no, 502 (nunca un 200 con datos incompletos, H3.2). */ validate?: (body: unknown) => boolean }
 
 /**
  * Cliente del Gateway con la política de arranques en frío (diseño §2.8). Guarda en memoria `lastGatewayOkAt`:

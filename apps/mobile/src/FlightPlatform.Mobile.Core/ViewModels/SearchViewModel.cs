@@ -399,7 +399,7 @@ public sealed partial class SearchViewModel(IBffClient bff, ReadRunner runner, T
         if (!begun.Started)
         {
             ErrorMessage = begun.Message; Stage = LoadStage.Failed; CanRetry = false;
-            if (begun.Kind == Purchase.BeginKind.PreviousConfirmed) await nav.GoToAsync(Purchase.Routes.Confirmation).ConfigureAwait(true);
+            if (begun.ConfirmedRoute is { } confirmed) await nav.GoToAsync(confirmed).ConfigureAwait(true);
             else if (begun.Kind == Purchase.BeginKind.Blocked && purchase.Session.Machine.Unresolved) await nav.GoToAsync(Purchase.Routes.Payment).ConfigureAwait(true);
             return;
         }

@@ -16,6 +16,8 @@ public enum BuyKind
     HoldLost,
     /// <summary>No se pudo confirmar ni descartar la compra: NO se ofrece comprar de nuevo.</summary>
     Unconfirmed,
+    /// <summary>El servidor sigue procesando la compra original (409 con Retry-After agotado): NO es «no se realizó» ni se habilita pagar; se vuelve a verificar (MOVIL #13, H2).</summary>
+    StillProcessing,
     /// <summary>La respuesta llegó cuando la sesión ya era otra (cerró sesión o cambió de cuenta): se descartó sin tocar nada.</summary>
     Discarded,
     /// <summary>La máquina de estados no permite pagar ahora (otra operación en curso, retención vencida, otra cuenta…): no se envió nada.</summary>
@@ -27,19 +29,29 @@ public sealed record BuyResult(BuyKind Kind, BookingResponse? Booking = null, Bf
 public enum BeginKind { Started, Blocked, PreviousConfirmed, PreviousConfirmedWithoutDetail }
 
 /// <summary>El resultado de intentar empezar una compra: si hay una anterior sin resolver, primero se resuelve (E09 con el hold ORIGINAL).</summary>
-public sealed record BeginResult(BeginKind Kind, string? Message = null)
+public sealed record BeginResult(BeginKind Kind, string? Message = null, string? BookingId = null)
 {
     public bool Started => Kind == BeginKind.Started;
+    /// <summary>A dónde ir tras una compra anterior que SÍ se aplicó: con la reserva encontrada (por su hold), su detalle (E13); con el resultado en memoria, la confirmación. Nunca una confirmación vacía.</summary>
+    public string? ConfirmedRoute => Kind == BeginKind.PreviousConfirmed ? ViewModels.TripRoutes.AfterPurchase(BookingId) : null;
 }
 
 public enum ResolveKind { NothingPending, Cleared, StillPending, CannotVerify, ConfirmedWithDetail, ConfirmedWithoutDetail }
 
-public sealed record ResolveResult(ResolveKind Kind, string? Message = null);
+/// <summary><paramref name="BookingId"/>: la reserva de la compra que sí se realizó, si se pudo encontrar (por el hold, sin haber guardado datos personales).</summary>
+public sealed record ResolveResult(ResolveKind Kind, string? Message = null, string? BookingId = null)
+{
+    /// <summary>Ver <see cref="BeginResult.ConfirmedRoute"/>.</summary>
+    public string? ConfirmedRoute => Kind == ResolveKind.ConfirmedWithDetail ? ViewModels.TripRoutes.AfterPurchase(BookingId) : null;
+}
 
 /// <summary>La respuesta de una operación de una época anterior (otra sesión u otra cuenta): se descarta sin tocar el estado ni la navegación.</summary>
 public sealed class StaleOperationException() : OperationCanceledException("La operación pertenece a una sesión anterior.");
 
 /// <summary>Hay una compra sin resolver: no se puede retener otra ni cambiar la selección hasta verificarla.</summary>
+/// <summary>E09 confirmó que la retención ya no existe: no se envía (ni reintenta) E11.</summary>
+public sealed class HoldGoneException() : InvalidOperationException("La retención ya no existe.");
+
 public sealed class PurchaseBlockedException(string message) : InvalidOperationException(message);
 
 /// <summary>
@@ -52,7 +64,7 @@ public sealed record PurchaseRules(bool GateUnresolved = true, bool FrozenIntent
 /// Casos de uso de la compra (§2.9): retener (E08), consultar/liberar (E09/E10), validar pasajeros (E24) y comprar (E11) con idempotencia y recuperación.
 /// La app NUNCA envía importes: el precio es el que el servidor congela en la retención. El orden de lo permitido lo fija <see cref="PurchaseMachine"/>.
 /// </summary>
-public sealed class PurchaseService(IBffClient bff, PurchaseSession session, PurchaseIntents intents, ReadRunner runner, TimeProvider time, Auth.ICurrentUser? user = null, PurchaseRules? purchaseRules = null)
+public sealed class PurchaseService(IBffClient bff, PurchaseSession session, PurchaseIntents intents, ReadRunner runner, TimeProvider time, Auth.ICurrentUser? user = null, PurchaseRules? purchaseRules = null, IAfterSalesClient? bookings = null)
 {
     private readonly PurchaseRules rules = purchaseRules ?? new PurchaseRules();
     private int inFlight;
@@ -62,7 +74,9 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
     public const int InProgressAttempts = 6;
     public const int MaxInProgressWaitSeconds = 30;
     public const string BlockedText = "Tienes una compra sin confirmar. Verifícala antes de empezar otra: así no se paga dos veces.";
-    public const string ConfirmedWithoutDetailText = "Tu compra anterior sí se realizó. Podrás ver el detalle en «Mis reservas» (en la web; en la app llega pronto). Ya puedes elegir otro viaje.";
+    public const string ConfirmedWithoutDetailText = "Tu compra anterior sí se realizó. La encuentras en «Mis viajes». Ya puedes elegir otro viaje.";
+    public const string StillProcessingText = "Tu compra sigue procesándose. Espera unos segundos y vuelve a verificar: no pagues de nuevo.";
+    private readonly HashSet<string> goneHolds = [];
 
     public PurchaseSession Session => session;
     public PurchaseState State => session.Machine.State;
@@ -101,8 +115,8 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
             switch (gate.Kind)
             {
                 case ResolveKind.StillPending: case ResolveKind.CannotVerify: return new BeginResult(BeginKind.Blocked, gate.Message ?? BlockedText);
-                case ResolveKind.ConfirmedWithDetail: return new BeginResult(BeginKind.PreviousConfirmed, gate.Message);
-                case ResolveKind.ConfirmedWithoutDetail: return new BeginResult(BeginKind.PreviousConfirmedWithoutDetail, gate.Message);
+                case ResolveKind.ConfirmedWithDetail: return new BeginResult(BeginKind.PreviousConfirmed, gate.Message, gate.BookingId);
+                case ResolveKind.ConfirmedWithoutDetail: return new BeginResult(BeginKind.PreviousConfirmedWithoutDetail, gate.Message, gate.BookingId);
             }
             if (session.Machine.Unresolved) return new BeginResult(BeginKind.Blocked, BlockedText);
         }
@@ -157,6 +171,8 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
             {
                 case "HELD":
                     if (mine) { session.Machine.TryFire(PurchaseTrigger.Uncertain); return new ResolveResult(ResolveKind.StillPending, BlockedText); }
+                    // El servidor aún procesa la compra original (409 con Retry-After agotado): NO se libera ni se dice «no se realizó» (MOVIL #13, H2).
+                    if (pending.Probe == BusyProbe) return new ResolveResult(ResolveKind.StillPending, StillProcessingText);
                     // Sin los datos no se puede reintentar: se libera la retención. Si NO se pudo liberar (sin red, o el servidor aún la está consumiendo) sigue sin resolver: no se empieza otra.
                     try { await bff.ReleaseHoldAsync(pending.HoldId, pending.CorrelationId, cts.Token).ConfigureAwait(false); }
                     catch (BffException) { ThrowIfStale(stamp); return new ResolveResult(ResolveKind.CannotVerify, BlockedText); }
@@ -171,14 +187,34 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
                         return new ResolveResult(ResolveKind.StillPending, BlockedText);
                     }
                     intents.Close("booking", sub);
+                    // Con E12/E13 ya se puede mostrar la reserva: se busca por el hold (el detalle lo trae), sin haber guardado nada personal.
+                    if (await FindBookingByHoldAsync(pending.HoldId, cts.Token).ConfigureAwait(false) is { } found) { ThrowIfStale(stamp); return new ResolveResult(ResolveKind.ConfirmedWithDetail, "Tu compra anterior sí se realizó.", found); }
+                    ThrowIfStale(stamp);
                     return new ResolveResult(ResolveKind.ConfirmedWithoutDetail, ConfirmedWithoutDetailText);
                 default:
+                    goneHolds.Add(pending.HoldId);
                     intents.Close("booking", sub);
                     if (mine) { session.Frozen = null; session.Machine.TryFire(PurchaseTrigger.Gone); }
                     return new ResolveResult(ResolveKind.Cleared);
             }
         }
         catch (Exception) when (Stale(stamp)) { return new ResolveResult(ResolveKind.StillPending, BlockedText); }
+    }
+
+    private const string BusyProbe = "busy";
+
+    /// <summary>La reserva de una compra que sí se aplicó, buscada por su hold entre las más recientes (E12 + E13). Null si no hay forma de saberlo: entonces solo se avisa.</summary>
+    private async Task<string?> FindBookingByHoldAsync(string holdId, CancellationToken ct)
+    {
+        if (bookings is null) return null;
+        try
+        {
+            var list = await bookings.ListBookingsAsync("upcoming", null, null, 5, ct).ConfigureAwait(false);
+            foreach (var item in list.Items.Take(5))
+                if ((await bookings.BookingDetailAsync(item.BookingId, ct).ConfigureAwait(false)).Data.Booking.HoldId == holdId) return item.BookingId;
+        }
+        catch (BffException) { /* sin red o servicio caído: se avisa sin detalle */ }
+        return null;
     }
 
     /// <summary>Tras iniciar sesión: ¿la compra en curso es de ESTA cuenta? Si no, se borra todo lo de la memoria sin mostrarlo y devuelve false (la app vuelve a la búsqueda). Con la misma cuenta, se retoma.</summary>
@@ -265,6 +301,7 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
     /// </summary>
     private void HoldIsGone(string holdId)
     {
+        goneHolds.Add(holdId); // aunque haya una compra en vuelo: ninguna reintento de E11 de ESTE hold puede salir ya (MOVIL #13, H1)
         var machine = session.Machine;
         if (machine.TryFire(PurchaseTrigger.Expire)) return;
         if (machine.State == PurchaseState.Unconfirmed && inFlight == 0 && session.Frozen?.HoldId == holdId)
@@ -393,8 +430,13 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
         BffException failure;
         try
         {
-            var response = await RunEffectAsync(() => bff.CreateBookingAsync(request, intent.IdempotencyKey, intent.CorrelationId, ct), ct).ConfigureAwait(false);
+            var response = await RunEffectAsync(() => bff.CreateBookingAsync(request, intent.IdempotencyKey, intent.CorrelationId, ct), ct, () => goneHolds.Contains(request.HoldId)).ConfigureAwait(false);
             return Conclude(new BuyResult(response.Outcome == "COMPLETED" ? BuyKind.Completed : BuyKind.Pending, response), stamp, owner);
+        }
+        catch (Writes.WriteAbortedException)
+        {
+            // E09 confirmó que la retención ya no existe MIENTRAS E11 esperaba a que el servicio despertara: E11 nunca llegó al servidor, así que no se aplicó ni se puede aplicar. No se envía más.
+            return Conclude(new BuyResult(BuyKind.HoldLost), stamp, owner);
         }
         catch (BffException ex) { failure = ex; }
         ThrowIfStale(stamp);
@@ -446,16 +488,17 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
         {
             case BuyKind.Completed:
             case BuyKind.Pending:
-                intents.Close("booking", owner);
+                intents.Close("booking", owner); busyHold = null;
                 session.Complete(result.Booking!, owner);
                 session.Frozen = null; session.SetHold(null, null);
                 machine.TryFire(PurchaseTrigger.Applied);
                 break;
             case BuyKind.HoldLost:
-                intents.Close("booking", owner); session.Frozen = null;
+                intents.Close("booking", owner); session.Frozen = null; busyHold = null;
                 machine.TryFire(PurchaseTrigger.Gone);
                 break;
             case BuyKind.NotApplied:
+            case BuyKind.StillProcessing:
             case BuyKind.Unconfirmed:
                 machine.TryFire(PurchaseTrigger.Uncertain); // desde «enviando» pasa a «no confirmada»; desde «no confirmada» se queda
                 break;
@@ -465,27 +508,34 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
 
     private async Task<BuyResult> WaitWhileInProgressAsync(CreateBookingRequest request, Intent intent, BffException first, CancellationToken ct)
     {
-        var last = first;
-        for (var attempt = 0; attempt < InProgressAttempts; attempt++)
+        BuyResult? replayed = null;
+        // El motor espera y CONSULTA E09 entre esperas (nunca reenvía E11 a ciegas); con la retención CONSUMIDA pide la reserva original con LA MISMA clave.
+        var finding = await Writes.WriteEngine.WaitAndCheckAsync(time, first, InProgressAttempts, MaxInProgressWaitSeconds, async c =>
         {
-            var wait = Math.Clamp(last.RetryAfterSeconds ?? 1, 1, MaxInProgressWaitSeconds);
-            await Task.Delay(TimeSpan.FromSeconds(wait), time, ct).ConfigureAwait(false);
             HoldStatusResponse status;
-            try { status = await bff.GetHoldAsync(request.HoldId, intent.CorrelationId, ct).ConfigureAwait(false); }
-            catch (BffException) { return new BuyResult(BuyKind.Unconfirmed, Error: last); }
+            try { status = await bff.GetHoldAsync(request.HoldId, intent.CorrelationId, c).ConfigureAwait(false); }
+            catch (BffException) { return Writes.Finding.Unknown; }
             switch (status.Status)
             {
-                case "HELD": continue; // el servidor aún la está procesando
+                case "HELD": return Writes.Finding.Processing; // el servidor aún la está procesando
                 case "CONSUMED":
-                    var replay = await ReplayAsync(request, intent, ct).ConfigureAwait(false);
-                    if (replay is not null) return replay;
-                    continue;
-                default:
-                    return new BuyResult(BuyKind.HoldLost, Error: last);
+                    replayed = await ReplayAsync(request, intent, c).ConfigureAwait(false);
+                    return replayed is not null ? Writes.Finding.Applied : Writes.Finding.Processing;
+                default: return Writes.Finding.Gone;
             }
+        }, ct).ConfigureAwait(false);
+        switch (finding)
+        {
+            case Writes.Finding.Applied: return replayed!;
+            case Writes.Finding.Gone: return new BuyResult(BuyKind.HoldLost, Error: first);
+            case Writes.Finding.Unknown: return new BuyResult(BuyKind.Unconfirmed, Error: first);
         }
-        return new BuyResult(BuyKind.Unconfirmed, Error: last);
+        // Agotada la espera: el servidor SIGUE procesando la original. Se recuerda (también tras reiniciar) para que «Verificar» no diga «no se realizó» ni habilite pagar.
+        intents.SetProbe("booking", Sub, BusyProbe); busyHold = request.HoldId;
+        return new BuyResult(BuyKind.StillProcessing, Error: first);
     }
+
+    private string? busyHold;
 
     /// <summary>La retención ya se consumió (la compra se aplicó): la MISMA clave devuelve la reserva original sin duplicar. Null = el servidor aún la termina (409 con Retry-After).</summary>
     private async Task<BuyResult?> ReplayAsync(CreateBookingRequest request, Intent intent, CancellationToken ct)
@@ -507,7 +557,7 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
         catch (BffException) { return new BuyResult(BuyKind.Unconfirmed, Error: cause); }
         switch (status.Status)
         {
-            case "HELD": return new BuyResult(BuyKind.NotApplied, Error: cause);
+            case "HELD": return busyHold == request.HoldId || intents.PendingBooking(Sub)?.Probe == BusyProbe ? new BuyResult(BuyKind.StillProcessing, Error: cause) : new BuyResult(BuyKind.NotApplied, Error: cause);
             case "CONSUMED": return await ReplayAsync(request, intent, ct).ConfigureAwait(false) ?? new BuyResult(BuyKind.Unconfirmed, Error: cause);
             default: return new BuyResult(BuyKind.HoldLost, Error: cause);
         }
@@ -516,17 +566,5 @@ public sealed class PurchaseService(IBffClient bff, PurchaseSession session, Pur
     // ---- Apoyo ----
     private string CorrelationOrNew() => Guid.NewGuid().ToString();
 
-    /// <summary>Una operación con efectos NUNCA se reintenta sola, salvo que el BFF diga que estaba «despertando» (no llegó a enviar nada al Gateway); con la misma clave, repetirla es inocuo.</summary>
-    private async Task<T> RunEffectAsync<T>(Func<Task<T>> operation, CancellationToken ct)
-    {
-        var started = time.GetTimestamp();
-        for (var attempt = 1; ; attempt++)
-        {
-            try { return await operation().ConfigureAwait(false); }
-            catch (BffException ex) when (ex.Warming && time.GetElapsedTime(started) + WarmingEvery <= WarmingBudget)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Max(WarmingEvery.TotalSeconds, ex.RetryAfterSeconds ?? 0)), time, ct).ConfigureAwait(false);
-            }
-        }
-    }
+    private Task<T> RunEffectAsync<T>(Func<Task<T>> operation, CancellationToken ct, Func<bool>? mustStop = null) => Writes.WriteEngine.SendAsync(time, operation, ct, mustStop);
 }

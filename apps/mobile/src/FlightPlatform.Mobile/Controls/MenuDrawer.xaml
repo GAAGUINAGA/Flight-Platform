@@ -23,6 +23,18 @@
                     <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnSearchTapped" /></Border.GestureRecognizers>
                 </Border>
                 <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedIn}">
+                    <Label Text="Inicio" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnHomeTapped" /></Border.GestureRecognizers>
+                </Border>
+                <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedIn}">
+                    <Label Text="Mis viajes" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnTripsTapped" /></Border.GestureRecognizers>
+                </Border>
+                <Border Style="{StaticResource DrawerItem}">
+                    <Label Text="Estado de vuelo" Style="{StaticResource DrawerItemText}" />
+                    <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnStatusTapped" /></Border.GestureRecognizers>
+                </Border>
+                <Border Style="{StaticResource DrawerItem}" IsVisible="{Binding IsSignedIn}">
                     <Label Text="Mi cuenta" Style="{StaticResource DrawerItemText}" />
                     <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnAccountTapped" /></Border.GestureRecognizers>
                 </Border>

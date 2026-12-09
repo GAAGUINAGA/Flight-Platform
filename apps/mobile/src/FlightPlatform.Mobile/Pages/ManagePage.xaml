@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Gestionar la reserva (E14–E20): solo las secciones que el servidor ofrece; las cotizaciones son siempre del servidor. -->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.ManagePage"
+             x:DataType="vm:ManageViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Gestionar reserva">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Gestionar reserva" Style="{StaticResource Eyebrow}" />
+                    <Label Text="{Binding Pnr}" Style="{StaticResource Heading}" />
+                    <controls:LoadStateView x:Name="State" Retry="OnRetry" />
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding CanAddBaggage}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="Equipaje extra" Style="{StaticResource CardTitle}" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Baggage}" Spacing="{StaticResource SpaceS3}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:BaggageRow">
+                                        <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                            <Label Text="{Binding Passenger}" FontFamily="{StaticResource FontSemibold}" />
+                                            <Label Text="{Binding Itinerary}" Style="{StaticResource Muted}" />
+                                            <Label Text="{Binding Summary}" Style="{StaticResource Muted}" />
+                                            <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="{StaticResource SpaceS2}" IsVisible="{Binding CanBuy}">
+                                                <Button Text="−" Command="{Binding FewerCommand}" Style="{StaticResource Secondary}" WidthRequest="48" SemanticProperties.Description="Menos maletas" />
+                                                <Label Grid.Column="1" Text="{Binding Quantity}" VerticalOptions="Center" />
+                                                <Button Grid.Column="2" Text="+" Command="{Binding MoreCommand}" Style="{StaticResource Secondary}" WidthRequest="48" SemanticProperties.Description="Más maletas" />
+                                                <Label Grid.Column="3" Text="{Binding Price, StringFormat='{0} c/u'}" VerticalOptions="Center" HorizontalOptions="End" />
+                                                <Button Grid.Column="4" Text="Agregar" Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ManageViewModel}}, Path=BuyBaggageCommand}" CommandParameter="{Binding .}" />
+                                            </Grid>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding BaggagePanel.HasMessage}">
+                                <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding BaggagePanel.IsError}" Value="True"><Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" /></DataTrigger></Border.Triggers>
+                                <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                    <Label Text="{Binding BaggagePanel.Message}" AutomationId="baggage-message" />
+                                    <Button Text="Verificar" Command="{Binding VerifyCommand}" CommandParameter="baggage" Style="{StaticResource Secondary}" IsVisible="{Binding BaggagePanel.CanVerify}" />
+                                    <Button Text="Descartar" Command="{Binding AbandonCommand}" CommandParameter="baggage" Style="{StaticResource Secondary}" IsVisible="{Binding BaggagePanel.NotApplied}" />
+                                </VerticalStackLayout>
+                            </Border>
+                            <ActivityIndicator IsRunning="{Binding BaggagePanel.Busy}" IsVisible="{Binding BaggagePanel.Busy}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding CanChangeSeats}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="Cambiar asientos" Style="{StaticResource CardTitle}" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Seats}" Spacing="{StaticResource SpaceS3}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SeatChoiceRow">
+                                        <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                            <Label Text="{Binding Label}" FontFamily="{StaticResource FontSemibold}" />
+                                            <Label Text="{Binding Current, StringFormat='Asiento actual: {0}'}" Style="{StaticResource Muted}" />
+                                            <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding Selected}" MaxLength="3" Placeholder="Nuevo asiento, ej. 12B" SemanticProperties.Description="Nuevo asiento" /></Border>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <Button Text="Confirmar cambio de asientos" Command="{Binding ChangeSeatsCommand}" IsEnabled="{Binding SeatsPanel.CanAct}" AutomationId="seats-confirm" />
+                            <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding SeatsPanel.HasMessage}">
+                                <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding SeatsPanel.IsError}" Value="True"><Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" /></DataTrigger></Border.Triggers>
+                                <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                    <Label Text="{Binding SeatsPanel.Message}" />
+                                    <Button Text="Verificar" Command="{Binding VerifyCommand}" CommandParameter="seats" Style="{StaticResource Secondary}" IsVisible="{Binding SeatsPanel.CanVerify}" />
+                                    <Button Text="Descartar" Command="{Binding AbandonCommand}" CommandParameter="seats" Style="{StaticResource Secondary}" IsVisible="{Binding SeatsPanel.NotApplied}" />
+                                </VerticalStackLayout>
+                            </Border>
+                            <ActivityIndicator IsRunning="{Binding SeatsPanel.Busy}" IsVisible="{Binding SeatsPanel.Busy}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding CanChangeDate}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="Cambiar fecha" Style="{StaticResource CardTitle}" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Dates}" Spacing="{StaticResource SpaceS3}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DateRow">
+                                        <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                            <Label Text="{Binding Label}" FontFamily="{StaticResource FontSemibold}" />
+                                            <Label Text="Nueva fecha (AAAA-MM-DD)" Style="{StaticResource FieldLabel}" />
+                                            <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding NewDate}" MaxLength="10" Keyboard="Numeric" SemanticProperties.Description="Nueva fecha" /></Border>
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <Button Text="Cotizar cambio" Command="{Binding QuoteDateCommand}" IsEnabled="{Binding DatePanel.CanAct}" AutomationId="date-quote" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Offers}" Spacing="{StaticResource SpaceS3}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:OfferLine">
+                                        <Border Style="{StaticResource FareBox}">
+                                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                                <Label Text="{Binding Segments}" FontFamily="{StaticResource FontSemibold}" />
+                                                <Label Text="{Binding Difference}" Style="{StaticResource Muted}" />
+                                                <Label Text="{Binding Total}" Style="{StaticResource SummaryValue}" />
+                                                <Label Text="{Binding Expires}" Style="{StaticResource Hint}" />
+                                                <Button Text="Confirmar cambio de fecha" Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ManageViewModel}}, Path=ConfirmDateCommand}" CommandParameter="{Binding .}" AutomationId="date-confirm" />
+                                            </VerticalStackLayout>
+                                        </Border>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                            <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding DatePanel.HasMessage}">
+                                <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding DatePanel.IsError}" Value="True"><Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" /></DataTrigger></Border.Triggers>
+                                <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                    <Label Text="{Binding DatePanel.Message}" AutomationId="date-message" />
+                                    <Button Text="Verificar" Command="{Binding VerifyCommand}" CommandParameter="datechange" Style="{StaticResource Secondary}" IsVisible="{Binding DatePanel.CanVerify}" />
+                                    <Button Text="Descartar" Command="{Binding AbandonCommand}" CommandParameter="datechange" Style="{StaticResource Secondary}" IsVisible="{Binding DatePanel.NotApplied}" />
+                                </VerticalStackLayout>
+                            </Border>
+                            <ActivityIndicator IsRunning="{Binding DatePanel.Busy}" IsVisible="{Binding DatePanel.Busy}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding CanCancel}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <Label Text="Cancelar reserva" Style="{StaticResource CardTitle}" />
+                            <Label Text="Primero te mostramos cuánto se reembolsa." Style="{StaticResource Muted}" />
+                            <Button Text="Ver cotización de cancelación" Command="{Binding QuoteCancelCommand}" Style="{StaticResource Secondary}" IsEnabled="{Binding CancelPanel.CanAct}" AutomationId="cancel-quote" />
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS3}" IsVisible="{Binding HasCancelQuote}">
+                                <Label Text="{Binding CancelQuoteText}" FontFamily="{StaticResource FontSemibold}" AutomationId="cancel-quote-text" />
+                                <Label Text="{Binding CancelQuoteExpires}" Style="{StaticResource Hint}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding CancelReason}" Placeholder="Motivo (opcional)" MaxLength="200" SemanticProperties.Description="Motivo de la cancelación" /></Border>
+                                <Button Text="Confirmar cancelación" Command="{Binding ConfirmCancelCommand}" IsEnabled="{Binding CancelPanel.CanAct}" BackgroundColor="{StaticResource ColorError}" AutomationId="cancel-confirm" />
+                            </VerticalStackLayout>
+                            <Border Style="{StaticResource NoticeInfo}" IsVisible="{Binding CancelPanel.HasMessage}">
+                                <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding CancelPanel.IsError}" Value="True"><Setter Property="BackgroundColor" Value="{StaticResource ColorErrorSoft}" /></DataTrigger></Border.Triggers>
+                                <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                                    <Label Text="{Binding CancelPanel.Message}" AutomationId="cancel-message" />
+                                    <Button Text="Verificar" Command="{Binding VerifyCommand}" CommandParameter="cancel" Style="{StaticResource Secondary}" IsVisible="{Binding CancelPanel.CanVerify}" />
+                                    <Button Text="Descartar" Command="{Binding AbandonCommand}" CommandParameter="cancel" Style="{StaticResource Secondary}" IsVisible="{Binding CancelPanel.NotApplied}" />
+                                </VerticalStackLayout>
+                            </Border>
+                            <ActivityIndicator IsRunning="{Binding CancelPanel.Busy}" IsVisible="{Binding CancelPanel.Busy}" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Label Text="No hay nada que gestionar en esta reserva ahora." Style="{StaticResource Muted}" IsVisible="{Binding NothingToManage}" />
+                    <Button Text="Volver a la reserva" Command="{Binding BackCommand}" Style="{StaticResource Secondary}" />
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>

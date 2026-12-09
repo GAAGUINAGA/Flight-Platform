@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:FlightPlatform.Mobile.Core.ViewModels;assembly=FlightPlatform.Mobile.Core"
+             xmlns:controls="clr-namespace:FlightPlatform.Mobile.Controls"
+             x:Class="FlightPlatform.Mobile.FlightStatusPage"
+             x:DataType="vm:FlightStatusViewModel"
+             BackgroundColor="{StaticResource ColorPrimary}"
+             Title="Estado de vuelo">
+    <Grid>
+        <Grid RowDefinitions="Auto,*">
+            <controls:BrandHeader />
+            <ScrollView Grid.Row="1" BackgroundColor="{StaticResource ColorBackground}">
+                <VerticalStackLayout Padding="{StaticResource PadS4}" Spacing="{StaticResource SpaceS4}">
+                    <Label Text="Consulta pública" Style="{StaticResource Eyebrow}" />
+                    <Label Text="Estado de vuelo" Style="{StaticResource Heading}" />
+                    <Border Style="{StaticResource Card}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS3}">
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Número de vuelo" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding FlightNumber}" MaxLength="7" Placeholder="Ej. GA101" AutomationId="flight" SemanticProperties.Description="Número de vuelo" /></Border>
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Spacing="{StaticResource SpaceS1}">
+                                <Label Text="Fecha (AAAA-MM-DD)" Style="{StaticResource FieldLabel}" />
+                                <Border Style="{StaticResource FieldBox}"><Entry Text="{Binding Date}" MaxLength="10" Keyboard="Numeric" AutomationId="date" SemanticProperties.Description="Fecha del vuelo" /></Border>
+                            </VerticalStackLayout>
+                            <Button Text="Consultar" Command="{Binding SearchCommand}" AutomationId="status-search" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border IsVisible="{Binding ShowWakingMessage}" Style="{StaticResource WaitPanel}"><Label Text="{Binding WakingText}" /></Border>
+                    <ActivityIndicator IsRunning="{Binding IsLoading}" IsVisible="{Binding IsLoading}" />
+                    <Border Style="{StaticResource NoticeError}" IsVisible="{Binding HasError}"><Label Text="{Binding Error}" Style="{StaticResource ErrorText}" AutomationId="status-error" /></Border>
+                    <Border Style="{StaticResource Card}" IsVisible="{Binding HasResult}">
+                        <VerticalStackLayout Spacing="{StaticResource SpaceS2}">
+                            <Label Text="{Binding Title}" Style="{StaticResource CardTitle}" AutomationId="status-title" />
+                            <Label Text="{Binding StatusText}" FontFamily="{StaticResource FontSemibold}" AutomationId="status-text" />
+                            <Label Text="{Binding DelayText}" Style="{StaticResource WarningText}" />
+                            <Label Text="{Binding Departure}" />
+                            <Label Text="{Binding Arrival}" />
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+        <controls:MenuDrawer />
+    </Grid>
+</ContentPage>
