@@ -62,6 +62,13 @@ M3 añade al BFF móvil E07, E12–E22 y a la app Inicio, Mis viajes, Detalle, G
 23. **Modelos de pruebas ampliados:** `AfterSalesModelTests` (estados intermedios en cada escritura, consultas que fallan tras un 409, reservas por cuenta, rechazos «ya está así»; mutaciones `PendingStaysUnresolved` y
     `KeepBusyMark` además de las cuatro anteriores) y `PassesModelTests` (red que cae, retirada de pases por 409/lista vacía/cancelación, cambio de cuenta; mutación `DropOnRetirement`).
 
+## Corrección tras la auditoría MOVIL #19 (RECHAZADO)
+24. **«Pase retirado» tiene UN solo tratamiento** (H3): `BoardingPassRetirement.Is` decide qué respuesta del contrato v2 lo significa (409 `BOARDING_PASS_NOT_AVAILABLE`; no hay otro código para pases retirados) y `CheckInViewModel.RetirePassesAsync` lo aplica en Ver pases, el check-in, «Verificar» y la recuperación (la consulta del servicio devuelve `Finding.Retired` → `EffectKind.PassRetired`, que cierra la intención). Se borra el pase guardado en ese momento, el QR no vuelve a verse ni sin conexión y NO se dice «no se realizó»: «El pase ya no está disponible.»
+
+## Riesgos aceptados por el humano → M4 (auditoría MOVIL #19)
+- **H1 de MOVIL #19:** con el check-in en curso y su reintento recibiendo un 409 `CHECK_IN_NOT_AVAILABLE`, una cancelación posterior puede enviarse. El servidor las serializa y el resultado es el que pidió el usuario. Sonda versionada con `Skip` (`M19H1_…`).
+- **H2 de MOVIL #19:** un cambio de asiento que falla (`SEAT_TAKEN`) después de un 409 «en curso» puede dejar la intención bloqueada; en M4 se agrega una forma de descartarla. Sonda versionada con `Skip` (`M19H2_…`).
+
 ## Riesgos aceptados por el humano → M4 (auditoría MOVIL #18)
 - **H4 de MOVIL #18:** un mensaje de la operación anterior («Aún no hay pases disponibles») puede publicarse tras cambiar de cuenta durante el borrado del pase. Es cosmético y no expone datos de la otra cuenta. (Al tocar ese código para H3 se añadió la comprobación de época antes de publicarlo; el riesgo queda registrado igualmente para M4, que revisa la época del resto de mensajes de las pantallas.)
 
