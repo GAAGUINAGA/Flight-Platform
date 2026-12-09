@@ -48,6 +48,23 @@ M3 añade al BFF móvil E07, E12–E22 y a la app Inicio, Mis viajes, Detalle, G
 18. **BFF (H10):** E13, E21 y E22 exigen `bookingId` en la respuesta de pases y que coincida con la reserva pedida; si falta o no coincide, 502 `identity:bookingId` (no se degrada en silencio).
 19. **Compra recuperada (H9):** `ResolveResult.ConfirmedRoute` / `BeginResult.ConfirmedRoute` abren el detalle de la reserva encontrada (E13); la confirmación solo con el resultado en memoria.
 
+## Corrección tras la auditoría MOVIL #18 (RECHAZADO, 4 hallazgos)
+20. **Estados intermedios del servidor = intención SIN RESOLVER** (H1). Revisado `contracts/openapi/vuelos-openapi-v2.yaml` (solo lectura). Estados que se consideraron:
+    - Reserva (`BookingStatus`): `PENDING`, `PENDING_PAYMENT`, `TICKET_ISSUING`, `CHANGE_PENDING`, `CANCELLATION_PENDING` (intermedios) frente a `CONFIRMED`, `FAILED`, `CANCELLED` (finales).
+    - E15 equipaje: `202` / `outcome` ≠ `COMPLETED` → intermedio; E16 asientos: boleto `PENDING` (`TicketStatus`: `PENDING`, `ISSUED`, `FAILED`) → intermedio; E18 cambio de fecha: `202` `CHANGE_PENDING`; E20 cancelación: `202`
+      `CANCELLATION_PENDING` (la respuesta admite `CANCELLED` o `CANCELLATION_PENDING`); E21 check-in (`CheckInStatus`): `IN_PROGRESS`, `AVAILABLE` y `NOT_ELIGIBLE` → no final; `COMPLETED` y `FAILED` → final.
+    Un estado intermedio deja la intención guardada con la marca «en curso» y bloquea las demás escrituras de la reserva hasta que una CONSULTA exitosa (E14, E13 o E22) muestre un estado final (`CANCELLATION_PENDING` y
+    `CHANGE_PENDING` en la consulta son «procesando», no «aplicada»; equipaje aceptado pero aún no contado, tampoco es «no se realizó»). «Verificar» se ofrece tras un `Pending`.
+21. **La marca de «en curso» se conserva** (H2): se escribe en cuanto llega el 409 con Retry-After (o la respuesta de «en proceso»), antes de la comprobación de época; un fallo de la consulta posterior (red, 5xx) no la quita; solo una
+    consulta exitosa con un estado final cierra la intención. Nunca se reenvía después de una consulta fallida.
+22. **Pase retirado por el servidor** (H3): el 409 `BOARDING_PASS_NOT_AVAILABLE` de E22 (el código que el Gateway usa cuando retira los pases; E13 ya lo convierte en lista vacía) es una invalidación: se borra el pase guardado en ese
+    momento y no vuelve a verse sin conexión; un fallo de red, en cambio, sigue mostrando el guardado. Es el único código del contrato v2 para pases retirados (también `NOT_FOUND` de otra reserva, que no es una retirada).
+23. **Modelos de pruebas ampliados:** `AfterSalesModelTests` (estados intermedios en cada escritura, consultas que fallan tras un 409, reservas por cuenta, rechazos «ya está así»; mutaciones `PendingStaysUnresolved` y
+    `KeepBusyMark` además de las cuatro anteriores) y `PassesModelTests` (red que cae, retirada de pases por 409/lista vacía/cancelación, cambio de cuenta; mutación `DropOnRetirement`).
+
+## Riesgos aceptados por el humano → M4 (auditoría MOVIL #18)
+- **H4 de MOVIL #18:** un mensaje de la operación anterior («Aún no hay pases disponibles») puede publicarse tras cambiar de cuenta durante el borrado del pase. Es cosmético y no expone datos de la otra cuenta. (Al tocar ese código para H3 se añadió la comprobación de época antes de publicarlo; el riesgo queda registrado igualmente para M4, que revisa la época del resto de mensajes de las pantallas.)
+
 ## Riesgos aceptados por el humano → M4 (auditoría MOVIL #17)
 - **H4:** un 429 de una parte opcional descarta el agregado completo (E07/E13/E21): hoy el 429 se propaga.
 - **H5:** el check-in se oculta con la ida emitida y la vuelta ya dentro de la ventana (`CanCheckIn` exige que no haya pases).
